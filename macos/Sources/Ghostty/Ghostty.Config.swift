@@ -95,6 +95,17 @@ extension Ghostty {
             }
             // MARK: - End Ghostties fork fence (Appearance pick)
 
+            // MARK: - Ghostties fork fence (Terminal Type dials, DEBUG only)
+            // The inspector's "Terminal Type" look loads last so it beats every
+            // file above. Nil (nothing loaded) until a dial moves off stock.
+            #if DEBUG
+            if let tuned = TerminalTypeTuning.overrideFileURL() {
+                ghostty_config_load_file(cfg, tuned.path)
+                try? FileManager.default.removeItem(at: tuned)
+            }
+            #endif
+            // MARK: - End Ghostties fork fence (Terminal Type dials)
+
             // TODO: we'd probably do some config loading here... for now we'd
             // have to do this synchronously. When we support config updating we can do
             // this async and update later.

@@ -1645,6 +1645,7 @@ enum SidebarDialInspector {
     private static var trayShadowCoordinator: FocusedDialKitCoordinator<TrayShadowDialPanel>?
     private static var colorsCoordinator: FocusedDialKitCoordinator<SidebarColorsDialPanel>?
     private static var canvasCoordinator: FocusedDialKitCoordinator<CanvasDialPanel>?
+    private static var terminalTypeCoordinator: FocusedDialKitCoordinator<TerminalTypeDialPanel>?
 
     static func start() {
         guard coordinator == nil else { return }
@@ -1662,6 +1663,9 @@ enum SidebarDialInspector {
         trayShadowCoordinator = FocusedDialKitCoordinator(defaults: SidebarDialTuning.store, onChange: onChange)
         colorsCoordinator = FocusedDialKitCoordinator(defaults: SidebarDialTuning.store, onChange: onChange)
         canvasCoordinator = FocusedDialKitCoordinator(defaults: SidebarDialTuning.store, onChange: onChange)
+        // The terminal's look is Ghostty config, so a change reloads it.
+        terminalTypeCoordinator = FocusedDialKitCoordinator(defaults: SidebarDialTuning.store, onChange: { TerminalTypeTuning.scheduleReload() })
+        TerminalTypeTuning.runCaptureSequence()
         DialKitAgent.shared.start(appName: "Ghostties")
     }
 }
