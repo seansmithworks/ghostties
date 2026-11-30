@@ -43,6 +43,22 @@ pub const Size = struct {
         return self.screen.subPadding(self.padding);
     }
 
+    /// Set the padding from the explicit (configured, DPI-scaled) padding
+    /// and the balance mode. With balancing off this is the explicit
+    /// padding verbatim; otherwise see `balancePadding`. Every path that
+    /// (re)computes padding goes through here so a config change applies
+    /// the same way as the initial surface size.
+    pub fn applyPadding(
+        self: *Size,
+        explicit: Padding,
+        mode: PaddingBalance,
+    ) void {
+        switch (mode) {
+            .false => self.padding = explicit,
+            .true, .equal => self.balancePadding(explicit, mode),
+        }
+    }
+
     /// Set the padding to be balanced around the grid. The balanced
     /// padding is calculated AFTER the explicit padding is taken
     /// into account.
@@ -323,6 +339,25 @@ pub const Padding = extern struct {
             self.left == other.left;
     }
 };
+
+test "Size.applyPadding with balance off replaces balanced padding with explicit" {
+    const testing = std.testing;
+
+    // Start balanced, then turn balancing off with a different explicit
+    // padding (a config reload). The result must be the new explicit
+    // padding exactly, not the stale balanced value.
+    var size: Size = .{
+        .screen = .{ .width = 1050, .height = 850 },
+        .cell = .{ .width = 10, .height = 20 },
+        .padding = .{},
+    };
+    size.applyPadding(.{ .top = 32, .bottom = 32, .left = 32, .right = 32 }, .equal);
+    try testing.expect(size.padding.left != 20);
+
+    const explicit: Padding = .{ .top = 20, .bottom = 20, .left = 20, .right = 20 };
+    size.applyPadding(explicit, .false);
+    try testing.expect(size.padding.eql(explicit));
+}
 
 test "Size.balancePadding equal distributes whitespace equally" {
     const testing = std.testing;
