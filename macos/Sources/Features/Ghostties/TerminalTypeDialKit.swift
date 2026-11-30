@@ -19,8 +19,11 @@ import DialkitmacOS
 // Ghostty config file. Release compiles none of this.
 //
 // What a reload reaches (src/Surface.zig `updateConfig`): font family, size,
-// cell height, bold style and every colour rebuild on open terminals. Font
-// size is kept on a terminal whose size was zoomed by hand (Cmd+/-).
+// cell height, cell width, the four font styles and every colour rebuild on
+// open terminals; `font-feature` and `font-thicken(-strength)` reach the
+// renderer through its `changeConfig` (new shaper, glyph cache keyed on
+// thicken). Font size is kept on a terminal whose size was zoomed by hand
+// (Cmd+/-).
 // `window-padding-x/y` are documented upstream as new-terminals-only; an open
 // terminal re-reads them only while `window-padding-balance` is on (the cell
 // size change runs `balancePaddingIfNeeded` with the new padding). With
@@ -60,7 +63,13 @@ enum TerminalTypeTuning {
             }
         }
 
-        /// The card's config lines, verbatim.
+        /// The card's config lines, verbatim, except 37's
+        /// `font-style-bold = Semibold`: `boldWeight` writes it, through
+        /// the family's own spelling of Semibold (a family without one,
+        /// like Menlo, would otherwise drop bold to the built-in face).
+        /// What the Bold weight dial's Default means under this ink.
+        var boldWeight: Weight { self == .weightOfInk ? .semibold : .standard }
+
         var lines: [String] {
             switch self {
             case .theme:
@@ -95,7 +104,6 @@ enum TerminalTypeTuning {
                     "foreground = #4a4643",
                     "background = #faf7f3",
                     "bold-color = #1a1a1a",
-                    "font-style-bold = Semibold",
                     "cursor-color = #1a1a1a",
                     "palette = 8=#948c86",
                     "palette = 4=#c97350",
@@ -132,6 +140,71 @@ enum TerminalTypeTuning {
         ("iA Writer Duo S", "iA Writer Duo (duospace)"),
     ]
 
+    /// A weight for `font-style` / `font-style-bold`. `standard` writes
+    /// `default` (Ghostty's discovery picks the face, what ships).
+    ///
+    /// Ghostty looks a style up by the exact name the font advertises, and a
+    /// name the family lacks drops that style to the built-in face. Families
+    /// spell weights differently (SF Mono "Semibold", Monaspace "SemiBold";
+    /// Core Text matches the second case-insensitively but not the first),
+    /// so `styleName(in:)` asks Core Text for the family's own spelling and
+    /// returns nil when the family has no such weight: the dial then writes
+    /// `default` instead of breaking the face.
+    enum Weight: String, CaseIterable {
+        case standard = "default"
+        case light, regular, medium, semibold, bold
+
+        var label: String {
+            switch self {
+            case .standard: return "Default (stock)"
+            case .light: return "Light"
+            case .regular: return "Regular"
+            case .medium: return "Medium"
+            case .semibold: return "Semibold"
+            case .bold: return "Bold"
+            }
+        }
+
+        static let regularChoices: [Weight] = [.standard, .light, .regular, .medium]
+        static let boldChoices: [Weight] = [.standard, .medium, .semibold, .bold]
+
+        /// Normalised (lowercase, no spaces/hyphens) names that count as
+        /// this weight.
+        private var aliases: [String] {
+            switch self {
+            case .standard: return []
+            case .light: return ["light"]
+            case .regular: return ["regular", "book", "roman"]
+            case .medium: return ["medium"]
+            case .semibold: return ["semibold", "demibold"]
+            case .bold: return ["bold"]
+            }
+        }
+
+        /// The upright style name `family` uses for this weight, or nil.
+        func styleName(in family: String) -> String? {
+            guard self != .standard else { return nil }
+            return Weight.uprightStyles(family).first { aliases.contains(Weight.normalise($0)) }
+        }
+
+        private static func normalise(_ name: String) -> String {
+            name.lowercased().filter { $0.isLetter }
+        }
+
+        nonisolated(unsafe) private static var stylesCache: [String: [String]] = [:]
+
+        /// The family's non-italic style names, as Core Text registers them.
+        private static func uprightStyles(_ family: String) -> [String] {
+            if let cached = stylesCache[family] { return cached }
+            let query = CTFontDescriptorCreateWithAttributes([kCTFontFamilyNameAttribute: family] as CFDictionary)
+            let matches = CTFontDescriptorCreateMatchingFontDescriptors(query, nil) as? [CTFontDescriptor] ?? []
+            let styles = matches.compactMap { CTFontDescriptorCopyAttribute($0, kCTFontStyleNameAttribute) as? String }
+                .filter { !$0.lowercased().contains("italic") && !$0.lowercased().contains("oblique") }
+            stylesCache[family] = styles
+            return styles
+        }
+    }
+
     struct Look: Equatable {
         var fontFamily: String
         var fontSize: Double
@@ -141,6 +214,14 @@ enum TerminalTypeTuning {
         var paddingBalance: Bool
         var ink: String
         var faintOpacity: Double
+        // Text
+        var regularWeight: String
+        var boldWeight: String
+        var thicken: Bool
+        var thickenStrength: Double
+        var letterSpacing: Double
+        var contextualAlternates: Bool
+        var ligatures: Bool
     }
 
     /// Today's look: Ghostty's defaults under `GhosttiesConfigDefaults`
@@ -148,7 +229,10 @@ enum TerminalTypeTuning {
     static let stockLook = Look(
         fontFamily: builtInFont, fontSize: 13, cellHeight: 0,
         paddingX: 20, paddingY: 20, paddingBalance: false,
-        ink: Ink.theme.rawValue, faintOpacity: 0.5
+        ink: Ink.theme.rawValue, faintOpacity: 0.5,
+        regularWeight: Weight.standard.rawValue, boldWeight: Weight.standard.rawValue,
+        thicken: false, thickenStrength: 255, letterSpacing: 0,
+        contextualAlternates: true, ligatures: true
     )
 
     /// Each card's settings-only parts; anything the card leaves alone
@@ -183,6 +267,7 @@ enum TerminalTypeTuning {
 
     enum Dial: String, CaseIterable {
         case fontFamily, fontSize, cellHeight, paddingX, paddingY, paddingBalance, ink, faintOpacity
+        case regularWeight, boldWeight, thicken, thickenStrength, letterSpacing, contextualAlternates, ligatures
     }
 
     static let presetKey = "ghostties.terminalTypeDial.preset"
@@ -202,14 +287,25 @@ enum TerminalTypeTuning {
         if let value = number(.cellHeight, defaults) { look.cellHeight = value }
         if let value = number(.paddingX, defaults) { look.paddingX = value }
         if let value = number(.paddingY, defaults) { look.paddingY = value }
-        if defaults.object(forKey: key(.paddingBalance)) != nil { look.paddingBalance = defaults.bool(forKey: key(.paddingBalance)) }
+        if let value = flag(.paddingBalance, defaults) { look.paddingBalance = value }
         if let value = defaults.string(forKey: key(.ink)) { look.ink = value }
         if let value = number(.faintOpacity, defaults) { look.faintOpacity = value }
+        if let value = defaults.string(forKey: key(.regularWeight)) { look.regularWeight = value }
+        if let value = defaults.string(forKey: key(.boldWeight)) { look.boldWeight = value }
+        if let value = flag(.thicken, defaults) { look.thicken = value }
+        if let value = number(.thickenStrength, defaults) { look.thickenStrength = value }
+        if let value = number(.letterSpacing, defaults) { look.letterSpacing = value }
+        if let value = flag(.contextualAlternates, defaults) { look.contextualAlternates = value }
+        if let value = flag(.ligatures, defaults) { look.ligatures = value }
         return look
     }
 
     private static func number(_ dial: Dial, _ defaults: UserDefaults) -> Double? {
         (defaults.object(forKey: key(dial)) as? NSNumber)?.doubleValue
+    }
+
+    private static func flag(_ dial: Dial, _ defaults: UserDefaults) -> Bool? {
+        defaults.object(forKey: key(dial)) == nil ? nil : defaults.bool(forKey: key(dial))
     }
 
     /// Snaps every dial to `preset`: stores it and clears the dials.
@@ -239,7 +335,26 @@ enum TerminalTypeTuning {
             "window-padding-balance = \(look.paddingBalance)",
             "faint-opacity = \(format(look.faintOpacity))",
         ]
-        lines += (Ink(rawValue: look.ink) ?? .theme).lines
+        // Text. A weight the family lacks (or the built-in face, which
+        // `font-style` cannot address) writes `default`.
+        let ink = Ink(rawValue: look.ink) ?? .theme
+        let family = look.fontFamily == builtInFont ? nil : look.fontFamily
+        func style(_ raw: String) -> String {
+            guard let family, let weight = Weight(rawValue: raw) else { return Weight.standard.rawValue }
+            return weight.styleName(in: family).map { #""\#($0)""# } ?? Weight.standard.rawValue
+        }
+        lines += [
+            "font-style = \(style(look.regularWeight))",
+            "font-style-bold = \(style(look.boldWeight == Weight.standard.rawValue ? ink.boldWeight.rawValue : look.boldWeight))",
+            "font-thicken = \(look.thicken)",
+            "font-thicken-strength = \(Int(look.thickenStrength.rounded()))",
+            "adjust-cell-width = \(format(look.letterSpacing))%",
+        ]
+        // `font-feature` is a list later files append to; only the "off"
+        // settings are written, so the user's own features stay.
+        if !look.contextualAlternates { lines.append("font-feature = -calt") }
+        if !look.ligatures { lines.append("font-feature = -liga") }
+        lines += ink.lines
         return lines
     }
 
@@ -280,13 +395,53 @@ enum TerminalTypeTuning {
 
     // MARK: Capture hook
 
+    private struct CaptureStep {
+        var preset: Preset?
+        var font: String?
+        var moves: [(dial: Dial, value: Any)] = []
+    }
+
+    /// One capture step, or nil when any part of it doesn't parse.
+    private static func captureStep(_ step: String) -> CaptureStep? {
+        var fields = step.split(separator: "+").map(String.init)
+        guard !fields.isEmpty else { return nil }
+        let head = fields.removeFirst().split(separator: "@", maxSplits: 1).map(String.init)
+        var result = CaptureStep(preset: Preset(rawValue: head[0]))
+        guard result.preset != nil || head[0] == "-" else { return nil }
+        if head.count == 2 {
+            guard let choice = fontChoices.first(where: { $0.label == head[1] || $0.value == head[1] })
+            else { return nil }
+            result.font = choice.value
+        }
+        let stringDials: [Dial] = [.fontFamily, .ink, .regularWeight, .boldWeight]
+        for field in fields {
+            let pair = field.split(separator: "=", maxSplits: 1).map(String.init)
+            guard pair.count == 2, let dial = Dial(rawValue: pair[0]) else { return nil }
+            let value: Any
+            if stringDials.contains(dial) {
+                value = pair[1]
+            } else if pair[1] == "true" || pair[1] == "false" {
+                value = pair[1] == "true"
+            } else if let number = Double(pair[1]) {
+                value = number
+            } else {
+                return nil
+            }
+            result.moves.append((dial, value))
+        }
+        return result
+    }
+
     /// `GHOSTTIES_CAPTURE_TERMINAL_TYPE_SEQUENCE=<seconds>:<step>,<step>,...`
     /// (capture fixture only): every `seconds` after launch, snaps to the next
     /// step through the same path as the panel's picker, live on the open
     /// terminal. A step is a preset (`stock`, `34`...`37`), optionally with
     /// `@<font>` to move the Font dial after the snap, where `<font>` is a
-    /// Font dial label or value (`36@Monaspace Neon`). Writes only the
-    /// fixture's throwaway suite.
+    /// Font dial label or value (`36@Monaspace Neon`), then any number of
+    /// `+<dial>=<value>` moves (`stock+thicken=true+letterSpacing=10`;
+    /// stored with the type the panel writes for that dial). Preset `-`
+    /// keeps the current dials instead of snapping.
+    /// Writes only the fixture's throwaway suite.
     @MainActor
     static func runCaptureSequence() {
         guard CaptureFixture.isActive,
@@ -294,20 +449,12 @@ enum TerminalTypeTuning {
               let colon = raw.firstIndex(of: ":"),
               let interval = Double(raw[..<colon]), interval > 0
         else { return }
-        let steps: [(preset: Preset, font: String?)] = raw[raw.index(after: colon)...]
-            .split(separator: ",")
-            .compactMap { step in
-                let parts = step.split(separator: "@", maxSplits: 1).map(String.init)
-                guard let preset = Preset(rawValue: parts[0]) else { return nil }
-                guard parts.count == 2 else { return (preset, nil) }
-                guard let choice = fontChoices.first(where: { $0.label == parts[1] || $0.value == parts[1] })
-                else { return nil }
-                return (preset, choice.value)
-            }
+        let steps = raw[raw.index(after: colon)...].split(separator: ",").compactMap { captureStep(String($0)) }
         for (index, step) in steps.enumerated() {
             DispatchQueue.main.asyncAfter(deadline: .now() + interval * Double(index + 1)) {
-                apply(step.preset, defaults: SidebarDialTuning.store)
+                if let preset = step.preset { apply(preset, defaults: SidebarDialTuning.store) }
                 if let font = step.font { SidebarDialTuning.store.set(font, forKey: key(.fontFamily)) }
+                for (dial, value) in step.moves { SidebarDialTuning.store.set(value, forKey: key(dial)) }
                 NotificationCenter.default.post(name: SidebarDialTuning.didResetNotification, object: nil)
                 scheduleReload()
             }
@@ -329,6 +476,13 @@ struct TerminalTypeDialKitTuningModel: Codable, Equatable {
     var paddingBalance: Bool
     var ink: String
     var faintOpacity: Double
+    var regularWeight: String
+    var boldWeight: String
+    var thicken: Bool
+    var thickenStrength: Double
+    var letterSpacing: Double
+    var contextualAlternates: Bool
+    var ligatures: Bool
 }
 
 @available(macOS 14, *)
@@ -353,7 +507,14 @@ enum TerminalTypeDialPanel: FocusedDialPanel {
             paddingY: look.paddingY,
             paddingBalance: look.paddingBalance,
             ink: look.ink,
-            faintOpacity: look.faintOpacity
+            faintOpacity: look.faintOpacity,
+            regularWeight: look.regularWeight,
+            boldWeight: look.boldWeight,
+            thicken: look.thicken,
+            thickenStrength: look.thickenStrength,
+            letterSpacing: look.letterSpacing,
+            contextualAlternates: look.contextualAlternates,
+            ligatures: look.ligatures
         )
     }
 
@@ -378,6 +539,13 @@ enum TerminalTypeDialPanel: FocusedDialPanel {
         set(.paddingBalance, \.paddingBalance)
         set(.ink, \.ink)
         set(.faintOpacity, \.faintOpacity)
+        set(.regularWeight, \.regularWeight)
+        set(.boldWeight, \.boldWeight)
+        set(.thicken, \.thicken)
+        set(.thickenStrength, \.thickenStrength)
+        set(.letterSpacing, \.letterSpacing)
+        set(.contextualAlternates, \.contextualAlternates)
+        set(.ligatures, \.ligatures)
     }
 
     /// The stored look: snaps the dials after a preset pick and flips the
@@ -407,6 +575,23 @@ enum TerminalTypeDialPanel: FocusedDialPanel {
                 options: TerminalTypeTuning.Ink.allCases.map { DialOption($0.rawValue, label: $0.label) }
             ),
             .slider("faintOpacity", keyPath: \.faintOpacity, label: "Faint opacity (ships 0.5)", range: 0.2...1, step: 0.01),
+            // Weights only apply to an installed family that has them (not
+            // Built-in); a missing weight falls back to Default.
+            .group("text", label: "Text", children: [
+                .select(
+                    "regularWeight", keyPath: \.regularWeight, label: "Regular weight",
+                    options: TerminalTypeTuning.Weight.regularChoices.map { DialOption($0.rawValue, label: $0.label) }
+                ),
+                .select(
+                    "boldWeight", keyPath: \.boldWeight, label: "Bold weight (ink 37: Semibold)",
+                    options: TerminalTypeTuning.Weight.boldChoices.map { DialOption($0.rawValue, label: $0.label) }
+                ),
+                .toggle("thicken", keyPath: \.thicken, label: "Thicken strokes"),
+                .slider("thickenStrength", keyPath: \.thickenStrength, label: "Thicken strength (ships 255)", range: 0...255, step: 1),
+                .slider("letterSpacing", keyPath: \.letterSpacing, label: "Letter spacing (cell width)", range: -10...20, step: 1, unit: "%"),
+                .toggle("contextualAlternates", keyPath: \.contextualAlternates, label: "Code ligatures & texture healing (calt)"),
+                .toggle("ligatures", keyPath: \.ligatures, label: "Standard ligatures (liga)"),
+            ]),
         ]
     }
 }
