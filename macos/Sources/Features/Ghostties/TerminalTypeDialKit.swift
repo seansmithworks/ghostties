@@ -107,12 +107,29 @@ enum TerminalTypeTuning {
 
     /// The font dial's choices. `builtIn` sets no family: Ghostty's
     /// embedded JetBrains Mono, what ships today.
+    ///
+    /// Values are the family names Core Text registers, which is what
+    /// Ghostty's `font-family` lookup matches; a name that matches nothing
+    /// silently falls back to the built-in face. macOS ships SF Mono and
+    /// SF Pro only as hidden system families, so "SF Mono" / "SF Pro" find
+    /// nothing unless the user installed Apple's downloads: the system
+    /// names below always resolve. Monaspace, Commit Mono and iA Writer
+    /// Duo are user installs (~/Library/Fonts); absent, they fall back too.
+    /// Monaspace's texture healing is its `calt` feature, which Ghostty's
+    /// shaper leaves on by default, so no `font-feature` line is needed.
     static let builtInFont = "builtIn"
+    static let sfMono = ".AppleSystemUIFontMonospaced"
+    static let sfPro = ".AppleSystemUIFont"
     static let fontChoices: [(value: String, label: String)] = [
         (builtInFont, "Built-in (stock)"),
-        ("SF Mono", "SF Mono"),
+        (sfMono, "SF Mono"),
         ("JetBrains Mono", "JetBrains Mono"),
         ("Menlo", "Menlo"),
+        (sfPro, "SF Pro (proportional)"),
+        ("Monaspace Neon", "Monaspace Neon"),
+        ("Monaspace Argon", "Monaspace Argon"),
+        ("CommitMono", "Commit Mono"),
+        ("iA Writer Duo S", "iA Writer Duo (duospace)"),
     ]
 
     struct Look: Equatable {
@@ -149,13 +166,13 @@ enum TerminalTypeTuning {
         case .warmCanvas:
             look.ink = Ink.warmCanvas.rawValue
         case .readingMeasure:
-            look.fontFamily = "SF Mono"
+            look.fontFamily = sfMono
             look.fontSize = 15
             look.paddingX = 32
             look.paddingY = 32
             look.paddingBalance = true
         case .weightOfInk:
-            look.fontFamily = "SF Mono"
+            look.fontFamily = sfMono
             look.ink = Ink.weightOfInk.rawValue
             look.faintOpacity = 0.45
         }
@@ -263,11 +280,13 @@ enum TerminalTypeTuning {
 
     // MARK: Capture hook
 
-    /// `GHOSTTIES_CAPTURE_TERMINAL_TYPE_SEQUENCE=<seconds>:<preset>,<preset>,...`
+    /// `GHOSTTIES_CAPTURE_TERMINAL_TYPE_SEQUENCE=<seconds>:<step>,<step>,...`
     /// (capture fixture only): every `seconds` after launch, snaps to the next
-    /// preset (`stock`, `34`...`37`) through the same path as the panel's
-    /// picker, live on the open terminal. Writes only the fixture's
-    /// throwaway suite.
+    /// step through the same path as the panel's picker, live on the open
+    /// terminal. A step is a preset (`stock`, `34`...`37`), optionally with
+    /// `@<font>` to move the Font dial after the snap, where `<font>` is a
+    /// Font dial label or value (`36@Monaspace Neon`). Writes only the
+    /// fixture's throwaway suite.
     @MainActor
     static func runCaptureSequence() {
         guard CaptureFixture.isActive,
@@ -275,10 +294,20 @@ enum TerminalTypeTuning {
               let colon = raw.firstIndex(of: ":"),
               let interval = Double(raw[..<colon]), interval > 0
         else { return }
-        let presets = raw[raw.index(after: colon)...].split(separator: ",").compactMap { Preset(rawValue: String($0)) }
-        for (index, preset) in presets.enumerated() {
+        let steps: [(preset: Preset, font: String?)] = raw[raw.index(after: colon)...]
+            .split(separator: ",")
+            .compactMap { step in
+                let parts = step.split(separator: "@", maxSplits: 1).map(String.init)
+                guard let preset = Preset(rawValue: parts[0]) else { return nil }
+                guard parts.count == 2 else { return (preset, nil) }
+                guard let choice = fontChoices.first(where: { $0.label == parts[1] || $0.value == parts[1] })
+                else { return nil }
+                return (preset, choice.value)
+            }
+        for (index, step) in steps.enumerated() {
             DispatchQueue.main.asyncAfter(deadline: .now() + interval * Double(index + 1)) {
-                apply(preset, defaults: SidebarDialTuning.store)
+                apply(step.preset, defaults: SidebarDialTuning.store)
+                if let font = step.font { SidebarDialTuning.store.set(font, forKey: key(.fontFamily)) }
                 NotificationCenter.default.post(name: SidebarDialTuning.didResetNotification, object: nil)
                 scheduleReload()
             }
