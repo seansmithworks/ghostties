@@ -67,7 +67,7 @@ extension Ghostty {
             }
 
             // Ghostties defaults go first so everything loaded below overrides them.
-            if let defaults = GhosttiesConfigDefaults.fileURL() {
+            if let defaults = GhosttiesConfigDefaults.fileURL(configPath: path) {
                 ghostty_config_load_file(cfg, defaults.path)
             }
 

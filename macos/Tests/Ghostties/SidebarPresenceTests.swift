@@ -470,15 +470,28 @@ struct SidebarPresenceTests {
 
     // MARK: - Terminal Text Padding — Ghostties Default Under User Config
 
-    /// The 20/20 padding defaults (round 6, Flow 07's Terminal Card
-    /// `padding: 20px`) are loaded before the user's config on every load.
+    /// The 24/24 padding defaults (the Terminal Type look) are loaded before the user's config on every load.
     /// A misspelled key or bad value would surface here as a config
     /// diagnostic (and a pop-up on every launch).
     @Test func paddingDefaultsLoadWithoutDiagnostics() throws {
-        #expect(GhosttiesConfigDefaults.contents.contains("window-padding-x = 20"))
-        #expect(GhosttiesConfigDefaults.contents.contains("window-padding-y = 20"))
+        #expect(GhosttiesConfigDefaults.contents.contains("window-padding-x = 24"))
+        #expect(GhosttiesConfigDefaults.contents.contains("window-padding-y = 24"))
         let config = try TemporaryConfig("")
         #expect(config.errors.isEmpty)
+    }
+
+    /// A user `font-family` must win: the list would append after ours, so
+    /// the Ghostties font line is dropped when the user's config sets one.
+    @Test func userFontFamilyDropsTheGhosttiesFontDefault() throws {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ghostties-font-probe-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try "font-family = Menlo\n".write(to: url, atomically: true, encoding: .utf8)
+        #expect(GhosttiesConfigDefaults.userSetsFont(configPath: url.path))
+        try "# font-family = Menlo\nfont-size = 12\n".write(to: url, atomically: true, encoding: .utf8)
+        #expect(!GhosttiesConfigDefaults.userSetsFont(configPath: url.path))
+        #expect(!GhosttiesConfigDefaults.contents(userSetsFont: true).contains("font-family"))
+        #expect(GhosttiesConfigDefaults.contents(userSetsFont: false).contains("font-family"))
     }
 }
 

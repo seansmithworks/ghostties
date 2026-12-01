@@ -120,7 +120,7 @@ enum GhosttiesThemeProbe {
 
     /// Ghostty's default user files (`Config.loadDefaultFiles`): XDG, then
     /// the app's Application Support folder, legacy name before current.
-    private static func defaultFiles() -> [URL] {
+    static func defaultFiles() -> [URL] {
         let fm = FileManager.default
         let env = ProcessInfo.processInfo.environment
         let xdg = env["XDG_CONFIG_HOME"].map { URL(fileURLWithPath: $0) }
