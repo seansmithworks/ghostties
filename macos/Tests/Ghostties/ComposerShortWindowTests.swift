@@ -33,9 +33,11 @@ struct ComposerShortWindowTests {
     }
 
     /// With the palette's own field position: the default dials stand in a
-    /// 490pt window and lie down in a 489pt one (500/499 before the type
-    /// ramp's 16pt rows shortened the list).
-    @Test func thresholdForTheDefaultDialsIsAFourNinetyPointWindow() {
+    /// 492pt window and lie down in a 491pt one. Read off a fixture render
+    /// (1100x491 vs 1100x492, list open): the field top draws at 81 vs 82,
+    /// and the Witness lies at 491 and stands at 492. (500/499 before the
+    /// type ramp's 16pt rows; the section header draws 28.)
+    @Test func thresholdForTheDefaultDialsIsAFourNinetyTwoPointWindow() {
         let suite = UserDefaults(suiteName: "ghostties.shortWindow.threshold.test.\(UUID().uuidString)")!
         func placed(_ height: CGFloat) -> ComposerWitnessSideways.Placement {
             Self.placement(
@@ -43,8 +45,8 @@ struct ComposerShortWindowTests {
             )
         }
         #expect(placed(900) == .standing)
-        #expect(placed(490) == .standing)
-        #expect(placed(489) == .lying)
+        #expect(placed(492) == .standing)
+        #expect(placed(491) == .lying)
         #expect(placed(400) == .lying)
     }
 

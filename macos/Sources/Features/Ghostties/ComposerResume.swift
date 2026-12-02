@@ -324,6 +324,13 @@ struct ComposerResumeSectionHeader: View {
     let title: String
     @ChromeScheme private var colorScheme
 
+    static let topPadding: CGFloat = 8
+    static let bottomPadding: CGFloat = 4
+    /// The drawn height: the `label` line plus its padding. The text sits
+    /// in a frame of the role's line height, so this is what draws, and
+    /// `ComposerDownListView.height` reads it.
+    static var height: CGFloat { TypeRole.label.lineHeight + topPadding + bottomPadding }
+
     var body: some View {
         HStack(spacing: 6) {
             Image(systemName: systemImage)
@@ -332,10 +339,11 @@ struct ComposerResumeSectionHeader: View {
                 .typeRamp(.label, .medium)
                 .lineLimit(1)
         }
+        .frame(height: TypeRole.label.lineHeight)
         .foregroundStyle(ComposerResumeInk.secondary(colorScheme))
         .padding(.horizontal, 12)
-        .padding(.top, 8)
-        .padding(.bottom, 4)
+        .padding(.top, Self.topPadding)
+        .padding(.bottom, Self.bottomPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityAddTraits(.isHeader)
     }
@@ -456,9 +464,8 @@ struct ComposerDownListView: View {
     /// The height of `rows` rows under `headers` section headers.
     static func height(rows: Int, headers: Int, titleSize: CGFloat) -> CGFloat {
         let row = titleSize + 24
-        // The header is `label` text (`ComposerResumeSectionHeader`), not
-        // scaled by the row size; 8 + 4 is its padding.
-        let header = (TypeRole.label.size * 1.25).rounded(.up) + 12
+        // The header is `label` text, not scaled by the row size.
+        let header = ComposerResumeSectionHeader.height
         return CGFloat(rows) * row + CGFloat(headers) * header
     }
 
