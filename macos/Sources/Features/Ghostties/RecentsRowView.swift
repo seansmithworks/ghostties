@@ -502,15 +502,16 @@ struct SidebarListRowTitle: View {
         HStack(spacing: 4) {
             if showsDispatchGlyph {
                 Image(systemName: "bolt")
-                    .font(.system(size: SidebarDialTuning.rowSubtitleSize()))
+                    .font(.icon(SidebarDialTuning.rowSubtitleSize()))
                     .foregroundStyle(SidebarColors.secondaryText(colorScheme))
                     .accessibilityLabel("Dispatch session")
             }
             Text(text)
-                .font(.system(
-                    size: SidebarDialTuning.rowTitleSize(),
-                    weight: isActive ? SidebarDialTuning.selectedTitleWeight().fontWeight : .regular
-                ))
+                .typeRamp(
+                    .body,
+                    isActive && SidebarDialTuning.selectedTitleWeight() == .semibold ? .semibold : .regular,
+                    tuned: SidebarDialTuning.rowTitleSize()
+                )
                 .foregroundStyle(SidebarColors.primaryText(colorScheme))
                 .lineLimit(1)
         }
