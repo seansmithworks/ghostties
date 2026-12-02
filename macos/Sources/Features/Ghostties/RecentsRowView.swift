@@ -137,7 +137,7 @@ struct RecentsRowView: View, Equatable {
                         }
                     }
             } else {
-                SidebarListRowTitle(text: session.name, isActive: isActive)
+                SidebarListRowTitle(text: session.name, isActive: isActive, showsDispatchGlyph: session.isDispatchSession)
             }
         } glyph: { size in
             // No timestamp — Flow 07 round 6 drops the relative-time label
@@ -490,18 +490,28 @@ struct SessionRowActionLine: View {
 struct SidebarListRowTitle: View {
     let text: String
     let isActive: Bool
+    /// A `ccd` dispatch session: a small paperplane leads the title.
+    var showsDispatchGlyph: Bool = false
 
     @AppStorage(SidebarDialTuning.epochKey, store: SidebarDialTuning.store) private var dialEpochTick = 0
     @ChromeScheme private var colorScheme
 
     var body: some View {
-        Text(text)
-            .font(.system(
-                size: SidebarDialTuning.rowTitleSize(),
-                weight: isActive ? SidebarDialTuning.selectedTitleWeight().fontWeight : .regular
-            ))
-            .foregroundStyle(SidebarColors.primaryText(colorScheme))
-            .lineLimit(1)
+        HStack(spacing: 4) {
+            if showsDispatchGlyph {
+                Image(systemName: "paperplane")
+                    .font(.system(size: SidebarDialTuning.rowSubtitleSize()))
+                    .foregroundStyle(SidebarColors.secondaryText(colorScheme))
+                    .accessibilityLabel("Dispatch session")
+            }
+            Text(text)
+                .font(.system(
+                    size: SidebarDialTuning.rowTitleSize(),
+                    weight: isActive ? SidebarDialTuning.selectedTitleWeight().fontWeight : .regular
+                ))
+                .foregroundStyle(SidebarColors.primaryText(colorScheme))
+                .lineLimit(1)
+        }
     }
 }
 

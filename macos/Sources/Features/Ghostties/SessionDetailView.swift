@@ -44,6 +44,12 @@ struct SessionRow: View {
                         }
                     }
             } else {
+                if session.isDispatchSession {
+                    Image(systemName: "paperplane")
+                        .font(.system(size: 10))
+                        .foregroundColor(Color(.secondaryLabelColor))
+                        .accessibilityLabel("Dispatch session")
+                }
                 Text(session.name)
                     .font(.system(size: 12, weight: indicatorState == .needsAttention ? .semibold : indicatorState == .waiting ? .medium : .regular))
                     .foregroundColor(sessionTextColor)
