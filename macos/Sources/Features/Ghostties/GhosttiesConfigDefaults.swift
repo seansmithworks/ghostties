@@ -19,25 +19,27 @@ enum GhosttiesConfigDefaults {
     /// theme"). A user `theme =` line loads later and wins.
     ///
     /// Terminal look (picked in DialKit's Terminal Type panel, 2026-12):
-    /// Geist Mono 14pt (bundled in `Resources/fonts`, registered at launch
-    /// by `GhosttiesFonts`), +28% cell height, 24pt balanced padding, faint
-    /// text at 0.7. Thickening is off and `calt`/`liga` are on (Ghostty's
-    /// defaults), so those take no lines. Upstream's Zig defaults
+    /// SF Mono 14pt, +24% cell height, -2% cell width, 24pt balanced
+    /// padding, faint text at 0.7, thickened strokes at strength 10.
+    /// `calt`/`liga` stay on (Ghostty's defaults). Upstream's Zig defaults
     /// are untouched; these load under the user's config.
     static let contents = fontLine + "\n" + rest
 
     /// `font-family` is a list: a user's own `font-family` would APPEND
-    /// after this one and Geist Mono would stay primary. So the line is left
+    /// after this one and SF Mono would stay primary. So the line is left
     /// out when the user's config sets the key (see `fileURL`).
-    private static let fontLine = "font-family = Geist Mono"
+    private static let fontLine = #"font-family = ".AppleSystemUIFontMonospaced""#
 
     private static let rest = """
     font-size = 14
-    adjust-cell-height = 28%
+    adjust-cell-height = 24%
+    adjust-cell-width = -2%
     window-padding-x = 24
     window-padding-y = 24
     window-padding-balance = true
     faint-opacity = 0.7
+    font-thicken = true
+    font-thicken-strength = 10
     theme = light:Ghostties Light,dark:Ghostties Dark
     """
 
