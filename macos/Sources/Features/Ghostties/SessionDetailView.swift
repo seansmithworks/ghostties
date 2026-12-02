@@ -45,7 +45,7 @@ struct SessionRow: View {
                     }
             } else {
                 if session.isDispatchSession {
-                    Image(systemName: "paperplane")
+                    Image(systemName: "bolt")
                         .font(.system(size: 10))
                         .foregroundColor(Color(.secondaryLabelColor))
                         .accessibilityLabel("Dispatch session")

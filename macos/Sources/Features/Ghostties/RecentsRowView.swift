@@ -492,7 +492,7 @@ struct SessionRowActionLine: View {
 struct SidebarListRowTitle: View {
     let text: String
     let isActive: Bool
-    /// A `ccd` dispatch session: a small paperplane leads the title.
+    /// A `ccd` dispatch session: a small bolt leads the title.
     var showsDispatchGlyph: Bool = false
 
     @AppStorage(SidebarDialTuning.epochKey, store: SidebarDialTuning.store) private var dialEpochTick = 0
@@ -501,7 +501,7 @@ struct SidebarListRowTitle: View {
     var body: some View {
         HStack(spacing: 4) {
             if showsDispatchGlyph {
-                Image(systemName: "paperplane")
+                Image(systemName: "bolt")
                     .font(.system(size: SidebarDialTuning.rowSubtitleSize()))
                     .foregroundStyle(SidebarColors.secondaryText(colorScheme))
                     .accessibilityLabel("Dispatch session")
