@@ -33,8 +33,9 @@ struct ComposerShortWindowTests {
     }
 
     /// With the palette's own field position: the default dials stand in a
-    /// 500pt window and lie down in a 499pt one.
-    @Test func thresholdForTheDefaultDialsIsAFiveHundredPointWindow() {
+    /// 490pt window and lie down in a 489pt one (500/499 before the type
+    /// ramp's 16pt rows shortened the list).
+    @Test func thresholdForTheDefaultDialsIsAFourNinetyPointWindow() {
         let suite = UserDefaults(suiteName: "ghostties.shortWindow.threshold.test.\(UUID().uuidString)")!
         func placed(_ height: CGFloat) -> ComposerWitnessSideways.Placement {
             Self.placement(
@@ -42,8 +43,8 @@ struct ComposerShortWindowTests {
             )
         }
         #expect(placed(900) == .standing)
-        #expect(placed(500) == .standing)
-        #expect(placed(499) == .lying)
+        #expect(placed(490) == .standing)
+        #expect(placed(489) == .lying)
         #expect(placed(400) == .lying)
     }
 
@@ -199,8 +200,9 @@ struct ComposerShortWindowTests {
         let fieldSize = ComposerSingleLineTuning.fieldSize(defaults: suite)
         let field = ComposerSingleLineTuning.lineHeight(fieldSize: fieldSize)
             + 2 * ComposerSingleLineTuning.verticalPadding(fieldSize: fieldSize)
-        let full = ComposerDownListView.maxHeight(titleSize: Self.title)
-        #expect(SessionComposerPalette.resumeListHeight(titleSize: Self.title) == 1 + 16 + full)
+        let title = ComposerSingleLineTuning.rowSize(defaults: suite)
+        let full = ComposerDownListView.maxHeight(titleSize: title)
+        #expect(SessionComposerPalette.resumeListHeight(titleSize: title) == 1 + 16 + full)
         let limit = ComposerVerticalAnchor.listHeightLimit(
             containerHeight: height, listTopY: y + field + 1 + 8, listInset: 8,
             bottomMargin: ComposerVerticalAnchor.defaultBottomMargin

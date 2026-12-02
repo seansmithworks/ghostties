@@ -456,7 +456,9 @@ struct ComposerDownListView: View {
     /// The height of `rows` rows under `headers` section headers.
     static func height(rows: Int, headers: Int, titleSize: CGFloat) -> CGFloat {
         let row = titleSize + 24
-        let header = (titleSize * 0.62 * 1.25).rounded(.up) + 12
+        // The header is `label` text (`ComposerResumeSectionHeader`), not
+        // scaled by the row size; 8 + 4 is its padding.
+        let header = (TypeRole.label.size * 1.25).rounded(.up) + 12
         return CGFloat(rows) * row + CGFloat(headers) * header
     }
 

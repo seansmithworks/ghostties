@@ -142,7 +142,7 @@ struct SidebarLockedDefaultsTests {
         #expect(SidebarDialTuning.rowHeight(defaults: d) == 48)
         #expect(SidebarDialTuning.rowGap(defaults: d) == 4)
         #expect(SidebarDialTuning.rowTitleSize(defaults: d) == 14)
-        #expect(SidebarDialTuning.rowSubtitleSize(defaults: d) == 11)
+        #expect(SidebarDialTuning.rowSubtitleSize(defaults: d) == 12)
         #expect(SidebarDialTuning.rowGhostSize(defaults: d) == 16)
         #expect(SidebarDialTuning.rowLeadingPadding(defaults: d) == 4)
         #expect(SidebarDialTuning.rowTrailingPadding(defaults: d) == 20)
