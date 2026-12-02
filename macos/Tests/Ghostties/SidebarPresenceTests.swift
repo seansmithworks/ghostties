@@ -487,7 +487,7 @@ struct SidebarPresenceTests {
         for line in [
             #"font-family = ".AppleSystemUIFontMonospaced""#,
             "font-size = 14",
-            "adjust-cell-height = 24%",
+            "adjust-cell-height = 22%",
             "adjust-cell-width = -2%",
             "window-padding-balance = true",
             "faint-opacity = 0.7",

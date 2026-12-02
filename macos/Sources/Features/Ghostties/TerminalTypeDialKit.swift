@@ -193,10 +193,10 @@ enum TerminalTypeTuning {
         var ligatures: Bool
     }
 
-    /// What ships: `GhosttiesConfigDefaults` (SF Mono 14, +24% cell height,
+    /// What ships: `GhosttiesConfigDefaults` (SF Mono 14, +22% cell height,
     /// 24pt balanced padding, faint 0.7, thicken 10, -2% cell width).
     static let stockLook = Look(
-        fontFamily: sfMono, fontSize: 14, cellHeight: 24,
+        fontFamily: sfMono, fontSize: 14, cellHeight: 22,
         paddingX: 24, paddingY: 24, paddingBalance: true,
         ink: Ink.theme.rawValue, faintOpacity: 0.7,
         regularWeight: Weight.standard.rawValue, boldWeight: Weight.standard.rawValue,
@@ -535,7 +535,7 @@ enum TerminalTypeDialPanel: FocusedDialPanel {
                 options: TerminalTypeTuning.fontChoices.map { DialOption($0.value, label: $0.label) }
             ),
             .slider("fontSize", keyPath: \.fontSize, label: "Font size (ships 14)", range: 10...20, step: 0.5, unit: "pt"),
-            .slider("cellHeight", keyPath: \.cellHeight, label: "Cell height (ships 24)", range: -10...60, step: 1, unit: "%"),
+            .slider("cellHeight", keyPath: \.cellHeight, label: "Cell height (ships 22)", range: -10...60, step: 1, unit: "%"),
             .slider("paddingX", keyPath: \.paddingX, label: "Padding X (ships 24)", range: 0...64, step: 1, unit: "pt"),
             .slider("paddingY", keyPath: \.paddingY, label: "Padding Y (ships 24)", range: 0...64, step: 1, unit: "pt"),
             .toggle("paddingBalance", keyPath: \.paddingBalance, label: "Balance padding (ships on; live padding needs this on)"),

@@ -19,7 +19,7 @@ enum GhosttiesConfigDefaults {
     /// theme"). A user `theme =` line loads later and wins.
     ///
     /// Terminal look (picked in DialKit's Terminal Type panel, 2026-12):
-    /// SF Mono 14pt, +24% cell height, -2% cell width, 24pt balanced
+    /// SF Mono 14pt, +22% cell height (20pt line, even), -2% cell width, 24pt balanced
     /// padding, faint text at 0.7, thickened strokes at strength 10.
     /// `calt`/`liga` stay on (Ghostty's defaults). Upstream's Zig defaults
     /// are untouched; these load under the user's config.
@@ -32,7 +32,7 @@ enum GhosttiesConfigDefaults {
 
     private static let rest = """
     font-size = 14
-    adjust-cell-height = 24%
+    adjust-cell-height = 22%
     adjust-cell-width = -2%
     window-padding-x = 24
     window-padding-y = 24
