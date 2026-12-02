@@ -26,6 +26,10 @@ if getenv("GHOSTTY_RESOURCES_DIR") == nil,
     setenv("GHOSTTY_RESOURCES_DIR", resourcePath + "/ghostty", 1)
 }
 
+// Register the bundled Geist Mono (the Ghostties default font) for this
+// process before any Ghostty config loads, so Core Text discovery finds it.
+GhosttiesFonts.registerBundledFonts()
+
 // Initialize Ghostty global state. We do this once right away because the
 // CLI APIs require it and it lets us ensure it is done immediately for the
 // rest of the app.

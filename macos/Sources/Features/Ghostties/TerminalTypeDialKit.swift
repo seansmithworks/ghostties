@@ -227,14 +227,14 @@ enum TerminalTypeTuning {
         var ligatures: Bool
     }
 
-    /// What ships: `GhosttiesConfigDefaults` (SF Mono 14, +24% cell height,
-    /// 24pt balanced padding, faint 0.7, thicken 10, -2% cell width).
+    /// What ships: `GhosttiesConfigDefaults` (Geist Mono 14, +28% cell height,
+    /// 24pt balanced padding, faint 0.7, thicken off, 0% cell width).
     static let stockLook = Look(
-        fontFamily: sfMono, fontSize: 14, cellHeight: 24,
+        fontFamily: "Geist Mono", fontSize: 14, cellHeight: 28,
         paddingX: 24, paddingY: 24, paddingBalance: true,
         ink: Ink.theme.rawValue, faintOpacity: 0.7,
         regularWeight: Weight.standard.rawValue, boldWeight: Weight.standard.rawValue,
-        thicken: true, thickenStrength: 10, letterSpacing: -2,
+        thicken: false, thickenStrength: 255, letterSpacing: 0,
         contextualAlternates: true, ligatures: true
     )
 
@@ -569,7 +569,7 @@ enum TerminalTypeDialPanel: FocusedDialPanel {
                 options: TerminalTypeTuning.fontChoices.map { DialOption($0.value, label: $0.label) }
             ),
             .slider("fontSize", keyPath: \.fontSize, label: "Font size (ships 14)", range: 10...20, step: 0.5, unit: "pt"),
-            .slider("cellHeight", keyPath: \.cellHeight, label: "Cell height (ships 24)", range: -10...60, step: 1, unit: "%"),
+            .slider("cellHeight", keyPath: \.cellHeight, label: "Cell height (ships 28)", range: -10...60, step: 1, unit: "%"),
             .slider("paddingX", keyPath: \.paddingX, label: "Padding X (ships 24)", range: 0...64, step: 1, unit: "pt"),
             .slider("paddingY", keyPath: \.paddingY, label: "Padding Y (ships 24)", range: 0...64, step: 1, unit: "pt"),
             .toggle("paddingBalance", keyPath: \.paddingBalance, label: "Balance padding (ships on; live padding needs this on)"),
@@ -589,9 +589,9 @@ enum TerminalTypeDialPanel: FocusedDialPanel {
                     "boldWeight", keyPath: \.boldWeight, label: "Bold weight (ink 37: Semibold)",
                     options: TerminalTypeTuning.Weight.boldChoices.map { DialOption($0.rawValue, label: $0.label) }
                 ),
-                .toggle("thicken", keyPath: \.thicken, label: "Thicken strokes (ships on)"),
-                .slider("thickenStrength", keyPath: \.thickenStrength, label: "Thicken strength (ships 10)", range: 0...255, step: 1),
-                .slider("letterSpacing", keyPath: \.letterSpacing, label: "Letter spacing (ships -2, cell width)", range: -10...20, step: 1, unit: "%"),
+                .toggle("thicken", keyPath: \.thicken, label: "Thicken strokes (ships off)"),
+                .slider("thickenStrength", keyPath: \.thickenStrength, label: "Thicken strength (off by default)", range: 0...255, step: 1),
+                .slider("letterSpacing", keyPath: \.letterSpacing, label: "Letter spacing (ships 0, cell width)", range: -10...20, step: 1, unit: "%"),
                 .toggle("contextualAlternates", keyPath: \.contextualAlternates, label: "Code ligatures & texture healing (calt)"),
                 .toggle("ligatures", keyPath: \.ligatures, label: "Standard ligatures (liga)"),
             ]),

@@ -1,5 +1,6 @@
 import AppKit
 import Combine
+import CoreText
 import Foundation
 import GhosttiesCore
 import Testing
@@ -478,6 +479,32 @@ struct SidebarPresenceTests {
         #expect(GhosttiesConfigDefaults.contents.contains("window-padding-y = 24"))
         let config = try TemporaryConfig("")
         #expect(config.errors.isEmpty)
+    }
+
+    /// The shipped look: Geist Mono, +28% cell height, no thickening and no
+    /// cell-width tweak (Ghostty's defaults), and a user font still wins.
+    @Test func shippedLookIsGeistMono() {
+        let text = GhosttiesConfigDefaults.contents
+        #expect(text.contains("font-family = Geist Mono"))
+        #expect(text.contains("adjust-cell-height = 28%"))
+        #expect(!text.contains("adjust-cell-width"))
+        #expect(!text.contains("font-thicken"))
+        #expect(!GhosttiesConfigDefaults.contents(userSetsFont: true).contains("font-family"))
+    }
+
+    /// The bundled faces ship in the app and register for the process
+    /// (already-registered counts, for users who also installed Geist Mono).
+    /// When the bundle wins the lookup, the descriptor's URL is in the bundle.
+    @Test func bundledGeistMonoRegistersAndResolves() throws {
+        let bundled = GhosttiesFonts.bundledFontURLs()
+        #expect(bundled.count == 4)
+        let usable = GhosttiesFonts.registerBundledFonts()
+        #expect(usable.count == bundled.count)
+        let attrs = [kCTFontFamilyNameAttribute: "Geist Mono"] as CFDictionary
+        let match = CTFontDescriptorCreateMatchingFontDescriptors(CTFontDescriptorCreateWithAttributes(attrs), nil) as? [CTFontDescriptor]
+        #expect(match?.isEmpty == false)
+        let url = match?.first.flatMap { CTFontDescriptorCopyAttribute($0, kCTFontURLAttribute) as? URL }
+        print("GEIST-LOOKUP-URL", url?.path ?? "nil")
     }
 
     /// A user `font-family` must win: the list would append after ours, so
