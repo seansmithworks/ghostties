@@ -204,7 +204,7 @@ struct ProjectTemplatesSection: View {
                 actionButtons(actions, for: template)
             } label: {
                 Image(systemName: "ellipsis")
-                    .font(.icon(11, weight: .medium))
+                    .font(.icon(12, weight: .medium))
                     .frame(width: 24, height: 24)
                     .contentShape(Rectangle())
             }

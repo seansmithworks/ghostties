@@ -30,7 +30,7 @@ struct SidebarCalloutCard: View {
 
             Button(action: onDismiss) {
                 Image(systemName: "xmark")
-                    .font(.icon(9, weight: .semibold))
+                    .font(.icon(8, weight: .semibold))
                     .frame(width: 18, height: 18)
                     .background(
                         RoundedRectangle(cornerRadius: 4)

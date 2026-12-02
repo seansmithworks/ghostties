@@ -41,9 +41,9 @@ final class SidebarRowSettingsTests: PrivateDefaultsTestCase {
 
     func testEachIconsSettingsTiles() {
         XCTAssertEqual(SidebarRowIcons.large.sidebarTiles(dials: defaults),
-                       SidebarTileSizes(projectTile: 32, projectText: 13, threadTile: 32, threadIcon: 16))
+                       SidebarTileSizes(projectTile: 32, projectText: 14, threadTile: 32, threadIcon: 16))
         XCTAssertEqual(SidebarRowIcons.small.sidebarTiles(dials: defaults),
-                       SidebarTileSizes(projectTile: 24, projectText: 11, threadTile: 24, threadIcon: 12))
+                       SidebarTileSizes(projectTile: 24, projectText: 12, threadTile: 24, threadIcon: 12))
         XCTAssertEqual(SidebarRowIcons.none.sidebarTiles(dials: defaults),
                        SidebarTileSizes(projectTile: 0, projectText: 0, threadTile: 0, threadIcon: 0))
     }

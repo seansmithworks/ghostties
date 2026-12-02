@@ -840,8 +840,8 @@ struct ProjectAccordionHeader: View {
     /// The "+" chip's side: the rounded square drawn on hover is also the
     /// click target, one size for every project.
     static let newThreadChipSize: CGFloat = 24
-    /// The "+" glyph's point size (the header's 11pt type).
-    static let newThreadGlyphSize: CGFloat = 11
+    /// The "+" glyph's point size (the header's 12pt `label` type).
+    static let newThreadGlyphSize: CGFloat = 12
     /// Clear space between the chip and a "N need you" label beside it.
     static let newThreadLabelGap: CGFloat = 8
 
@@ -1372,12 +1372,12 @@ enum RailProjectTile {
     }
     /// A one-letter monogram's font size: what the sidebar's "Project tile
     /// text" dial reads unset.
-    static let defaultTextSize: CGFloat = 13
+    static let defaultTextSize: CGFloat = 14
     /// The rail's monogram, unset: the sidebar's size, so the rail's larger
     /// tile holds the same text (Sean, 2026-10-10).
-    static let defaultRailTextSize: CGFloat = 13
+    static let defaultRailTextSize: CGFloat = 14
     /// The monogram's font size in `context` ("Project tile text"); a
-    /// two-letter monogram draws 2pt smaller (13 / 11 in the sidebar and on
+    /// two-letter monogram draws 2pt smaller (14 / 12 in the sidebar and on
     /// the rail, at the defaults).
     static func textSize(_ context: SidebarTileContext, letters: Int) -> CGFloat {
         let text = switch context {

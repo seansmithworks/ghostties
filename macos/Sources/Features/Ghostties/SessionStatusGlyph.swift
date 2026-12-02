@@ -148,7 +148,7 @@ struct SessionStatusGlyph: View {
         SidebarColors.secondaryText(colorScheme)
     }
 
-    /// Option D spec: the glyphs sit in a 16pt slot (`WorkspaceLayout.sessionGhostSize`) at the 0.8 / 0.65 scales, so `?` ≈ 12.8 and `✓` ≈ 10.4.
+    /// Option D spec: the glyphs sit in a 16pt slot (`WorkspaceLayout.sessionGhostSize`) at the 0.8 / 0.65 scales; `Font.icon` rounds to even, so `?` draws 12 and `✓` 10.
     private func glyph(
         _ symbol: String, color: Color, scale: CGFloat = 0.8, weight: Font.Weight = .medium
     ) -> some View {

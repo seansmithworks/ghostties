@@ -1505,7 +1505,7 @@ private struct ComposerDialKitHost: View {
             isCollapsed.toggle()
         } label: {
             Image(systemName: isCollapsed ? "slider.horizontal.3" : "chevron.up")
-                .font(.icon(13, weight: .semibold))
+                .font(.icon(12, weight: .semibold))
                 .foregroundStyle(.white)
                 .frame(width: 32, height: 32)
                 .background(Circle().fill(Color(white: 0.13)))

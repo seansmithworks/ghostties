@@ -133,9 +133,16 @@ extension Font {
     }
 
     /// An SF Symbol's or drawn glyph's size. Not type: an icon beside text
-    /// takes that text's role size, even where it can.
+    /// takes that text's role size, even where it can. The size rounds to
+    /// the nearest even point, so a derived size (`size * 0.8`) or a dial
+    /// value can't draw odd.
     static func icon(_ size: CGFloat, weight: Font.Weight = .regular, design: Font.Design = .default) -> Font {
-        .system(size: size, weight: weight, design: design)
+        .system(size: evenIconSize(size), weight: weight, design: design)
+    }
+
+    /// `size` rounded to the nearest even point.
+    static func evenIconSize(_ size: CGFloat) -> CGFloat {
+        (size / 2).rounded() * 2
     }
 }
 

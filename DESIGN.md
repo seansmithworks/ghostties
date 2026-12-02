@@ -183,7 +183,7 @@ The ramp lives in code, in `TypeRamp.swift` (`TypeRole`). It is the only place a
 - Text takes a role: `.typeRamp(.label, .medium)` sets the font and the role's line height (`lineSpacing` = line height minus the font's natural height). `Font.ramp` where a `Text` must stay a `Text`; `TypeRole.nsFont` for AppKit.
 - Weights outside a role's set fold down: bold and semibold draw medium in every role except `heading`.
 - A size a DialKit dial tunes live (sidebar row title and subtitle, composer field and rows) passes it as `tuned:`; the dial's default is the role's size.
-- SF Symbols and drawn glyphs (status glyphs, tile monograms) are not type: they size with `Font.icon(_:)`. An icon beside text takes that text's role size, even where it can.
+- SF Symbols and drawn glyphs (status glyphs, tile monograms) are not type: they size with `Font.icon(_:)`, which rounds every size to the nearest even point (so a derived `size * 0.8` can't draw odd). An icon beside text takes that text's role size, even where it can.
 - No Dynamic Type in the sidebar: density is intentional.
 - SF Mono for all monospaced content; never SF Pro in the terminal card.
 

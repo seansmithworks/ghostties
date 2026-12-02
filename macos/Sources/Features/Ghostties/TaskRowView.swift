@@ -439,7 +439,7 @@ struct TaskRowView: View {
                 )
         } else {
             Image(systemName: statusSymbolName)
-                .font(.icon(9, weight: .semibold))
+                .font(.icon(8, weight: .semibold))
                 .foregroundStyle(statusSymbolColor)
         }
     }

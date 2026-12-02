@@ -231,7 +231,7 @@ struct TaskSidebarView: View {
             Spacer(minLength: 0)
 
             Image(systemName: "gearshape")
-                .font(.icon(11))
+                .font(.icon(12))
                 .foregroundStyle(Color(nsColor: .tertiaryLabelColor))
         }
         .padding(.horizontal, TaskRowMetrics.horizontalPadding)
