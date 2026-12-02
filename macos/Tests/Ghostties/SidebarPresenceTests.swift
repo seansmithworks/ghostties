@@ -503,8 +503,11 @@ struct SidebarPresenceTests {
         let attrs = [kCTFontFamilyNameAttribute: "Geist Mono"] as CFDictionary
         let match = CTFontDescriptorCreateMatchingFontDescriptors(CTFontDescriptorCreateWithAttributes(attrs), nil) as? [CTFontDescriptor]
         #expect(match?.isEmpty == false)
-        let url = match?.first.flatMap { CTFontDescriptorCopyAttribute($0, kCTFontURLAttribute) as? URL }
-        print("GEIST-LOOKUP-URL", url?.path ?? "nil")
+        // The family lookup must resolve to the copy this process registered
+        // from the app bundle, not a Geist Mono the machine happens to have.
+        let url = try #require(match?.first.flatMap { CTFontDescriptorCopyAttribute($0, kCTFontURLAttribute) as? URL })
+        let resources = try #require(Bundle.main.resourceURL?.resolvingSymlinksInPath().path)
+        #expect(url.resolvingSymlinksInPath().path.hasPrefix(resources + "/"), "Geist Mono resolved outside the bundle: \(url.path)")
     }
 
     /// A user `font-family` must win: the list would append after ours, so

@@ -247,7 +247,7 @@ POSSIBILITY OF SUCH DAMAGE.
 
 ## Geist Mono
 
-Geist Mono v1.9.2 (Regular, Bold, Italic, Bold Italic) is bundled in
+Geist Mono v1.9.0 (Regular, Bold, Italic, Bold Italic) is bundled in
 `Contents/Resources/fonts/` and registered at launch so the default terminal
 font works on Macs that do not have it installed.
 
@@ -256,7 +256,7 @@ font works on Macs that do not have it installed.
   `macos/Resources/fonts/GeistMono-OFL.txt`)
 
 ```
-Copyright 2026 The Geist Project Authors (https://github.com/vercel/geist-font)
+Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font.git)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:
