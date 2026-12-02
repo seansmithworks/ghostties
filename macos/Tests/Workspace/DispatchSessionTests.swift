@@ -16,6 +16,14 @@ struct DispatchSessionTests {
         #expect(session(launcher: "ccd").isDispatchSession)
     }
 
+    @Test func rowAccessibilityLabelSpeaksDispatch() {
+        let kind = SessionIndicatorState.idle.statusGlyphKind
+        let on = RecentsRowView.accessibilityLabel(name: "n", projectName: "p", kind: kind, isDispatch: true, isActive: false)
+        let off = RecentsRowView.accessibilityLabel(name: "n", projectName: "p", kind: kind, isActive: false)
+        #expect(on.contains("dispatch session"))
+        #expect(!off.contains("dispatch session"))
+    }
+
     @Test func otherLaunchersAndNoRecordAreNot() {
         #expect(!session(launcher: "cco").isDispatchSession)
         #expect(!session(launcher: "devdesk").isDispatchSession)

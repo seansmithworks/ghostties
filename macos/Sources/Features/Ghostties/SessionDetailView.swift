@@ -93,7 +93,7 @@ struct SessionRow: View {
         .contentShape(Rectangle())
         .onHover { isHovered = $0 }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(session.name)\(agentTemplateName.map { ", \($0) agent" } ?? ""), \(statusLabel)\(hasPairedBrowser ? ", browser open" : "")\(isActive ? ", active" : "")")
+        .accessibilityLabel("\(session.name)\(agentTemplateName.map { ", \($0) agent" } ?? ""), \(statusLabel)\(hasPairedBrowser ? ", browser open" : "")\(session.isDispatchSession ? ", dispatch session" : "")\(isActive ? ", active" : "")")
     }
 
     // MARK: - Colors

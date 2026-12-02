@@ -217,7 +217,7 @@ struct RecentsRowView: View, Equatable {
             name: session.name, projectName: projectName, kind: indicatorState.statusGlyphKind,
             question: prompt?.question,
             hookUnconfirmed: hookUnconfirmed, hasPairedBrowser: hasPairedBrowser,
-            lastOutput: session.displayTimestamp, isActive: isActive
+            isDispatch: session.isDispatchSession, lastOutput: session.displayTimestamp, isActive: isActive
         )
     }
 
@@ -229,7 +229,8 @@ struct RecentsRowView: View, Equatable {
     static func accessibilityLabel(
         name: String, projectName: String, kind: SessionStatusGlyphKind,
         question: String? = nil,
-        hookUnconfirmed: Bool = false, hasPairedBrowser: Bool = false, lastOutput: Date? = nil, isActive: Bool
+        hookUnconfirmed: Bool = false, hasPairedBrowser: Bool = false, isDispatch: Bool = false,
+        lastOutput: Date? = nil, isActive: Bool
     ) -> String {
         // Same `SessionStatusGlyphKind.spokenStatus` the visible glyph
         // renders from — this row previously stated no status at all.
@@ -239,6 +240,7 @@ struct RecentsRowView: View, Equatable {
             parts.append("Approve the Ghostties hook in Codex")
         }
         if hasPairedBrowser { parts.append("browser open") }
+        if isDispatch { parts.append("dispatch session") }
         if let ts = lastOutput {
             // "last output" — not a bare relative token — so a screen reader
             // has a noun for what this measures. Browsing (focus/selection)
