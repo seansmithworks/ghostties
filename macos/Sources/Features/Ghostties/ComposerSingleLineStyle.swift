@@ -381,8 +381,9 @@ enum ComposerSingleLineTuning {
     /// com.seansmithdesign.ghostties.dev`) — field size down to 24pt,
     /// width down to 640pt (a step-8 position from the 480pt floor, same
     /// as round 13b's 688pt). Row size is untouched.
-    static let defaultFieldSize: CGFloat = 24
-    static let defaultRowSize: CGFloat = 18
+    /// The type ramp's sizes (2026-12-02 SF ramp: rows 18 -> heading 16).
+    static let defaultFieldSize: CGFloat = TypeRole.title.size
+    static let defaultRowSize: CGFloat = TypeRole.heading.size
     static let defaultWidth: CGFloat = 640
     /// Round 14 (session-7): Sean's Dev-tuned corner radius, up from round
     /// 13b's 10.
@@ -924,7 +925,7 @@ struct ComposerDebugTuningControl: View {
             Button("Reset single-line") { resetSingleLine() }
         }
         .pickerStyle(.menu)
-        .font(.system(size: 11))
+        .typeRamp(.label)
         .foregroundStyle(.secondary)
         .padding(8)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
@@ -1504,7 +1505,7 @@ private struct ComposerDialKitHost: View {
             isCollapsed.toggle()
         } label: {
             Image(systemName: isCollapsed ? "slider.horizontal.3" : "chevron.up")
-                .font(.system(size: 13, weight: .semibold))
+                .font(.icon(13, weight: .semibold))
                 .foregroundStyle(.white)
                 .frame(width: 32, height: 32)
                 .background(Circle().fill(Color(white: 0.13)))

@@ -58,7 +58,7 @@ struct TemplateEditForm: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Edit Template")
-                .font(.system(size: 13, weight: .semibold))
+                .typeRamp(.body, .medium)
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
@@ -88,17 +88,17 @@ struct TemplateEditForm: View {
                         TextField("e.g. claude, python3", text: $command)
                             .textFieldStyle(.roundedBorder)
                         Text("Leave empty for default shell")
-                            .font(.system(size: 10))
+                            .typeRamp(.caption)
                             .foregroundStyle(.tertiary)
                     }
 
                     field("Environment") {
                         TextEditor(text: $envVarsText)
-                            .font(.system(size: 11, design: .monospaced))
+                            .typeRamp(.monoLabel)
                             .frame(height: 48)
                             .border(Color(.separatorColor), width: 0.5)
                         Text("KEY=VALUE, one per line")
-                            .font(.system(size: 10))
+                            .typeRamp(.caption)
                             .foregroundStyle(.tertiary)
                     }
                 }
@@ -197,7 +197,7 @@ struct TemplateEditForm: View {
                 TextField("Read,Grep,Bash", text: $agentAllowedTools)
                     .textFieldStyle(.roundedBorder)
                 Text("Comma-separated tool names")
-                    .font(.system(size: 10))
+                    .typeRamp(.caption)
                     .foregroundStyle(.tertiary)
             }
 
@@ -205,7 +205,7 @@ struct TemplateEditForm: View {
                 TextField("--verbose --no-session", text: $agentAdditionalFlags)
                     .textFieldStyle(.roundedBorder)
                 Text("Space-separated CLI flags")
-                    .font(.system(size: 10))
+                    .typeRamp(.caption)
                     .foregroundStyle(.tertiary)
             }
         }
@@ -215,7 +215,7 @@ struct TemplateEditForm: View {
 
     private func sectionHeader(_ title: String) -> some View {
         Text(title)
-            .font(.system(size: 10, weight: .semibold))
+            .typeRamp(.caption, .medium)
             .foregroundStyle(.secondary)
             .textCase(.uppercase)
             .padding(.top, 4)
@@ -224,7 +224,7 @@ struct TemplateEditForm: View {
     private func field<Content: View>(_ label: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(label)
-                .font(.system(size: 11, weight: .medium))
+                .typeRamp(.label, .medium)
                 .foregroundStyle(.secondary)
             content()
         }

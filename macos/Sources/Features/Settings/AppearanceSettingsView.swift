@@ -314,7 +314,7 @@ struct ThemePreview {
 
 /// The sizes Settings draws the shared theme cards at.
 private enum SettingsThemeCards {
-    static let metrics = ThemeCardMetrics(thumbnailHeight: 48, labelSize: 13)
+    static let metrics = ThemeCardMetrics(thumbnailHeight: 48, labelSize: TypeRole.body.size)
     static let spacing: CGFloat = 8
     static let columns = Array(repeating: GridItem(.flexible(), spacing: spacing), count: ThemeGridModel.columns)
     /// All themes scrolls inside three rows of cards.
@@ -371,7 +371,7 @@ private struct ThemeBrowsePanel: View {
                 TextField("Search", text: $model.browseQuery, prompt: Text("Search \(model.themeNames.count) themes"))
                     .textFieldStyle(.roundedBorder)
                     .labelsHidden()
-                ThemeBrowseChips(selection: model.browseFilter, size: 12) { model.browseFilter = $0 }
+                ThemeBrowseChips(selection: model.browseFilter) { model.browseFilter = $0 }
             }
             let entries = model.browseEntries
             ScrollView(.vertical) {

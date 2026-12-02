@@ -170,7 +170,7 @@ struct BuildInfoBadgeView: View {
         // argument. See `CaptureFixture`.
         if isEnabled && !CaptureFixture.isActive {
             Text(justCopied ? "Copied build info" : info.shortLabel)
-                .font(.system(size: 9))
+                .typeRamp(.caption)
                 .foregroundColor(ChromeTheme.active(colorScheme).inkSecondaryColor)
                 .padding(.horizontal, 4)
                 .padding(.vertical, 2)

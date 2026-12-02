@@ -171,7 +171,7 @@ struct HistoryGlyph: View {
 
     var body: some View {
         Image(systemName: "clock.arrow.circlepath")
-            .font(.system(size: size * 0.8, weight: .medium))
+            .font(.icon(size * 0.8, weight: .medium))
             .foregroundStyle(SidebarColors.secondaryText(colorScheme))
             .frame(width: size, height: size)
             .accessibilityHidden(true)

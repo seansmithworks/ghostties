@@ -124,9 +124,9 @@ struct TaskRowView: View {
             if let errorMessage = rowError {
                 HStack(spacing: 4) {
                     Image(systemName: "exclamationmark.triangle.fill")
-                        .font(.system(size: 9, weight: .semibold))
+                        .font(.icon(10, weight: .semibold))
                     Text(errorMessage)
-                        .font(.system(size: 10))
+                        .typeRamp(.caption)
                         .lineLimit(2)
                 }
                 .foregroundStyle(Color(nsColor: .systemRed))
@@ -245,13 +245,13 @@ struct TaskRowView: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(task.title)
-                    .font(.system(size: 13, weight: .semibold))
+                    .typeRamp(.body, .medium)
                     .foregroundStyle(Color.primary)
                     .lineLimit(1)
                     .truncationMode(.tail)
 
                 Text(heroSubline)
-                    .font(.system(size: 12))
+                    .typeRamp(.label)
                     .foregroundStyle(Color.secondary)
                     .lineLimit(1)
                     .truncationMode(.tail)
@@ -269,7 +269,7 @@ struct TaskRowView: View {
             // cause a new string diff for this static text on every tick.
             TimelineView(.periodic(from: .now, by: 60)) { _ in
                 Text(statusPhrase)
-                    .font(.system(size: 11))
+                    .typeRamp(.label)
                     .foregroundStyle(ChromeTheme.active(colorScheme).inkSecondaryColor)
                     .lineLimit(1)
             }
@@ -300,13 +300,13 @@ struct TaskRowView: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(task.title)
-                    .font(.system(size: 12.5, weight: .medium))
+                    .typeRamp(.body, .medium)
                     .foregroundStyle(Color.primary)
                     .lineLimit(1)
                     .truncationMode(.tail)
 
                 Text(compactMetaLine)
-                    .font(.system(size: 10.5, design: .monospaced))
+                    .typeRamp(.monoLabel)
                     .foregroundStyle(ChromeTheme.active(colorScheme).inkSecondaryColor)
                     .lineLimit(1)
                     .truncationMode(.tail)
@@ -323,7 +323,7 @@ struct TaskRowView: View {
             // SEA-214: TimelineView drives the timestamp refresh (60s cadence).
             TimelineView(.periodic(from: .now, by: 60)) { _ in
                 Text(trailingTime)
-                    .font(.system(size: 10.5, design: .monospaced))
+                    .typeRamp(.monoLabel)
                     .foregroundStyle(ChromeTheme.active(colorScheme).inkSecondaryColor)
                     .lineLimit(1)
                     .padding(.top, 2)
@@ -339,7 +339,7 @@ struct TaskRowView: View {
 
     private var chevronGlyph: some View {
         Text("›")
-            .font(.system(size: 11, design: .monospaced))
+            .typeRamp(.monoLabel)
             .foregroundStyle(Color.primary.opacity(isExpanded ? 1.0 : 0.45))
             .rotationEffect(.degrees(isExpanded ? 90 : 0))
             .animation(
@@ -367,7 +367,7 @@ struct TaskRowView: View {
             }
         } label: {
             Text("📝")
-                .font(.system(size: 10))
+                .typeRamp(.caption)
         }
         .buttonStyle(.plain)
         .help("Open notes — ⌘O")
@@ -403,7 +403,7 @@ struct TaskRowView: View {
     /// Intentionally no color — priority is conveyed through shape only.
     private var priorityGlyph: some View {
         Text(priorityGlyphCharacter)
-            .font(.system(size: 9, design: .monospaced))
+            .typeRamp(.monoCaption)
             .foregroundStyle(priorityGlyphColor)
     }
 
@@ -439,7 +439,7 @@ struct TaskRowView: View {
                 )
         } else {
             Image(systemName: statusSymbolName)
-                .font(.system(size: 9, weight: .semibold))
+                .font(.icon(9, weight: .semibold))
                 .foregroundStyle(statusSymbolColor)
         }
     }

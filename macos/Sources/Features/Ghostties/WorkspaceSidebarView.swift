@@ -217,7 +217,7 @@ struct WorkspaceSidebarView: View {
                 .frame(width: 48, height: 48)
 
             Text("Add a project to get started")
-                .font(.system(size: 12))
+                .typeRamp(.label)
                 .foregroundStyle(.secondary)
 
             EmptyStateAddButton(action: presentFolderPicker)
@@ -395,20 +395,20 @@ private struct PinMigrationNoticeBanner: View {
         // x-start aligns with project NAME text.
         HStack(alignment: .top, spacing: WorkspaceLayout.sidebarIconLabelSpacing) {
             Image(systemName: "pin.fill")
-                .font(.system(size: 11, weight: .semibold))
+                .font(.icon(12, weight: .semibold))
                 .foregroundStyle(WorkspaceLayout.waitingTerracotta)
                 .frame(width: WorkspaceLayout.sidebarIconColumnWidth, alignment: .center)
                 .padding(.top, 1)
 
             Text("Pin now means \u{201C}always on top.\u{201D} Re-pin the projects you want above the smart sections.")
-                .font(.system(size: 11))
+                .typeRamp(.label)
                 .foregroundStyle(.primary)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
             Button(action: onDismiss) {
                 Image(systemName: "xmark")
-                    .font(.system(size: 9, weight: .semibold))
+                    .font(.icon(9, weight: .semibold))
                     .frame(width: 18, height: 18)
                     .background(
                         RoundedRectangle(cornerRadius: 4)
@@ -452,13 +452,12 @@ private struct SidebarSectionHeader: View {
         // section LABEL text left-aligns with project NAME text.
         HStack(spacing: WorkspaceLayout.sidebarIconLabelSpacing) {
             Image(systemName: iconName)
-                .font(.system(size: 9, weight: .semibold))
+                .font(.icon(10, weight: .semibold))
                 .foregroundStyle(Color(.tertiaryLabelColor))
                 .frame(width: WorkspaceLayout.sidebarIconColumnWidth, alignment: .center)
 
             Text(label.uppercased())
-                .font(.system(size: 10, weight: .semibold))
-                .tracking(0.6)
+                .typeRamp(.caption, .medium)
                 .foregroundStyle(ChromeTheme.active(colorScheme).inkSecondaryColor)
 
             Spacer(minLength: 0)
@@ -502,9 +501,9 @@ private struct EmptyStateAddButton: View {
         Button(action: action) {
             HStack(spacing: 4) {
                 Image(systemName: "plus")
-                    .font(.system(size: 10, weight: .medium))
+                    .font(.icon(10, weight: .medium))
                 Text("Add Project")
-                    .font(.system(size: 12, weight: .medium))
+                    .typeRamp(.label, .medium)
             }
         }
         .buttonStyle(.plain)
@@ -529,9 +528,9 @@ private struct ToolbarLabelButton: View {
         Button(action: action) {
             HStack(spacing: 4) {
                 Image(systemName: systemName)
-                    .font(.system(size: 10, weight: .medium))
+                    .font(.icon(10, weight: .medium))
                 Text(label)
-                    .font(.system(size: 12, weight: .medium))
+                    .typeRamp(.label, .medium)
             }
         }
         .buttonStyle(.plain)

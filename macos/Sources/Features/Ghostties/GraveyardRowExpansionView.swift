@@ -59,7 +59,7 @@ struct GraveyardRowExpansionView: View {
 
     private func chip(_ label: String) -> some View {
         Text(label)
-            .font(.system(size: 9, design: .monospaced))
+            .typeRamp(.monoCaption)
             .foregroundStyle(Color.white.opacity(0.7))
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
@@ -75,13 +75,13 @@ struct GraveyardRowExpansionView: View {
     private var bodyPreview: some View {
         if content.isBodyEmpty {
             Text("No notes.")
-                .font(.system(size: 10.5))
+                .typeRamp(.label)
                 .foregroundStyle(Color.white.opacity(0.28))
         } else {
             // Hard-clip at 8 lines (no fade gradient per D spec: "terminal-honest").
             // Belt-and-suspenders max-height for long single-line wraps.
             Text(content.bodyPreview)
-                .font(.system(size: 10.5))
+                .typeRamp(.label)
                 .foregroundStyle(Color.white.opacity(0.6))
                 .lineSpacing(2.5)  // achieves ~16px line-height at 10.5pt
                 .lineLimit(8)

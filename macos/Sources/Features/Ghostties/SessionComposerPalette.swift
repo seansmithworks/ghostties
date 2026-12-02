@@ -1479,7 +1479,7 @@ struct SessionComposerPalette: View {
     private var resumeHint: some View {
         if resumeLayout == .list, !resumeState.isRevealed, composerStore.searchText.isEmpty,
            let newest = resumeRows.first {
-            ComposerResumeHint(entry: newest, size: rowTitleSize * 0.72, now: resumeNow)
+            ComposerResumeHint(entry: newest, now: resumeNow)
         }
     }
 
@@ -1521,8 +1521,7 @@ struct SessionComposerPalette: View {
             ComposerKeyLegend(
                 items: resumeState.isResumeColumnFocused
                     ? [("↩", "Resume"), ("←", "Start column"), ("esc", "Close")]
-                    : [("↩", "Start"), ("→", "Resume column"), ("esc", "Close")],
-                size: rowTitleSize * 0.66
+                    : [("↩", "Start"), ("→", "Resume column"), ("esc", "Close")]
             )
         }
     }
@@ -1566,8 +1565,7 @@ struct SessionComposerPalette: View {
         return VStack(alignment: .leading, spacing: 0) {
             ComposerResumeSectionHeader(
                 systemImage: "plus",
-                title: currentProject.map { "Start in \($0.name)" } ?? "Start",
-                size: rowTitleSize * 0.62
+                title: currentProject.map { "Start in \($0.name)" } ?? "Start"
             )
             ForEach(Array(window), id: \.self) { index in
                 let option = options[index]
@@ -1675,7 +1673,7 @@ struct SessionComposerPalette: View {
                 opacity: 0.65,
                 reduceMotion: reduceMotionEnabled
             )
-            .font(.system(size: newStyleFieldFontSize, weight: .regular))
+            .typeRamp(.title, tuned: newStyleFieldFontSize)
             .allowsHitTesting(false)
             .frame(width: newStyleFieldRenderWidth, alignment: .leading)
             .fixedSize(horizontal: false, vertical: true)
@@ -1728,7 +1726,7 @@ struct SessionComposerPalette: View {
     private var newStyleStatusStrip: some View {
         if let newStyleStatusStripMessage {
             Text(newStyleStatusStripMessage)
-                .font(.system(size: ComposerSingleLineTuning.rowSize(defaults: tuningDefaults)))
+                .typeRamp(.heading, tuned: ComposerSingleLineTuning.rowSize(defaults: tuningDefaults))
                 .foregroundStyle(Color(nsColor: .systemRed))
         }
     }
@@ -1792,7 +1790,7 @@ struct SessionComposerPalette: View {
                 newStyleField
                     .overlay(alignment: .trailing) { resumeHint }
                 if themePicker.isChipsShown {
-                    ComposerThemeChips(model: themePicker, titleSize: rowTitleSize, onCommit: dismissComposer)
+                    ComposerThemeChips(model: themePicker, onCommit: dismissComposer)
                 } else if !themePicker.isActive {
                     newStyleStatusStrip
                 }
@@ -1801,7 +1799,7 @@ struct SessionComposerPalette: View {
             .padding(.horizontal, singleLineHorizontalPadding)
             if themePicker.isGridShown {
                 ComposerThemeGrid(
-                    model: themePicker, width: composerCardWidth, titleSize: rowTitleSize, onCommit: dismissComposer
+                    model: themePicker, width: composerCardWidth, onCommit: dismissComposer
                 )
                 .transition(.composerRevealDown)
             } else if !themePicker.isActive {

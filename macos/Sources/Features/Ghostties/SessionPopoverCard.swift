@@ -82,25 +82,25 @@ struct SessionPopoverCard: View {
             // A needs-you card leads with what is being asked.
             if let question = content.question {
                 Text(question)
-                    .font(.system(size: 13, weight: .medium))
+                    .typeRamp(.body, .medium)
                     .foregroundStyle(primaryText)
                     .lineLimit(SessionPopoverLayout.maxPromptLines)
             }
             switch content.block {
             case let .command(command, description):
                 Text("$ \(command)")
-                    .font(.system(size: 16, weight: .medium, design: .monospaced))
+                    .typeRamp(.terminal, .medium)
                     .foregroundStyle(primaryText)
                     .lineLimit(SessionPopoverLayout.maxCommandLines)
                 secondary(description)
             case let .tool(headline, path, description):
                 Text(headline)
-                    .font(.system(size: 13, weight: .medium, design: .monospaced))
+                    .typeRamp(.terminal, .medium)
                     .foregroundStyle(primaryText)
                     .lineLimit(2)
                 if let path {
                     Text(path)
-                        .font(.system(size: 10, design: .monospaced))
+                        .typeRamp(.monoCaption)
                         .foregroundStyle(secondaryText)
                         .lineLimit(2)
                         .truncationMode(.middle)
@@ -108,7 +108,7 @@ struct SessionPopoverCard: View {
                 secondary(description)
             case let .running(prompt, step):
                 Text(prompt)
-                    .font(.system(size: 13, weight: .medium))
+                    .typeRamp(.body, .medium)
                     .foregroundStyle(primaryText)
                     .lineLimit(SessionPopoverLayout.maxPromptLines)
                 secondary(step)
@@ -132,7 +132,7 @@ struct SessionPopoverCard: View {
             model.onAnswerInTerminal?()
         } label: {
             Text("Answer in terminal →")
-                .font(.system(size: 11, weight: .medium))
+                .typeRamp(.label, .medium)
                 .underline()
                 .foregroundStyle(primaryText)
         }
@@ -144,7 +144,7 @@ struct SessionPopoverCard: View {
     private func secondary(_ text: String?) -> some View {
         if let text {
             Text(text)
-                .font(.system(size: 11))
+                .typeRamp(.label)
                 .foregroundStyle(secondaryText)
                 .lineLimit(2)
                 .frame(maxWidth: .infinity, alignment: .leading)

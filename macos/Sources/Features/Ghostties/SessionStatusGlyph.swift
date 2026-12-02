@@ -153,7 +153,7 @@ struct SessionStatusGlyph: View {
         _ symbol: String, color: Color, scale: CGFloat = 0.8, weight: Font.Weight = .medium
     ) -> some View {
         Text(symbol)
-            .font(.system(size: size * scale, weight: weight, design: .monospaced))
+            .font(.icon(size * scale, weight: weight, design: .monospaced))
             .foregroundStyle(color)
             .frame(width: size, height: size)
             .minimumScaleFactor(0.6)

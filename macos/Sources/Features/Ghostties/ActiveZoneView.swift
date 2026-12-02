@@ -129,12 +129,11 @@ struct ActiveZoneView: View {
     private func header(rowCount: Int) -> some View {
         HStack(spacing: 6) {
             Text("Active".uppercased())
-                .font(.system(size: 10.5, weight: .semibold))
-                .tracking(0.8)
+                .typeRamp(.label, .medium)
                 .foregroundStyle(ChromeTheme.active(colorScheme).inkSecondaryColor)
 
             Text("· \(rowCount) of ~\(taskStore.machineCap)")
-                .font(.system(size: 10.5, design: .monospaced))
+                .typeRamp(.monoLabel)
                 .foregroundStyle(ChromeTheme.active(colorScheme).inkSecondaryColor)
         }
         .padding(.horizontal, TaskRowMetrics.horizontalPadding)

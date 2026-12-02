@@ -86,10 +86,10 @@ struct OrphanTriageCardView: View {
     private var errorBanner: some View {
         HStack(spacing: 6) {
             Image(systemName: "exclamationmark.triangle.fill")
-                .font(.system(size: 10))
+                .font(.icon(10))
                 .foregroundStyle(Color(nsColor: .systemOrange))
             Text("Could not save changes. Try again.")
-                .font(.system(size: 10.5))
+                .typeRamp(.label)
                 .foregroundStyle(Color(nsColor: .secondaryLabelColor))
             Spacer(minLength: 0)
         }
@@ -140,9 +140,9 @@ struct OrphanTriageCardView: View {
             label: {
                 HStack(spacing: 4) {
                     Image(systemName: "plus")
-                        .font(.system(size: 10, weight: .semibold))
+                        .font(.icon(10, weight: .semibold))
                     Text("Add project…")
-                        .font(.system(size: 11, weight: .medium))
+                        .typeRamp(.label, .medium)
                 }
                 // D20: terracotta-tinted text only on the [+ Add project…] chip.
                 .foregroundStyle(WorkspaceLayout.waitingTerracotta)
@@ -198,7 +198,7 @@ struct OrphanTriageCardView: View {
 
             TextField("Task title", text: $triageStore.editedTitle)
                 .textFieldStyle(.plain)
-                .font(.system(size: 12))
+                .typeRamp(.label)
                 .padding(.horizontal, 6)
                 .padding(.vertical, 4)
                 .background(
@@ -230,7 +230,7 @@ struct OrphanTriageCardView: View {
                 triageStore.cancel()
             }
             .buttonStyle(.plain)
-            .font(.system(size: 11, weight: .medium))
+            .typeRamp(.label, .medium)
             .foregroundStyle(Color(nsColor: .secondaryLabelColor))
             .keyboardShortcut(.cancelAction)
 
@@ -245,7 +245,7 @@ struct OrphanTriageCardView: View {
             }
             .buttonStyle(.borderedProminent)
             .tint(Color(nsColor: .controlAccentColor))
-            .font(.system(size: 11, weight: .semibold))
+            .typeRamp(.label, .medium)
             .disabled(!triageStore.canConfirm)
             .keyboardShortcut(.defaultAction)
             // FYI-2: VoiceOver label for the confirm button.
@@ -258,8 +258,7 @@ struct OrphanTriageCardView: View {
 
     private func fieldLabel(_ text: String) -> some View {
         Text(text)
-            .font(.system(size: 9.5, weight: .semibold))
-            .tracking(0.6)
+            .typeRamp(.caption, .medium)
             .foregroundStyle(ChromeTheme.active(colorScheme).inkSecondaryColor)
     }
 

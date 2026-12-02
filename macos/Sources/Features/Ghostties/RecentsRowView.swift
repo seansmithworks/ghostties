@@ -121,7 +121,7 @@ struct RecentsRowView: View, Equatable {
         ) {
             if isEditing {
                 TextField("Session name", text: $editingName)
-                    .font(.system(size: SidebarDialTuning.rowTitleSize()))
+                    .typeRamp(.body, tuned: SidebarDialTuning.rowTitleSize())
                     .textFieldStyle(.plain)
                     .focused(isRenameFocused)
                     .onSubmit { onCommitRename() }
@@ -451,7 +451,7 @@ struct SessionRowActionLine: View {
             } else {
                 Button(action: onAnswerInTerminal) {
                     Text("Answer in terminal →")
-                        .font(.system(size: size, weight: .medium))
+                        .typeRamp(.label, .medium, tuned: size)
                         .underline()
                         .foregroundStyle(SidebarColors.primaryText(colorScheme))
                         .frame(height: Self.controlHeight)
@@ -474,7 +474,7 @@ struct SessionRowActionLine: View {
     private func chip(_ title: String, size: CGFloat, fill: Color, text: Color, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: size, weight: .semibold))
+                .typeRamp(.label, .medium, tuned: size)
                 .foregroundStyle(text)
                 .padding(.horizontal, Self.controlHorizontalPadding)
                 .frame(height: Self.controlHeight)
@@ -614,7 +614,7 @@ struct SidebarListRowChrome<Title: View, Glyph: View>: View {
 
                         if let subtitle {
                             Text(subtitle)
-                                .font(.system(size: SidebarDialTuning.rowSubtitleSize()))
+                                .typeRamp(.label, tuned: SidebarDialTuning.rowSubtitleSize())
                                 .foregroundStyle(SidebarColors.secondaryText(colorScheme))
                                 .lineLimit(1)
                         }
@@ -626,7 +626,7 @@ struct SidebarListRowChrome<Title: View, Glyph: View>: View {
 
                     if let trailingSymbol {
                         Image(systemName: trailingSymbol)
-                            .font(.system(size: SidebarDialTuning.rowSubtitleSize()))
+                            .font(.ramp(.label, tuned: SidebarDialTuning.rowSubtitleSize()))
                             .foregroundStyle(SidebarColors.secondaryText(colorScheme))
                             .modifier(MorphLabelFade(staggerIndex: staggerIndex))
                             .accessibilityHidden(true)

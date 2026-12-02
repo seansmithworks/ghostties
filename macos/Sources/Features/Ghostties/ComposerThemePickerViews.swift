@@ -458,12 +458,11 @@ enum ComposerThemeInk {
 
 private struct ComposerThemeEmptyText: View {
     let text: String
-    let size: CGFloat
     @ChromeScheme private var colorScheme
 
     var body: some View {
         Text(text)
-            .font(.system(size: size))
+            .typeRamp(.body)
             .foregroundStyle(ComposerThemeInk.secondary(colorScheme))
             .fixedSize(horizontal: false, vertical: true)
     }
@@ -479,19 +478,17 @@ enum ComposerThemeCopy {
 /// banner's "Open Config File" when the user's config locks the theme.
 private struct ComposerThemeStatusLine: View {
     @ObservedObject var model: ComposerThemePickerModel
-    let size: CGFloat
     @ChromeScheme private var colorScheme
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             ComposerThemeEmptyText(
-                text: model.isLockedByConfig ? ComposerThemeCopy.locked : ComposerThemeCopy.noMatches,
-                size: size
+                text: model.isLockedByConfig ? ComposerThemeCopy.locked : ComposerThemeCopy.noMatches
             )
             if model.isLockedByConfig {
                 Button(ComposerThemeCopy.openConfig) { model.openConfig() }
                     .buttonStyle(.link)
-                    .font(.system(size: size, weight: .medium))
+                    .typeRamp(.body, .medium)
             }
         }
     }
@@ -506,7 +503,6 @@ struct ComposerThemeGrid: View {
     @ObservedObject var model: ComposerThemePickerModel
     /// The card's width.
     let width: CGFloat
-    let titleSize: CGFloat
     let onCommit: () -> Void
 
     /// The composer's width while the grid shows, room permitting: three
@@ -538,10 +534,8 @@ struct ComposerThemeGrid: View {
     }
 
     private var columns: Int { Self.columns(cardWidth: width) }
-    private var labelSize: CGFloat { (titleSize * 0.72).rounded() }
-    private var headerSize: CGFloat { titleSize * 0.62 }
     private var metrics: ThemeCardMetrics {
-        ThemeCardMetrics(thumbnailHeight: Self.thumbnailHeight, labelSize: labelSize)
+        ThemeCardMetrics(thumbnailHeight: Self.thumbnailHeight, labelSize: TypeRole.body.size)
     }
 
     /// Three rows of cards: the grid's height, and the browse view's, so
@@ -561,7 +555,7 @@ struct ComposerThemeGrid: View {
                 .padding(.horizontal, Self.inset + 4)
             header
             if model.isLockedByConfig || (model.isBrowsing ? model.browseEntries.isEmpty : model.gridCells.isEmpty) {
-                ComposerThemeStatusLine(model: model, size: labelSize)
+                ComposerThemeStatusLine(model: model)
                     .padding(.horizontal, 12)
                     .padding(.top, 4)
                     .padding(.bottom, 16)
@@ -581,15 +575,14 @@ struct ComposerThemeGrid: View {
     private var header: some View {
         ComposerResumeSectionHeader(
             systemImage: "paintpalette",
-            title: model.isBrowsing ? "All themes · \(model.themeCount)" : "Themes",
-            size: headerSize
+            title: model.isBrowsing ? "All themes · \(model.themeCount)" : "Themes"
         )
         .overlay(alignment: .trailing) {
             Group {
                 if model.isBrowsing {
-                    ThemeBrowseChips(selection: model.browseFilter, size: headerSize * 1.1) { model.setBrowseFilter($0) }
+                    ThemeBrowseChips(selection: model.browseFilter) { model.setBrowseFilter($0) }
                 } else {
-                    ComposerThemeHint(size: headerSize)
+                    ComposerThemeHint()
                 }
             }
             .padding(.trailing, 12)
@@ -706,12 +699,11 @@ extension EnvironmentValues {
 
 /// "↵ keep · esc revert", the grid header's trailing hint.
 private struct ComposerThemeHint: View {
-    let size: CGFloat
     @ChromeScheme private var colorScheme
 
     var body: some View {
         Text("↵ keep · esc revert")
-            .font(.system(size: size, weight: .medium))
+            .typeRamp(.label, .medium)
             .foregroundStyle(ComposerThemeInk.secondary(colorScheme))
             .accessibilityHidden(true)
     }
@@ -893,10 +885,10 @@ struct ThemeAllThemesCard: View {
         VStack(alignment: .leading, spacing: ThemeCardMetrics.spacing) {
             VStack(spacing: 0) {
                 Text("\(count)")
-                    .font(.system(size: (metrics.labelSize * 1.7).rounded(), weight: .bold))
+                    .typeRamp(.title, .medium)
                     .foregroundStyle(.primary)
                 Text("themes")
-                    .font(.system(size: metrics.labelSize * 0.9))
+                    .typeRamp(.label)
                     .foregroundStyle(ComposerThemeInk.secondary(colorScheme))
             }
             .frame(maxWidth: .infinity)
@@ -926,25 +918,25 @@ private struct ThemeCardLabel: View {
     var body: some View {
         HStack(spacing: 4) {
             Text(title)
-                .font(.system(size: metrics.labelSize, weight: .semibold))
+                .typeRamp(.body, .medium)
                 .foregroundStyle(.primary)
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .layoutPriority(1)
             if trailingArrow {
                 Image(systemName: "arrow.right")
-                    .font(.system(size: metrics.labelSize * 0.8, weight: .semibold))
+                    .font(.icon(10, weight: .semibold))
                     .foregroundStyle(.primary)
             }
             if isApplied {
                 Image(systemName: "checkmark")
-                    .font(.system(size: metrics.labelSize * 0.8, weight: .semibold))
+                    .font(.icon(10, weight: .semibold))
                     .foregroundStyle(ComposerThemeInk.secondary(colorScheme))
             }
             Spacer(minLength: 4)
             if let tag {
                 Text(tag)
-                    .font(.system(size: metrics.labelSize * 0.9))
+                    .typeRamp(.label)
                     .foregroundStyle(ComposerThemeInk.secondary(colorScheme))
                     .lineLimit(1)
                     .truncationMode(.middle)
@@ -976,7 +968,6 @@ private struct ThemeCardChrome: ViewModifier {
 /// Pairs / Light / Dark over All themes.
 struct ThemeBrowseChips: View {
     let selection: ThemeBrowseFilter
-    let size: CGFloat
     let onSelect: (ThemeBrowseFilter) -> Void
     @ChromeScheme private var colorScheme
 
@@ -985,7 +976,7 @@ struct ThemeBrowseChips: View {
             ForEach(ThemeBrowseFilter.allCases, id: \.self) { filter in
                 let selected = filter == selection
                 Text(filter.title)
-                    .font(.system(size: size, weight: .medium))
+                    .typeRamp(.label, .medium)
                     .foregroundStyle(selected ? Color.primary : ComposerThemeInk.secondary(colorScheme))
                     .padding(.horizontal, 8)
                     .padding(.vertical, 2)
@@ -1047,16 +1038,13 @@ private struct ComposerThemeHalf: View {
 /// C1: up to six matching theme names as chips in the status-strip slot.
 struct ComposerThemeChips: View {
     @ObservedObject var model: ComposerThemePickerModel
-    let titleSize: CGFloat
     let onCommit: () -> Void
-
-    private var labelSize: CGFloat { (titleSize * 0.72).rounded() }
 
     var body: some View {
         let chips = model.chipResults
         Group {
             if chips.isEmpty {
-                ComposerThemeStatusLine(model: model, size: labelSize)
+                ComposerThemeStatusLine(model: model)
             } else {
                 ComposerChipFlow(spacing: 8) {
                     ForEach(Array(chips.enumerated()), id: \.element.name) { index, choice in
@@ -1066,8 +1054,7 @@ struct ComposerThemeChips: View {
                             ),
                             family: choice.family,
                             matched: choice.name,
-                            isSelected: index == model.selection,
-                            labelSize: labelSize
+                            isSelected: index == model.selection
                         )
                         .onHover { inside in
                             if inside {
@@ -1097,7 +1084,6 @@ private struct ComposerThemeChip: View {
     let family: String
     let matched: String
     let isSelected: Bool
-    let labelSize: CGFloat
     @ChromeScheme private var colorScheme
 
     var body: some View {
@@ -1108,12 +1094,12 @@ private struct ComposerThemeChip: View {
                 .overlay(Circle().strokeBorder(ComposerThemeInk.hairline, lineWidth: 1))
                 .frame(width: 12, height: 12)
             Text(family)
-                .font(.system(size: labelSize))
+                .typeRamp(.body)
                 .foregroundStyle(.primary)
                 .lineLimit(1)
             if matched != family {
                 Text(matched)
-                    .font(.system(size: labelSize * 0.85))
+                    .typeRamp(.label)
                     .foregroundStyle(ComposerThemeInk.secondary(colorScheme))
                     .lineLimit(1)
             }

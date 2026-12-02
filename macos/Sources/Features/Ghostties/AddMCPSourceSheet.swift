@@ -68,7 +68,7 @@ struct AddMCPSourceSheet: View {
                     testRow
                     if let saveError {
                         Text(saveError)
-                            .font(.system(size: 11))
+                            .typeRamp(.label)
                             .foregroundStyle(.red)
                     }
                 }
@@ -88,7 +88,7 @@ struct AddMCPSourceSheet: View {
     private var header: some View {
         HStack {
             Text(isEditing ? "Edit MCP Source" : "Add MCP Source")
-                .font(.system(size: 14, weight: .semibold))
+                .typeRamp(.heading, .semibold)
             Spacer()
         }
         .padding(.horizontal, 20)
@@ -98,18 +98,18 @@ struct AddMCPSourceSheet: View {
     private var nameField: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text("Display Name")
-                .font(.system(size: 11, weight: .medium))
+                .typeRamp(.label, .medium)
                 .foregroundStyle(.secondary)
             TextField("Linear", text: $displayName)
                 .textFieldStyle(.roundedBorder)
                 .disabled(isEditing) // renaming would orphan the Keychain entry; defer for v0
             if isEditing {
                 Text("Rename isn't supported yet — remove and re-add to change the name.")
-                    .font(.system(size: 10))
+                    .typeRamp(.caption)
                     .foregroundStyle(.tertiary)
             } else if !displayName.isEmpty {
                 Text("Slug: \(slugify(displayName))")
-                    .font(.system(size: 10, design: .monospaced))
+                    .typeRamp(.monoCaption)
                     .foregroundStyle(.tertiary)
             }
         }
@@ -118,7 +118,7 @@ struct AddMCPSourceSheet: View {
     private var transportField: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text("Transport")
-                .font(.system(size: 11, weight: .medium))
+                .typeRamp(.label, .medium)
                 .foregroundStyle(.secondary)
             Picker("", selection: $transport) {
                 Text("stdio (local binary)").tag(TransportKind.stdio)
@@ -128,7 +128,7 @@ struct AddMCPSourceSheet: View {
             .pickerStyle(.segmented)
             if transport == .sse {
                 Text("HTTP/SSE transport isn't wired up yet. Config will persist; connecting will fail until Wave 3.")
-                    .font(.system(size: 10))
+                    .typeRamp(.caption)
                     .foregroundStyle(.orange)
             }
         }
@@ -137,27 +137,27 @@ struct AddMCPSourceSheet: View {
     private var endpointField: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(transport == .stdio ? "Executable Path" : "Server URL")
-                .font(.system(size: 11, weight: .medium))
+                .typeRamp(.label, .medium)
                 .foregroundStyle(.secondary)
             TextField(
                 transport == .stdio ? "/usr/local/bin/linear-mcp" : "https://mcp.example.com/sse",
                 text: $endpoint
             )
             .textFieldStyle(.roundedBorder)
-            .font(.system(size: 12, design: .monospaced))
+            .typeRamp(.monoLabel)
         }
     }
 
     private var argsField: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text("Arguments (optional)")
-                .font(.system(size: 11, weight: .medium))
+                .typeRamp(.label, .medium)
                 .foregroundStyle(.secondary)
             TextField("--flag value --other", text: $argsText)
                 .textFieldStyle(.roundedBorder)
-                .font(.system(size: 12, design: .monospaced))
+                .typeRamp(.monoLabel)
             Text("Space-separated. No shell expansion.")
-                .font(.system(size: 10))
+                .typeRamp(.caption)
                 .foregroundStyle(.tertiary)
         }
     }
@@ -165,16 +165,16 @@ struct AddMCPSourceSheet: View {
     private var apiKeyField: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text("API Key")
-                .font(.system(size: 11, weight: .medium))
+                .typeRamp(.label, .medium)
                 .foregroundStyle(.secondary)
             SecureField(
                 isEditing ? "Leave blank to keep existing key" : "sk-...",
                 text: $apiKey
             )
             .textFieldStyle(.roundedBorder)
-            .font(.system(size: 12, design: .monospaced))
+            .typeRamp(.monoLabel)
             Text("Stored in your macOS Keychain under \(Keychain.mcpService). Never written to disk.")
-                .font(.system(size: 10))
+                .typeRamp(.caption)
                 .foregroundStyle(.tertiary)
         }
     }
@@ -201,18 +201,18 @@ struct AddMCPSourceSheet: View {
                     Label("Connected — \(toolCount) tool\(toolCount == 1 ? "" : "s") available",
                           systemImage: "checkmark.circle.fill")
                         .labelStyle(.titleAndIcon)
-                        .font(.system(size: 11))
+                        .typeRamp(.label)
                         .foregroundStyle(.green)
                 case .failure(let reason):
                     Label(reason, systemImage: "xmark.circle.fill")
                         .labelStyle(.titleAndIcon)
-                        .font(.system(size: 11))
+                        .typeRamp(.label)
                         .foregroundStyle(.red)
                         .lineLimit(2)
                 }
             } else if transport != .stdio {
                 Text("Test only supported for stdio in this wave.")
-                    .font(.system(size: 10))
+                    .typeRamp(.caption)
                     .foregroundStyle(.tertiary)
             }
 

@@ -657,13 +657,12 @@ struct IdleProjectsFoldRow: View {
                 .modifier(MorphTravel(distance: metrics.tileTravel, progress: progress))
                 .padding(.trailing, dials.sidebarLabelSpacing)
             Text(label.uppercased())
-                .font(.system(size: 11, weight: .semibold))
-                .tracking(0.5)
+                .typeRamp(.label, .medium)
                 .monospacedDigit()
                 .lineLimit(1)
                 .modifier(MorphLabelFade(element: .names, staggerIndex: staggerIndex))
             Image(systemName: "chevron.down")
-                .font(.system(size: 9, weight: .bold))
+                .font(.icon(10, weight: .bold))
                 .rotationEffect(.degrees(isExpanded ? 0 : -90))
                 .frame(width: ProjectAccordionHeader.chevronWidth)
                 .padding(.leading, 4)
@@ -672,7 +671,7 @@ struct IdleProjectsFoldRow: View {
             // A project header's trailing label: its type, ink and place.
             if let needYouLabel {
                 Text(needYouLabel)
-                    .font(.system(size: 11, weight: .medium))
+                    .typeRamp(.label, .medium)
                     .monospacedDigit()
                     .fixedSize()
                     .frame(
@@ -954,15 +953,14 @@ struct ProjectAccordionHeader: View {
                 .padding(.trailing, dials.sidebarLabelSpacing)
             HStack(spacing: 0) {
                 Text(name.uppercased())
-                    .font(.system(size: 11, weight: .semibold))
-                    .tracking(0.5)
+                    .typeRamp(.label, .medium)
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .redlineFrame(redlineID.map { $0 + ".label" })
                     .layoutPriority(1)
                     .modifier(MorphLabelFade(element: .names, staggerIndex: staggerIndex))
                 Image(systemName: "chevron.down")
-                    .font(.system(size: 9, weight: .bold))
+                    .font(.icon(10, weight: .bold))
                     .rotationEffect(.degrees(isCollapsed ? -90 : 0))
                     .frame(width: SidebarMorphMetrics.trailingClusterWidth(resting: Self.chevronWidth, progress: progress))
                     .redlineFrame(redlineID.map { $0 + ".chevron" })
@@ -974,7 +972,7 @@ struct ProjectAccordionHeader: View {
                 Spacer(minLength: Self.trailingLabelSpacing(needYouCount: needYouCount, canCreate: onNewThread != nil))
                 // Never squeezed by a long name: it keeps its own width.
                 Text(SessionNeedsYou.headerCountLabel(sessionCount: count, needYou: needYouCount))
-                    .font(.system(size: 11, weight: .medium))
+                    .typeRamp(.label, .medium)
                     .monospacedDigit()
                     .fixedSize()
                     // The text's own width: it trails the minimum frame, so
@@ -1131,7 +1129,7 @@ private struct ProjectHeaderNewThreadButton: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: RailProjectColumn.chipCornerRadius, style: .continuous)
         Image(systemName: "plus")
-            .font(.system(size: ProjectAccordionHeader.newThreadGlyphSize, weight: .semibold))
+            .font(.icon(ProjectAccordionHeader.newThreadGlyphSize, weight: .semibold))
             .foregroundStyle(SidebarColors.secondaryText(colorScheme))
             .frame(width: ProjectAccordionHeader.newThreadChipSize, height: ProjectAccordionHeader.newThreadChipSize)
             .background(shape.fill(ProjectAccordionHeader.newThreadChipFill(isPointed: isHovered || forcePointed, colorScheme)))
@@ -1236,7 +1234,7 @@ struct ProjectMonogramTileFace: View {
             .overlay {
                 if icon == nil {
                     Text(monogram)
-                        .font(.system(size: textSize, weight: .bold))
+                        .font(.icon(textSize, weight: .bold))
                         .foregroundStyle(isEmpty ? SidebarColors.dimmedProject(colorScheme) : (isFilled ? RailProjectTile.badgeText(colorScheme) : RailProjectTile.ink(colorScheme)))
                 }
             }
@@ -1291,7 +1289,7 @@ struct MorphTileFace: View, Animatable {
             if let badgeCount {
                 let style = RailCountBadge.style(selected: isSelectedProject, colorScheme: colorScheme)
                 Text("\(badgeCount)")
-                    .font(.system(size: 9.5, weight: .bold))
+                    .typeRamp(.caption, .medium)
                     .monospacedDigit()
                     .foregroundStyle(style.text)
                     .padding(.horizontal, 3)

@@ -423,12 +423,6 @@ enum WorkspaceLayout {
     /// usual break stays and the pinned break is 16pt more, the same step.
     static let projectPinnedBreak: CGFloat = 16
 
-    /// Session name / inline-rename field text size in `RecentsRowView`.
-    static let recentsRowTitleSize: CGFloat = 14
-
-    /// Project-name subtitle text size in `RecentsRowView`.
-    static let recentsRowSubtitleSize: CGFloat = 11
-
     /// The expanded list's row and header trailing padding: option D's 16pt
     /// label padding plus its 4pt group padding.
     static let recentsRowTrailingPadding: CGFloat = 20

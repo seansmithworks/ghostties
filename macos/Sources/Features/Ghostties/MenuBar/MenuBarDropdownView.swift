@@ -31,7 +31,7 @@ struct MenuBarDropdownView: View {
             // "Open Ghostties" button at bottom.
             Button(action: openApp) {
                 Text("Open Ghostties")
-                    .font(.system(size: 12, weight: .medium))
+                    .typeRamp(.label, .medium)
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.plain)
@@ -55,7 +55,7 @@ struct MenuBarDropdownView: View {
         VStack(alignment: .leading, spacing: 4) {
             // Project name header.
             Text(project.name)
-                .font(.system(size: 11, weight: .semibold))
+                .typeRamp(.label, .medium)
                 .foregroundStyle(.secondary)
                 .padding(.leading, 2)
 
@@ -80,12 +80,12 @@ struct MenuBarDropdownView: View {
 
                 VStack(alignment: .leading, spacing: 1) {
                     Text(session.name)
-                        .font(.system(size: 12, weight: .medium))
+                        .typeRamp(.label, .medium)
                         .lineLimit(1)
 
                     if let templateName {
                         Text(templateName)
-                            .font(.system(size: 10))
+                            .typeRamp(.caption)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }
@@ -114,7 +114,7 @@ struct MenuBarDropdownView: View {
     private var emptyState: some View {
         VStack(spacing: 6) {
             Text("No active sessions")
-                .font(.system(size: 12, weight: .medium))
+                .typeRamp(.label, .medium)
                 .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, minHeight: 80)
