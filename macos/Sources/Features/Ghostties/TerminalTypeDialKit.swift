@@ -122,7 +122,8 @@ enum TerminalTypeTuning {
     /// SF Pro only as hidden system families, so "SF Mono" / "SF Pro" find
     /// nothing unless the user installed Apple's downloads: the system
     /// names below always resolve. Monaspace, Commit Mono and iA Writer
-    /// Duo are user installs (~/Library/Fonts); absent, they fall back too.
+    /// Duo, Geist Mono and Open Mono are user installs (~/Library/Fonts);
+    /// absent, they fall back too.
     /// Monaspace's texture healing is its `calt` feature, which Ghostty's
     /// shaper leaves on by default, so no `font-feature` line is needed.
     static let builtInFont = "builtIn"
@@ -138,6 +139,8 @@ enum TerminalTypeTuning {
         ("Monaspace Argon", "Monaspace Argon"),
         ("CommitMono", "Commit Mono"),
         ("iA Writer Duo S", "iA Writer Duo (duospace)"),
+        ("Geist Mono", "Geist Mono"),
+        ("OpenMono", "Open Mono"),
     ]
 
     /// A weight for `font-style` / `font-style-bold`. `standard` writes
