@@ -20,14 +20,14 @@ final class SidebarRowSettingsTests: PrivateDefaultsTestCase {
 
     func testUnsetIconsDrawTodaysTiles() {
         XCTAssertEqual(RailProjectTile.size(.sidebar), 32)
-        XCTAssertEqual(RailProjectTile.textSize(.sidebar, letters: 1), 13)
+        XCTAssertEqual(RailProjectTile.textSize(.sidebar, letters: 1), 14)
         XCTAssertEqual(RailProjectColumn.chipSize(.sidebar), 32)
         XCTAssertEqual(RailProjectColumn.chipGlyphSize(.sidebar), 16)
         let dials = SidebarMorphMetrics.Dials.current(defaults: defaults)
         XCTAssertEqual(dials.sidebarTileSize, 32)
         XCTAssertEqual(dials.sidebarChipSize, 32)
         XCTAssertEqual(dials.sidebarGlyphSize, 16)
-        XCTAssertEqual(dials.sidebarTileText, 13)
+        XCTAssertEqual(dials.sidebarTileText, 14)
         XCTAssertEqual(dials.sidebarLabelSpacing, WorkspaceLayout.sidebarIconLabelSpacing)
     }
 
