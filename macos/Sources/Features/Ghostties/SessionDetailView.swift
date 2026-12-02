@@ -44,6 +44,12 @@ struct SessionRow: View {
                         }
                     }
             } else {
+                if session.isDispatchSession {
+                    Image(systemName: "bolt")
+                        .font(.system(size: 10))
+                        .foregroundColor(Color(.secondaryLabelColor))
+                        .accessibilityLabel("Dispatch session")
+                }
                 Text(session.name)
                     .font(.system(size: 12, weight: indicatorState == .needsAttention ? .semibold : indicatorState == .waiting ? .medium : .regular))
                     .foregroundColor(sessionTextColor)
@@ -87,7 +93,7 @@ struct SessionRow: View {
         .contentShape(Rectangle())
         .onHover { isHovered = $0 }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(session.name)\(agentTemplateName.map { ", \($0) agent" } ?? ""), \(statusLabel)\(hasPairedBrowser ? ", browser open" : "")\(isActive ? ", active" : "")")
+        .accessibilityLabel("\(session.name)\(agentTemplateName.map { ", \($0) agent" } ?? ""), \(statusLabel)\(hasPairedBrowser ? ", browser open" : "")\(session.isDispatchSession ? ", dispatch session" : "")\(isActive ? ", active" : "")")
     }
 
     // MARK: - Colors

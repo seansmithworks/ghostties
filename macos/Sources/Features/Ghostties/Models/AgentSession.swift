@@ -108,6 +108,11 @@ struct AgentSession: Identifiable, Codable, Hashable {
     /// hook), or a Shell/Browser session with no agent conversation.
     var resume: AgentResume?
 
+    /// Launched by `ccd` (Sean's dispatch launcher, which exports
+    /// `GHOSTTIES_LAUNCHER=ccd`): its sidebar row wears a dispatch glyph in
+    /// place of a name prefix.
+    var isDispatchSession: Bool { resume?.launcher == "ccd" }
+
     /// Where this browser session sits on the canvas, as decided when it was
     /// created (`BrowserPlacement`). Nil for terminal sessions and for
     /// browser sessions saved before this field existed, which show split.

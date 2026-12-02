@@ -327,12 +327,14 @@ enum CaptureFixture {
         let ghost: GhostCharacter
         let state: SessionIndicatorState
         let hoursAgo: Double
+        /// `GHOSTTIES_LAUNCHER` the session was started by; nil for a plain one.
+        var launcher: String? = nil
     }
 
     private static let fixtureSessions: [FixtureSession] = [
         FixtureSession(name: "reconnect race", project: "switchboard", ghost: .mist, state: .processing, hoursAgo: 0),
         FixtureSession(name: "rate limiter", project: "switchboard", ghost: .gloom, state: .processing, hoursAgo: 0.02),
-        FixtureSession(name: "flaky ci", project: "switchboard", ghost: .polter, state: .waiting, hoursAgo: 0.05),
+        FixtureSession(name: "flaky ci", project: "switchboard", ghost: .polter, state: .waiting, hoursAgo: 0.05, launcher: "ccd"),
         FixtureSession(name: "deps bump", project: "switchboard", ghost: .wraith, state: .waiting, hoursAgo: 0.07),
         FixtureSession(name: "offline sync", project: "fieldwork", ghost: .shade, state: .waiting, hoursAgo: 0.1),
         FixtureSession(name: "auth migration", project: "atlas-api", ghost: .hex, state: .needsAttention, hoursAgo: 0.03),
@@ -419,7 +421,8 @@ enum CaptureFixture {
                 lastActiveAt: now.addingTimeInterval(-fs.hoursAgo * 3600),
                 lastOutputAt: now.addingTimeInterval(-fs.hoursAgo * 3600),
                 isNamePinned: true,
-                ghostCharacter: fs.ghost
+                ghostCharacter: fs.ghost,
+                resume: fs.launcher.map { AgentResume(agent: .claude, sessionId: "fixture-\(fs.name)", launcher: $0) }
             )
         }
     }
