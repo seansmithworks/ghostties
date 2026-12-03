@@ -335,7 +335,7 @@ Three shadow levels.
 
 ## 7. Shapes
 
-One radius. One style. No exceptions.
+One style, and every radius comes from the radius ramp (§5). The card surfaces sit on its largest step:
 
 | Surface                              | Radius | Style         |
 | ------------------------------------- | ------ | ------------- |
