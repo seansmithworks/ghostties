@@ -260,7 +260,7 @@ private struct ProjectDisclosureRowContent: View, Equatable {
         }
         .draggable(session.id.uuidString) {
             Text(session.name)
-                .font(.system(size: 12))
+                .typeRamp(.label)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4)
                 .background(.ultraThinMaterial)
@@ -355,15 +355,14 @@ private struct ProjectDisclosureRowContent: View, Equatable {
                 .frame(width: WorkspaceLayout.sidebarIconColumnWidth, alignment: .center)
 
                 Text(project.name)
-                    .font(.system(size: 13, weight: .medium))
-                    .tracking(-0.13)
+                    .typeRamp(.body, .medium)
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
 
                 if isExpanded {
                     Button(action: handleNewSession) {
                         Image(systemName: "plus")
-                            .font(.system(size: 10, weight: .medium))
+                            .font(.icon(10, weight: .medium))
                             .frame(width: 24, height: 24)
                             .contentShape(Rectangle())
                     }
@@ -442,9 +441,9 @@ private struct ProjectDisclosureRowContent: View, Equatable {
         Button(action: handleNewSession) {
             HStack(spacing: 6) {
                 Image(systemName: "plus")
-                    .font(.system(size: 10, weight: .medium))
+                    .font(.icon(10, weight: .medium))
                 Text("New Session")
-                    .font(.system(size: 11, weight: .medium))
+                    .typeRamp(.label, .medium)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
@@ -548,13 +547,12 @@ private struct SessionGroupHeader: View {
                 }
 
                 Image(systemName: iconName)
-                    .font(.system(size: 8, weight: .semibold))
+                    .font(.icon(8, weight: .semibold))
                     .foregroundStyle(Color(.tertiaryLabelColor))
                     .frame(width: 10, alignment: .center)
 
                 Text("\(label.uppercased()) \(count)")
-                    .font(.system(size: 9, weight: .semibold))
-                    .tracking(0.5)
+                    .typeRamp(.caption, .medium)
                     .foregroundStyle(ChromeTheme.active(colorScheme).inkSecondaryColor)
 
                 Spacer(minLength: 0)

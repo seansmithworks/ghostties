@@ -39,7 +39,7 @@ struct MCPSourceSettingsView: View {
             } footer: {
                 HStack(alignment: .top) {
                     Text("Connect external services (Linear, Sentry, GitHub Issues) so their tickets appear in your Inbox lane.")
-                        .font(.caption)
+                        .typeRamp(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 8)
@@ -88,12 +88,12 @@ struct MCPSourceSettingsView: View {
     private var emptyState: some View {
         VStack(spacing: 12) {
             Image(systemName: "link.badge.plus")
-                .font(.system(size: 28, weight: .light))
+                .font(.icon(28, weight: .light))
                 .foregroundStyle(.tertiary)
             Text("No MCP sources yet")
-                .font(.system(size: 13, weight: .medium))
+                .typeRamp(.body, .medium)
             Text("Add a source to pull real tickets into your sidebar.")
-                .font(.system(size: 12))
+                .typeRamp(.label)
                 .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity)
@@ -105,7 +105,7 @@ struct MCPSourceSettingsView: View {
             Image(systemName: "exclamationmark.triangle.fill")
                 .foregroundStyle(.orange)
             Text("Couldn't load mcp-sources.json: \(message)")
-                .font(.system(size: 12))
+                .typeRamp(.label)
                 .foregroundStyle(.secondary)
             Spacer()
         }
@@ -141,9 +141,9 @@ private struct MCPSourceRow: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(source.name)
-                    .font(.system(size: 13, weight: .medium))
+                    .typeRamp(.body, .medium)
                 Text(subtitle)
-                    .font(.system(size: 11, design: .monospaced))
+                    .typeRamp(.monoLabel)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .truncationMode(.middle)
@@ -154,7 +154,7 @@ private struct MCPSourceRow: View {
             if isHovering {
                 Button("Edit", action: onEdit)
                     .buttonStyle(.borderless)
-                    .font(.system(size: 11))
+                    .typeRamp(.label)
                 Button(role: .destructive, action: onDelete) {
                     Image(systemName: "trash")
                 }

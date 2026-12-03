@@ -182,9 +182,9 @@ struct TaskSidebarView: View {
             } label: {
                 HStack(spacing: 4) {
                     Image(systemName: "plus")
-                        .font(.system(size: 10, weight: .semibold))
+                        .font(.icon(10, weight: .semibold))
                     Text("Start")
-                        .font(.system(size: 11, weight: .semibold))
+                        .typeRamp(.label, .medium)
                 }
                 .foregroundStyle(Color.primary.opacity(0.60))
                 .padding(.horizontal, 8)
@@ -225,13 +225,13 @@ struct TaskSidebarView: View {
     private var footer: some View {
         HStack(spacing: 0) {
             Text("tasks · \(taskStore.tasks.count)")
-                .font(.system(size: 10.5, design: .monospaced))
+                .typeRamp(.monoLabel)
                 .foregroundStyle(ChromeTheme.active(colorScheme).inkSecondaryColor)
 
             Spacer(minLength: 0)
 
             Image(systemName: "gearshape")
-                .font(.system(size: 11))
+                .font(.icon(12))
                 .foregroundStyle(Color(nsColor: .tertiaryLabelColor))
         }
         .padding(.horizontal, TaskRowMetrics.horizontalPadding)

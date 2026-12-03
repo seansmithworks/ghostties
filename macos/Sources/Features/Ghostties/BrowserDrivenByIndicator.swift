@@ -60,7 +60,7 @@ final class BrowserDrivenByPill: NSView {
         let label = NSTextField(labelWithString: "")
         label.translatesAutoresizingMaskIntoConstraints = false
         // The URL field's size.
-        label.font = .systemFont(ofSize: 11)
+        label.font = TypeRole.label.nsFont()
         label.textColor = .labelColor
         label.lineBreakMode = .byTruncatingTail
         label.setAccessibilityElement(false)

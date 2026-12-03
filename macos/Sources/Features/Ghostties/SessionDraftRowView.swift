@@ -36,14 +36,14 @@ struct SessionDraftRowView: View {
                     nameField
                 } else {
                     Text(displayCwd)
-                        .font(.system(size: 12.5, design: .monospaced))
+                        .typeRamp(.monoLabel)
                         .foregroundColor(.secondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }
 
                 Text(metaLine)
-                    .font(.system(size: 10.5, design: .monospaced))
+                    .typeRamp(.monoLabel)
                     .foregroundStyle(ChromeTheme.active(colorScheme).inkSecondaryColor)
                     .lineLimit(1)
                     .truncationMode(.tail)
@@ -54,7 +54,7 @@ struct SessionDraftRowView: View {
             if isNaming {
                 // Replaces the + Name affordance while we're editing.
                 Text("↵")
-                    .font(.system(size: 11, design: .monospaced))
+                    .typeRamp(.monoLabel)
                     .foregroundStyle(ChromeTheme.active(colorScheme).inkSecondaryColor)
                     .padding(.top, 2)
             } else if isHovered {
@@ -63,7 +63,7 @@ struct SessionDraftRowView: View {
                 // Reserve slot for the time label so the row width doesn't
                 // shift when the hover button appears.
                 Text(trailingTime)
-                    .font(.system(size: 10.5, design: .monospaced))
+                    .typeRamp(.monoLabel)
                     .foregroundStyle(ChromeTheme.active(colorScheme).inkSecondaryColor)
                     .lineLimit(1)
                     .padding(.top, 2)
@@ -110,7 +110,7 @@ struct SessionDraftRowView: View {
     private var nameField: some View {
         TextField("Name this task…", text: $draftTitle)
             .textFieldStyle(.plain)
-            .font(.system(size: 12.5))
+            .typeRamp(.body)
             .foregroundColor(.primary)
             .focused($isNameFieldFocused)
             .onSubmit { commitPromotion() }
@@ -126,9 +126,9 @@ struct SessionDraftRowView: View {
         Button(action: startNaming) {
             HStack(spacing: 4) {
                 Image(systemName: "plus.circle")
-                    .font(.system(size: 11))
+                    .font(.icon(12))
                 Text("Name")
-                    .font(.system(size: 11, weight: .medium))
+                    .typeRamp(.label, .medium)
             }
             .foregroundStyle(Color(nsColor: .secondaryLabelColor))
         }

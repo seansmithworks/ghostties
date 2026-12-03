@@ -231,19 +231,19 @@ struct InboxZoneView: View {
     private var emptyInboxClickTarget: some View {
         VStack(spacing: 4) {
             Text("Nothing in the inbox.")
-                .font(.system(size: 11.5, weight: .medium))
+                .typeRamp(.label, .medium)
                 .foregroundStyle(Color(nsColor: .secondaryLabelColor))
                 .multilineTextAlignment(.center)
 
             Text("Click anywhere here to start a new task.")
-                .font(.system(size: 10.5))
+                .typeRamp(.label)
                 .foregroundStyle(ChromeTheme.active(colorScheme).inkSecondaryColor)
                 .multilineTextAlignment(.center)
 
             // SG-03: first-run hint — shown only when every lane is empty.
             if isAllEmpty {
                 Text("Press ⌘⇧N or click [+ Start] to begin.")
-                    .font(.system(size: 10))
+                    .typeRamp(.caption)
                     .foregroundStyle(Color.white.opacity(0.32))
                     .multilineTextAlignment(.center)
                     .padding(.top, 6)
@@ -274,12 +274,11 @@ struct InboxZoneView: View {
     private var header: some View {
         HStack(spacing: 6) {
             Text("Inbox".uppercased())
-                .font(.system(size: 10.5, weight: .semibold))
-                .tracking(0.8)
+                .typeRamp(.label, .medium)
                 .foregroundStyle(ChromeTheme.active(colorScheme).inkSecondaryColor)
 
             Text("· \(rows.count)")
-                .font(.system(size: 10.5, design: .monospaced))
+                .typeRamp(.monoLabel)
                 .foregroundStyle(ChromeTheme.active(colorScheme).inkSecondaryColor)
 
             Spacer(minLength: 0)

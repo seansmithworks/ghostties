@@ -383,7 +383,7 @@ final class SidebarProjectsLayoutTests: XCTestCase {
     /// Unset, the sidebar draws 32pt project tiles with a 13pt monogram (11
     /// for two letters), 32pt chips, and a 16pt chip glyph; the rail draws
     /// the tiles and chips a quarter larger (Sean, 2026-10-10): 40pt, with
-    /// the same 13pt monogram (11 for two) and 16pt glyph.
+    /// the same 14pt monogram (12 for two) and 16pt glyph.
     /// Each dial, written alone, moves exactly its own value and nothing in
     /// the other context or the other tile.
     func testTileDialsDefaultToTodayAndMoveIndependently() {
@@ -398,13 +398,13 @@ final class SidebarProjectsLayoutTests: XCTestCase {
             (SidebarDialTuning.railThreadTileIconKey, { RailProjectColumn.chipGlyphSize(.rail) }),
         ]
         let defaults: [CGFloat] = withDials {
-            XCTAssertEqual(RailProjectTile.textSize(.sidebar, letters: 2), 11)
-            XCTAssertEqual(RailProjectTile.textSize(.rail, letters: 2), 11)
+            XCTAssertEqual(RailProjectTile.textSize(.sidebar, letters: 2), 12)
+            XCTAssertEqual(RailProjectTile.textSize(.rail, letters: 2), 12)
             XCTAssertEqual(SidebarListRowChrome<Text, Text>.glyphSlotWidth, 32)
             XCTAssertEqual(RailProjectColumn.columnWidth(anchorCount: 5, inset: RailProjectColumn.columnInset), 48)
             return probes.map { $0.read() }
         }
-        XCTAssertEqual(defaults, [32, 13, 32, 16, 40, 13, 40, 16])
+        XCTAssertEqual(defaults, [32, 14, 32, 16, 40, 14, 40, 16])
 
         for (index, probe) in probes.enumerated() {
             let written: CGFloat = 23

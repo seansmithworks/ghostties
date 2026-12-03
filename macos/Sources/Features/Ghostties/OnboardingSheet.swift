@@ -40,37 +40,37 @@ struct OnboardingSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     Text("Use the sidebar to manage multiple repos, agent threads, and terminals, all in one window.")
-                        .font(.system(size: 13))
+                        .typeRamp(.body)
                         .foregroundStyle(.primary)
 
                     Text("Built on top of Ghostty.")
-                        .font(.system(size: 13))
+                        .typeRamp(.body)
                         .foregroundStyle(.secondary)
 
                     Text("Ghostties is in active development. Features may change.")
-                        .font(.system(size: 12))
+                        .typeRamp(.label)
                         .foregroundStyle(.secondary)
 
                     VStack(alignment: .leading, spacing: 6) {
                         HStack(spacing: 4) {
                             Text("Feedback:")
-                                .font(.system(size: 12))
+                                .typeRamp(.label)
                                 .foregroundStyle(.secondary)
                             Link("Report an issue", destination: URL(string: "https://github.com/SeanSmithWorks/ghostties/issues")!)
-                                .font(.system(size: 12))
+                                .typeRamp(.label)
                         }
 
                         HStack(spacing: 4) {
                             Text("GitHub:")
-                                .font(.system(size: 12))
+                                .typeRamp(.label)
                                 .foregroundStyle(.secondary)
                             Link("github.com/SeanSmithWorks/ghostties", destination: URL(string: "https://github.com/SeanSmithWorks/ghostties")!)
-                                .font(.system(size: 12))
+                                .typeRamp(.label)
                         }
                     }
 
                     Text("Version \(buildVersion) (build \(buildNumber)) · Updated \(buildDate)")
-                        .font(.system(size: 10))
+                        .typeRamp(.caption)
                         .foregroundStyle(ChromeTheme.active(colorScheme).inkSecondaryColor)
                 }
                 .padding(20)
@@ -86,10 +86,10 @@ struct OnboardingSheet: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text("Welcome to Ghostties")
-                .font(.system(size: 14, weight: .semibold))
+                .typeRamp(.heading, .semibold)
 
             Text("Ghostty + workspace + agents")
-                .font(.system(size: 12))
+                .typeRamp(.label)
                 .foregroundStyle(.secondary)
         }
         .padding(.horizontal, 20)

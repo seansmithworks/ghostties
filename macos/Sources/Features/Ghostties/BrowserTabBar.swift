@@ -234,7 +234,7 @@ final class BrowserTabItemView: NSView {
         wantsLayer = true
         layer?.cornerCurve = .continuous
 
-        titleLabel.font = .systemFont(ofSize: 11)
+        titleLabel.font = TypeRole.label.nsFont()
         titleLabel.alignment = .center
         titleLabel.lineBreakMode = .byTruncatingTail
         titleLabel.maximumNumberOfLines = 1
@@ -266,7 +266,7 @@ final class BrowserTabItemView: NSView {
 
     private func refreshState() {
         closeButton.isHidden = !(isSelected || isHovered)
-        titleLabel.font = .systemFont(ofSize: 11, weight: isSelected ? .medium : .regular)
+        titleLabel.font = TypeRole.label.nsFont(isSelected ? .medium : .regular)
         titleLabel.textColor = isSelected ? .labelColor : Self.secondaryInk
         setAccessibilityValue(isSelected)
         needsDisplay = true

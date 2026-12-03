@@ -26,7 +26,7 @@ struct ComposerRound12TuningTests {
     @Test func singleLineTuningDefaultsToTheBiggerStrawman() {
         let suite = isolatedSuite("tuning-defaults")
         #expect(ComposerSingleLineTuning.fieldSize(defaults: suite) == 24)
-        #expect(ComposerSingleLineTuning.rowSize(defaults: suite) == 18)
+        #expect(ComposerSingleLineTuning.rowSize(defaults: suite) == 16)
         #expect(ComposerSingleLineTuning.width(defaults: suite) == 640)
     }
 

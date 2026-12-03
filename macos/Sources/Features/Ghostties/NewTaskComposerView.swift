@@ -69,7 +69,7 @@ struct NewTaskComposerView: View {
             // Inline error (D13)
             if let err = store.writeError {
                 Text(err)
-                    .font(.system(size: 10.5))
+                    .typeRamp(.label)
                     .foregroundStyle(Color(nsColor: .systemRed))
                     .padding(.top, 2)
             }
@@ -89,7 +89,7 @@ struct NewTaskComposerView: View {
 
     private var titleField: some View {
         TextField("What are you starting?", text: $store.titleText)
-            .font(.system(size: 12.5, weight: .medium))
+            .typeRamp(.body, .medium)
             .foregroundStyle(Color.primary)
             .textFieldStyle(.plain)
             .focused($titleFocused)
@@ -125,8 +125,7 @@ struct NewTaskComposerView: View {
         HStack(spacing: 6) {
             // Micro-label "in" (D23)
             Text("in")
-                .font(.system(size: 10, weight: .semibold))
-                .tracking(0.5)
+                .typeRamp(.caption, .medium)
                 .foregroundStyle(ChromeTheme.active(colorScheme).inkSecondaryColor)
                 .textCase(.uppercase)
                 .frame(width: 20, alignment: .leading)
@@ -137,7 +136,7 @@ struct NewTaskComposerView: View {
                     store.addProjectViaPanel(workspaceStore: workspaceStore)
                 } label: {
                     Text("+ Add project…")
-                        .font(.system(size: 11, weight: .medium))
+                        .typeRamp(.label, .medium)
                         .foregroundStyle(WorkspaceLayout.waitingTerracotta)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 3)
@@ -160,10 +159,10 @@ struct NewTaskComposerView: View {
                 } label: {
                     HStack(spacing: 4) {
                         Text(selectedProjectName)
-                            .font(.system(size: 11, weight: .medium))
+                            .typeRamp(.label, .medium)
                             .foregroundStyle(Color.primary.opacity(0.85))
                         Image(systemName: "chevron.down")
-                            .font(.system(size: 8, weight: .semibold))
+                            .font(.icon(8, weight: .semibold))
                             .foregroundStyle(Color.primary.opacity(0.45))
                     }
                     .padding(.horizontal, 8)
@@ -193,8 +192,7 @@ struct NewTaskComposerView: View {
         HStack(spacing: 6) {
             // Micro-label "via" (D23)
             Text("via")
-                .font(.system(size: 10, weight: .semibold))
-                .tracking(0.5)
+                .typeRamp(.caption, .medium)
                 .foregroundStyle(ChromeTheme.active(colorScheme).inkSecondaryColor)
                 .textCase(.uppercase)
                 .frame(width: 20, alignment: .leading)
@@ -216,14 +214,14 @@ struct NewTaskComposerView: View {
             } label: {
                 HStack(spacing: 4) {
                     Text(store.selectedTemplateName ?? "none")
-                        .font(.system(size: 11, weight: .medium))
+                        .typeRamp(.label, .medium)
                         .foregroundStyle(
                             store.selectedTemplateName == nil
                                 ? (ChromeTheme.active(colorScheme).inkSecondaryColor)
                                 : Color.primary.opacity(0.85)
                         )
                     Image(systemName: "chevron.down")
-                        .font(.system(size: 8, weight: .semibold))
+                        .font(.icon(8, weight: .semibold))
                         .foregroundStyle(Color.primary.opacity(0.45))
                 }
                 .padding(.horizontal, 8)
@@ -252,9 +250,9 @@ struct NewTaskComposerView: View {
             } label: {
                 HStack(spacing: 4) {
                     Text("Start")
-                        .font(.system(size: 12, weight: .semibold))
+                        .typeRamp(.label, .medium)
                     Text("↵")
-                        .font(.system(size: 11, weight: .regular))
+                        .typeRamp(.label)
                 }
                 .foregroundStyle(Color.black.opacity(0.88))
                 .padding(.horizontal, 10)
@@ -274,7 +272,7 @@ struct NewTaskComposerView: View {
             // Cancel hint: small esc keychip + "cancel" at 32% white opacity (D23).
             HStack(spacing: 4) {
                 Text("esc")
-                    .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+                    .typeRamp(.monoCaption)
                     .foregroundStyle(Color.white.opacity(0.32))
                     .padding(.horizontal, 4)
                     .padding(.vertical, 2)
@@ -284,7 +282,7 @@ struct NewTaskComposerView: View {
                     )
 
                 Text("cancel")
-                    .font(.system(size: 10.5))
+                    .typeRamp(.label)
                     .foregroundStyle(Color.white.opacity(0.32))
             }
             .onTapGesture {

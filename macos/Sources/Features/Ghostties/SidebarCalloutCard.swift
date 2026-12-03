@@ -17,20 +17,20 @@ struct SidebarCalloutCard: View {
     var body: some View {
         HStack(alignment: .top, spacing: WorkspaceLayout.sidebarIconLabelSpacing) {
             Image(systemName: iconName)
-                .font(.system(size: 11, weight: .semibold))
+                .font(.icon(12, weight: .semibold))
                 .foregroundStyle(WorkspaceLayout.waitingTerracotta)
                 .frame(width: WorkspaceLayout.sidebarIconColumnWidth, alignment: .center)
                 .padding(.top, 1)
 
             Text(message)
-                .font(.system(size: 11))
+                .typeRamp(.label)
                 .foregroundStyle(.primary)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
             Button(action: onDismiss) {
                 Image(systemName: "xmark")
-                    .font(.system(size: 9, weight: .semibold))
+                    .font(.icon(8, weight: .semibold))
                     .frame(width: 18, height: 18)
                     .background(
                         RoundedRectangle(cornerRadius: 4)

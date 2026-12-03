@@ -133,7 +133,7 @@ struct SessionRowDragModifier: ViewModifier {
                 return NSItemProvider(object: session.id.uuidString as NSString)
             } preview: {
                 Text(session.name)
-                    .font(.system(size: 12))
+                    .typeRamp(.label)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 4)
                     .background(.ultraThinMaterial)

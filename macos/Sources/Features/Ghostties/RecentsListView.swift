@@ -754,8 +754,7 @@ struct RecentsListView: View {
                         return NSItemProvider(object: projectId.uuidString as NSString)
                     } preview: {
                         Text(group.name.uppercased())
-                            .font(.system(size: 11, weight: .semibold))
-                            .tracking(0.5)
+                            .typeRamp(.caption, .medium)
                             .padding(.horizontal, 8)
                             .padding(.vertical, 4)
                             .background(.ultraThinMaterial)
@@ -1270,7 +1269,7 @@ struct RecentsListView: View {
                 .frame(width: 48, height: 48)
 
             Text("No sessions yet")
-                .font(.system(size: 12))
+                .typeRamp(.label)
                 .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

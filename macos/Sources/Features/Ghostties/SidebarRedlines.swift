@@ -422,7 +422,7 @@ final class RedlineOverlayView: NSView {
         let rounded = (v * 2).rounded() / 2
         let text = rounded == rounded.rounded() ? String(Int(rounded)) : String(format: "%.1f", rounded)
         let attributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.monospacedSystemFont(ofSize: 9, weight: .semibold),
+            .font: TypeRole.monoCaption.nsFont(),
             .foregroundColor: NSColor.white
         ]
         let string = NSAttributedString(string: text, attributes: attributes)

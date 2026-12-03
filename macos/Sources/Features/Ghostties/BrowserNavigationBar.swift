@@ -36,7 +36,7 @@ final class BrowserNavigationBar: NSView {
 
         urlField = NSTextField()
         urlField.translatesAutoresizingMaskIntoConstraints = false
-        urlField.font = .systemFont(ofSize: 11)
+        urlField.font = TypeRole.label.nsFont()
         urlField.placeholderString = "Enter URL…"
         urlField.bezelStyle = .roundedBezel
         urlField.lineBreakMode = .byTruncatingTail

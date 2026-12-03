@@ -33,8 +33,11 @@ struct ComposerShortWindowTests {
     }
 
     /// With the palette's own field position: the default dials stand in a
-    /// 500pt window and lie down in a 499pt one.
-    @Test func thresholdForTheDefaultDialsIsAFiveHundredPointWindow() {
+    /// 492pt window and lie down in a 491pt one. Read off a fixture render
+    /// (1100x491 vs 1100x492, list open): the field top draws at 81 vs 82,
+    /// and the Witness lies at 491 and stands at 492. (500/499 before the
+    /// type ramp's 16pt rows; the section header draws 28.)
+    @Test func thresholdForTheDefaultDialsIsAFourNinetyTwoPointWindow() {
         let suite = UserDefaults(suiteName: "ghostties.shortWindow.threshold.test.\(UUID().uuidString)")!
         func placed(_ height: CGFloat) -> ComposerWitnessSideways.Placement {
             Self.placement(
@@ -42,8 +45,8 @@ struct ComposerShortWindowTests {
             )
         }
         #expect(placed(900) == .standing)
-        #expect(placed(500) == .standing)
-        #expect(placed(499) == .lying)
+        #expect(placed(492) == .standing)
+        #expect(placed(491) == .lying)
         #expect(placed(400) == .lying)
     }
 
@@ -199,8 +202,9 @@ struct ComposerShortWindowTests {
         let fieldSize = ComposerSingleLineTuning.fieldSize(defaults: suite)
         let field = ComposerSingleLineTuning.lineHeight(fieldSize: fieldSize)
             + 2 * ComposerSingleLineTuning.verticalPadding(fieldSize: fieldSize)
-        let full = ComposerDownListView.maxHeight(titleSize: Self.title)
-        #expect(SessionComposerPalette.resumeListHeight(titleSize: Self.title) == 1 + 16 + full)
+        let title = ComposerSingleLineTuning.rowSize(defaults: suite)
+        let full = ComposerDownListView.maxHeight(titleSize: title)
+        #expect(SessionComposerPalette.resumeListHeight(titleSize: title) == 1 + 16 + full)
         let limit = ComposerVerticalAnchor.listHeightLimit(
             containerHeight: height, listTopY: y + field + 1 + 8, listInset: 8,
             bottomMargin: ComposerVerticalAnchor.defaultBottomMargin

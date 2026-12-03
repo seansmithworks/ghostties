@@ -117,7 +117,7 @@ struct ProjectTemplatesSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text("Templates \u{00B7} shared across projects")
-                .font(.system(size: 11, weight: .medium))
+                .typeRamp(.label, .medium)
                 .foregroundStyle(.secondary)
 
             VStack(alignment: .leading, spacing: 0) {
@@ -133,7 +133,7 @@ struct ProjectTemplatesSection: View {
             }
 
             Text("Changes here apply immediately.")
-                .font(.system(size: 11))
+                .typeRamp(.label)
                 .foregroundStyle(.tertiary)
                 .padding(.top, 2)
         }
@@ -188,14 +188,14 @@ struct ProjectTemplatesSection: View {
         let actions = TemplateManagement.actions(for: template, isPinned: isPinned)
         return HStack(spacing: 6) {
             Text(template.name)
-                .font(.system(size: 13))
+                .typeRamp(.body)
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
             if isPinned {
                 Image(systemName: "pin.fill")
-                    .font(.system(size: 10))
+                    .font(.icon(10))
                     .foregroundStyle(.secondary)
                     .accessibilityLabel("Pinned")
             }
@@ -204,7 +204,7 @@ struct ProjectTemplatesSection: View {
                 actionButtons(actions, for: template)
             } label: {
                 Image(systemName: "ellipsis")
-                    .font(.system(size: 11, weight: .medium))
+                    .font(.icon(12, weight: .medium))
                     .frame(width: 24, height: 24)
                     .contentShape(Rectangle())
             }
@@ -263,9 +263,9 @@ struct ProjectTemplatesSection: View {
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: "plus")
-                    .font(.system(size: 10, weight: .medium))
+                    .font(.icon(10, weight: .medium))
                 Text("New template")
-                    .font(.system(size: 13))
+                    .typeRamp(.body)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .frame(height: Self.rowHeight)
@@ -278,11 +278,11 @@ struct ProjectTemplatesSection: View {
     private var newTemplateField: some View {
         HStack(spacing: 6) {
             Image(systemName: "plus")
-                .font(.system(size: 10, weight: .medium))
+                .font(.icon(10, weight: .medium))
                 .foregroundStyle(.secondary)
             TextField("Template name", text: $newTemplateName)
                 .textFieldStyle(.plain)
-                .font(.system(size: 13))
+                .typeRamp(.body)
                 .focused($newTemplateNameFocused)
                 .onSubmit { commitNewTemplate() }
                 .onExitCommand { cancelNewTemplate() }

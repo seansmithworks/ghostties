@@ -275,7 +275,7 @@ private struct HistoryBrowserRow: View {
 private enum Style {
     /// SF Mono at Ghostty's default terminal size. The user's configured
     /// terminal font isn't reachable from a standalone view.
-    static let font = Font.system(size: 13, design: .monospaced)
+    static let font = TypeRole.terminal.font()
 
     static let horizontalInset: CGFloat = 24
     /// Rows put an empty slot (once the session pin badge's) before their

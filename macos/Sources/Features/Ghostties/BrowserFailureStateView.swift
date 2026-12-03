@@ -14,7 +14,7 @@ import AppKit
 final class BrowserFailureStateView: NSView {
     private let messageLabel: NSTextField = {
         let label = NSTextField(labelWithString: "")
-        label.font = .systemFont(ofSize: 11)
+        label.font = TypeRole.label.nsFont()
         label.textColor = .secondaryLabelColor
         label.alignment = .center
         label.translatesAutoresizingMaskIntoConstraints = false

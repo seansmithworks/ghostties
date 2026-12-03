@@ -36,8 +36,8 @@ enum SidebarRowIcons: String, CaseIterable {
     }
 
     /// Small's tiles, on the 8pt grid: the Large tile's 32 down a step to
-    /// 24, its 16pt glyph and 13pt monogram scaled with it.
-    static let smallTiles = SidebarTileSizes(projectTile: 24, projectText: 11, threadTile: 24, threadIcon: 12)
+    /// 24, its 16pt glyph and 14pt monogram scaled with it.
+    static let smallTiles = SidebarTileSizes(projectTile: 24, projectText: 12, threadTile: 24, threadIcon: 12)
 
     /// This setting's expanded-sidebar tiles. Large reads the "Tiles" dials
     /// from `dials`, so DialKit keeps tuning today's look.

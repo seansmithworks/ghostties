@@ -1177,8 +1177,8 @@ struct TrayIconButton: View {
     @ViewBuilder
     private var icon: some View {
         let glyph = Image(systemName: systemName)
-            .font(.system(
-                size: isVertical ? SidebarDialTuning.trayVerticalIconSize() : SidebarDialTuning.trayHorizontalIconSize(),
+            .font(.icon(
+                isVertical ? SidebarDialTuning.trayVerticalIconSize() : SidebarDialTuning.trayHorizontalIconSize(),
                 weight: TrayGlassStyle.iconWeight
             ))
             .foregroundStyle(TrayGlassStyle.iconColor(for: colorScheme))

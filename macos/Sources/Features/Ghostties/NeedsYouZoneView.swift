@@ -56,8 +56,7 @@ struct NeedsYouZoneView: View {
                 .frame(maxWidth: .infinity, maxHeight: 1)
 
             Text("Needs you".uppercased())
-                .font(.system(size: 10.5, weight: .semibold))
-                .tracking(0.8)
+                .typeRamp(.label, .medium)
                 .foregroundStyle(WorkspaceLayout.waitingTerracotta)
                 .fixedSize()
 
@@ -66,7 +65,7 @@ struct NeedsYouZoneView: View {
                 .frame(maxWidth: .infinity, maxHeight: 1)
 
             Text("\(taskStore.needsYou.count)")
-                .font(.system(size: 10.5, design: .monospaced))
+                .typeRamp(.monoLabel)
                 .foregroundStyle(ChromeTheme.active(colorScheme).inkSecondaryColor)
                 .fixedSize()
         }
@@ -83,11 +82,11 @@ struct NeedsYouZoneView: View {
                     .fill(Color.primary.opacity(0.05))
                     .frame(width: 14, height: 14)
                 Image(systemName: "checkmark")
-                    .font(.system(size: 8, weight: .semibold))
+                    .font(.icon(8, weight: .semibold))
                     .foregroundStyle(Color(nsColor: .tertiaryLabelColor))
             }
             Text("Nothing needs you right now.")
-                .font(.system(size: 12.5))
+                .typeRamp(.body)
                 .foregroundStyle(Color.secondary)
             Spacer(minLength: 0)
         }

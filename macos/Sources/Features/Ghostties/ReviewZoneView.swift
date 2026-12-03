@@ -48,16 +48,15 @@ struct ReviewZoneView: View {
     private var header: some View {
         HStack(spacing: 6) {
             Image(systemName: "checkmark.circle")
-                .font(.system(size: 10, weight: .semibold))
+                .font(.icon(10, weight: .semibold))
                 .foregroundStyle(Color(nsColor: .tertiaryLabelColor))
 
             Text("Review".uppercased())
-                .font(.system(size: 10.5, weight: .semibold))
-                .tracking(0.8)
+                .typeRamp(.label, .medium)
                 .foregroundStyle(ChromeTheme.active(colorScheme).inkSecondaryColor)
 
             Text("· \(rows.count)")
-                .font(.system(size: 10.5, design: .monospaced))
+                .typeRamp(.monoLabel)
                 .foregroundStyle(ChromeTheme.active(colorScheme).inkSecondaryColor)
 
             Spacer(minLength: 0)
