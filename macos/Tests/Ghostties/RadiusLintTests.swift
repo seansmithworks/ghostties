@@ -112,16 +112,28 @@ struct RadiusLintTests {
         return found
     }
 
-    /// `text` with everything inside parentheses removed.
-    private static func topLevel(_ text: String) -> String {
-        var depth = 0
-        var kept = ""
-        for c in text {
-            if c == "(" { depth += 1; continue }
-            if c == ")" { depth -= 1; continue }
-            if depth == 0 { kept.append(c) }
+    /// The numbers in one radius argument that count as a typed radius.
+    /// Two idioms are not: half a height (`/ 2`, a capsule) and a
+    /// fractional divide guard in `max(` (`max(scale, 0.01)`). Zero is
+    /// square, so `max(0, radius - inset)` passes too. Anything else
+    /// (`CGFloat(12)`, `min(12, h / 2)`) is flagged.
+    static func typedRadii(inArgument text: String) -> [Double] {
+        let argument = text
+            .replacingOccurrences(of: #"/\s*2(?![\d.])"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: #"\bmax\(([^()]*?),\s*0\.\d+\s*\)"#, with: "max($1)", options: .regularExpression) as NSString
+        return number.matches(in: argument as String, range: NSRange(location: 0, length: argument.length))
+            .compactMap { Double(argument.substring(with: $0.range)) }
+            .filter { $0 != 0 }
+    }
+
+    /// Every radius argument in `code` that types a radius, as its
+    /// argument text. `rawRadiusHits` runs this over each source file.
+    static func flaggedRadiusArguments(in code: String) -> [String] {
+        let source = Source(relative: "", code: code as NSString, lines: code.components(separatedBy: "\n"))
+        return radiusArgument.matches(in: code, range: NSRange(location: 0, length: source.code.length)).compactMap { match in
+            let argument = source.argument(from: match.range.location + match.range.length)
+            return typedRadii(inArgument: argument).isEmpty ? nil : argument
         }
-        return kept
     }
 
     static func rawRadiusHits() throws -> [String] {
@@ -129,15 +141,8 @@ struct RadiusLintTests {
         for source in try sources() {
             let range = NSRange(location: 0, length: source.code.length)
             for match in radiusArgument.matches(in: source.code as String, range: range) {
-                // Only the argument's own terms: a number inside a nested
-                // call (`max(scale, 0.01)`) is a guard, not a radius, and
-                // half a height (`/ 2`) is a capsule.
-                let argument = topLevel(source.argument(from: match.range.location + match.range.length))
-                    .replacingOccurrences(of: #"/\s*2(?![\d.])"#, with: "", options: .regularExpression) as NSString
-                let raw = number.matches(in: argument as String, range: NSRange(location: 0, length: argument.length))
-                    .compactMap { Double(argument.substring(with: $0.range)) }
-                    .filter { $0 != 0 }
-                if !raw.isEmpty { found.append(source.location(match.range.location)) }
+                let argument = source.argument(from: match.range.location + match.range.length)
+                if !typedRadii(inArgument: argument).isEmpty { found.append(source.location(match.range.location)) }
             }
         }
         return found.sorted()
@@ -156,6 +161,25 @@ struct RadiusLintTests {
             }
         }
         return found.sorted()
+    }
+
+    /// The scanner flags a radius hidden in a nested call, and passes the
+    /// two idioms that aren't typed radii.
+    @Test func scannerCatchesWrappedLiterals() {
+        for code in [
+            "RoundedRectangle(cornerRadius: CGFloat(12), style: .continuous)",
+            "view.layer?.cornerRadius(CGFloat(8))",
+            "RoundedRectangle(cornerRadius: min(12, h / 2))",
+        ] {
+            #expect(Self.flaggedRadiusArguments(in: code).count == 1, "not flagged: \(code)")
+        }
+        for code in [
+            "RoundedRectangle(cornerRadius: max(0, cornerRadius - innerPadding), style: .continuous)",
+            "layer?.cornerRadius = BrowserDrivenBy.pillHeight / 2",
+            "RoundedRectangle(cornerRadius: RailProjectTile.cornerRadius / max(shapeScale, 0.01), style: .continuous)",
+        ] {
+            #expect(Self.flaggedRadiusArguments(in: code).isEmpty, "wrongly flagged: \(code)")
+        }
     }
 
     @Test func radiusRampFileExists() {
