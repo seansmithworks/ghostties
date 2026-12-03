@@ -1469,11 +1469,11 @@ struct ComposerSingleLineStyleTests {
         #expect(ComposerSingleLineGlassTint.windowBackground.nsColor == NSColor.windowBackgroundColor)
     }
 
-    /// Sean tuned 5 -> 6; the spacing ramp (2026-12-03) puts it on the
-    /// grid in the direction he moved it, 8. The dial still tunes it.
-    @Test func composerWitnessGapDefaultsToEight() {
+    /// Sean tuned 5 -> 6; it stays off the spacing ramp by his hand
+    /// (allowlisted in `SpacingLintTests`). The dial still tunes it.
+    @Test func composerWitnessGapDefaultsToSix() {
         let suite = UserDefaults(suiteName: "ghostties.witnessGap.default.test.\(UUID().uuidString)")!
-        #expect(ComposerWitnessGap.gap(defaults: suite) == 8)
+        #expect(ComposerWitnessGap.gap(defaults: suite) == 6)
     }
 
     @Test func composerWitnessGapReadsStoredValue() {

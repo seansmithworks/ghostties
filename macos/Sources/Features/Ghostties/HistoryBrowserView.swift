@@ -217,7 +217,8 @@ private struct HistoryBrowserRow: View {
                 .truncationMode(.tail)
             Spacer(minLength: 0)
         }
-        .padding(.vertical, Space.s2)
+        // 24pt: the click-target floor (the row is a whole-row click target).
+        .frame(minHeight: Space.s24)
         .background(isSelected ? Style.selectionFill(colorScheme) : .clear)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(accessibilityText)
