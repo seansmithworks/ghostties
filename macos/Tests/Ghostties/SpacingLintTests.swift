@@ -37,6 +37,9 @@ struct SpacingLintTests {
         "ComposerGhostTextField.swift:glyphAntialiasMargin",
         // A contrast-ratio margin (0.02 of luminance), not points.
         "ChromeTheme.swift:margin",
+        // Sean's hand-tuned Witness gap (5 -> 6 in DialKit); his eye wins
+        // over the grid here. The dial still tunes it.
+        "ComposerSingleLineStyle.swift:defaultGap",
     ]
 
     private static let featureRoot = URL(fileURLWithPath: #filePath)

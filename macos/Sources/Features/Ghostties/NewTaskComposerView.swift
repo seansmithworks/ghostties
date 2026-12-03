@@ -97,6 +97,7 @@ struct NewTaskComposerView: View {
             // overlay border on the container below the field.
             .padding(.horizontal, Space.s8)
             .padding(.vertical, Space.s4)
+            .frame(minHeight: Space.s32)
             .background(
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
                     .fill(Color.primary.opacity(0.07))
