@@ -87,21 +87,35 @@ enum TypeRole: CaseIterable {
             : .systemFont(ofSize: pointSize, weight: nsWeight)
     }
 
-    /// SwiftUI's `lineSpacing` that lands `lineHeight`: the role's line
-    /// height minus the font's natural one. A tuned size keeps the role's
-    /// line height (never less than the font's own).
-    func lineSpacing(tuned: CGFloat? = nil) -> CGFloat {
-        if tuned == nil, let cached = Self.lineSpacings[self] { return cached }
-        let font = nsFont(tuned: tuned)
-        return max(0, lineHeight - (font.ascender - font.descender + font.leading))
+    /// The room the role's line height adds to one line of its font: what
+    /// `typeRamp` spends as `lineSpacing` between lines and splits as half
+    /// above the first line and half below the last, so one line draws at
+    /// exactly `lineHeight` and N wrapped lines at N × `lineHeight`. A tuned
+    /// size keeps the role's line height (never less than the font's own).
+    @MainActor
+    func leading(_ weight: TypeWeight = .regular, tuned: CGFloat? = nil) -> CGFloat {
+        max(0, lineHeight - TypeLineMeasure.drawnLineHeight(of: font(weight, tuned: tuned)))
     }
+}
 
-    private static let lineSpacings: [TypeRole: CGFloat] = Dictionary(
-        uniqueKeysWithValues: allCases.map { role in
-            let font = role.nsFont()
-            return (role, max(0, role.lineHeight - (font.ascender - font.descender + font.leading)))
-        }
-    )
+/// The height one line of a font draws at in SwiftUI, measured once per
+/// font from a render.
+///
+/// Measured, not computed: SwiftUI lays a line out at whole points that no
+/// font metric predicts (SF 14 draws 17 against an ascender − descender of
+/// 16.49; SF 16 draws 19 where `NSLayoutManager.defaultLineHeight` says
+/// 18; SF 10 draws 13 against 12). Rendering a one-line `Text` in the
+/// font is the only number that matches what the ramp's text draws at.
+@MainActor
+enum TypeLineMeasure {
+    private static var cache: [Font: CGFloat] = [:]
+
+    static func drawnLineHeight(of font: Font) -> CGFloat {
+        if let height = cache[font] { return height }
+        let height = NSHostingView(rootView: Text(verbatim: "Hg").font(font).fixedSize()).fittingSize.height
+        cache[font] = height
+        return height
+    }
 }
 
 /// The ramp's weights. Bold is not one: it draws medium, like semibold
@@ -147,9 +161,13 @@ extension Font {
 }
 
 extension View {
-    /// A ramp role's font and line height.
+    /// A ramp role's font and line height: every line of its text sits in
+    /// a box of the role's line height, one line or wrapped.
+    @MainActor
     func typeRamp(_ role: TypeRole, _ weight: TypeWeight = .regular, tuned: CGFloat? = nil) -> some View {
-        font(role.font(weight, tuned: tuned))
-            .lineSpacing(role.lineSpacing(tuned: tuned))
+        let leading = role.leading(weight, tuned: tuned)
+        return font(role.font(weight, tuned: tuned))
+            .lineSpacing(leading)
+            .padding(.vertical, leading / 2)
     }
 }

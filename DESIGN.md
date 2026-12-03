@@ -173,14 +173,14 @@ The ramp lives in code, in `TypeRamp.swift` (`TypeRole`). It is the only place a
 | `heading` | SF Pro | 16 / 24 | semibold (titles), regular (composer rows) | Sheet and dialog titles; composer list rows |
 | `body` | SF Pro | 14 / 20 | regular, medium | Session and project names, task titles, menu items, buttons, sheet text |
 | `label` | SF Pro | 12 / 16 | regular, medium | Row subtitles, section and zone headers, sidebar actions, field labels, empty states |
-| `caption` | SF Pro | 10 / 16 | regular, medium | Help text under fields, badges, uppercase tags, build info |
+| `caption` | SF Pro | 10 / 16 | regular, medium | Help text under fields, badges, uppercase tags and sidebar project headers, build info |
 | `monoCaption` | SF Mono | 10 / 16 | regular | Key hints, priority glyphs, tiny mono marks |
 | `monoLabel` | SF Mono | 12 / 16 | regular | Timestamps, counts, meta lines, paths, args and keys in forms |
 | `terminal` | SF Mono | 14 / 20 | regular, medium | UI that quotes terminal text (popover command, history browser) |
 
 **Rules:**
 
-- Text takes a role: `.typeRamp(.label, .medium)` sets the font and the role's line height (`lineSpacing` = line height minus the font's natural height). `Font.ramp` where a `Text` must stay a `Text`; `TypeRole.nsFont` for AppKit.
+- Text takes a role: `.typeRamp(.label, .medium)` sets the font and the role's line height. Every line sits in a box of exactly that height, one line or wrapped (a 14 / 20 body line is 20pt; three wrapped lines are 60pt). The leading is the line height minus the height SwiftUI actually draws one line of the font at, measured once per font from a render (no font metric predicts it); it goes between lines as `lineSpacing` and half above the first line and half below the last as padding. On a control (a plain `TextField`, a button) the control takes the same box. `Font.ramp` where a `Text` must stay a `Text` (font only, no line box); `TypeRole.nsFont` for AppKit. `TypeRampLineHeightTests` holds this.
 - Weights outside a role's set fold down: bold and semibold draw medium in every role except `heading`.
 - A size a DialKit dial tunes live (sidebar row title and subtitle, composer field and rows) passes it as `tuned:`; the dial's default is the role's size.
 - SF Symbols and drawn glyphs (status glyphs, tile monograms) are not type: they size with `Font.icon(_:)`, which rounds every size to the nearest even point (so a derived `size * 0.8` can't draw odd). An icon beside text takes that text's role size, even where it can.
