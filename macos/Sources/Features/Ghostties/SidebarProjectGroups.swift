@@ -394,10 +394,16 @@ enum SessionNeedsYou {
         shownKind(indicator: indicator, state: state).groupedRowSubtitle
     }
 
-    /// The trailing label of a project header: "N need you" while any of
-    /// its rows genuinely needs the user, else its session count.
+    /// The trailing label of a project header: "1 needs you" / "N need
+    /// you" while any of its rows genuinely needs the user, else its
+    /// session count.
     static func headerCountLabel(sessionCount: Int, needYou: Int) -> String {
-        needYou > 0 ? "\(needYou) need you" : "\(sessionCount)"
+        needYou > 0 ? needYouPhrase(needYou) : "\(sessionCount)"
+    }
+
+    /// "1 needs you", "2 need you": the verb agrees with the count.
+    static func needYouPhrase(_ count: Int) -> String {
+        "\(count) \(count == 1 ? "needs" : "need") you"
     }
 }
 
@@ -1025,7 +1031,7 @@ struct ProjectAccordionHeader: View {
         .modifier(ToggleKeyActivation(action: onToggle))
         .accessibilityElement(children: .ignore)
         .accessibilityAction(.default, onToggle)
-        .accessibilityLabel("\(name), \(count) \(count == 1 ? "session" : "sessions")" + (needYouCount > 0 ? ", \(needYouCount) need you" : ""))
+        .accessibilityLabel("\(name), \(count) \(count == 1 ? "session" : "sessions")" + (needYouCount > 0 ? ", " + SessionNeedsYou.needYouPhrase(needYouCount) : ""))
         .accessibilityValue(isEmpty ? "" : (isCollapsed ? "collapsed" : "expanded"))
         .accessibilityAddTraits([.isHeader, .isButton])
         .accessibilityHint(Self.accessibilityHint(isEmpty: isEmpty, isCollapsed: isCollapsed))
