@@ -20,6 +20,20 @@ class AppDelegate: NSObject,
         category: String(describing: AppDelegate.self)
     )
 
+    enum Appearance {
+        case system
+        case light
+        case dark
+
+        var nsAppearance: NSAppearance? {
+            switch self {
+            case .system: nil
+            case .light: NSAppearance(named: .aqua)
+            case .dark: NSAppearance(named: .darkAqua)
+            }
+        }
+    }
+
     /// Various menu items so that we can programmatically sync the keyboard shortcut with the Ghostty config
     @IBOutlet private var menuAbout: NSMenuItem?
     @IBOutlet private var menuServices: NSMenu?
@@ -106,6 +120,9 @@ class AppDelegate: NSObject,
 
     /// This is the current configuration from the Ghostty configuration that we need.
     private var derivedConfig: DerivedConfig = DerivedConfig()
+
+    /// The application appearance selected for this session.
+    private(set) var appearanceOverride: Appearance?
 
     /// The ghostty global state. Only one per process.
     ///
@@ -610,6 +627,29 @@ class AppDelegate: NSObject,
         // but I haven't seen it happen in releases. I'm unsure why.
         guard applicationHasBecomeActive else { return true }
 
+        if #available(macOS 27.0, *) {
+            // It seems that with macOS 27, running an App Intent against an already
+            // running app (from Shortcuts, Spotlight, the `shortcuts` CLI, ...)
+            // opens the app through LaunchServices in the background before the
+            // intent is delivered, which we receive as a reopen event.
+            //
+            // Ignore reopens from the intents runner unless it asked for us to come to
+            // the front to prevent creating two windows (#14107).
+            let appIntentsRunnerBundleIdentifiers: Set<String> = [
+                "com.apple.WorkflowKit.BackgroundShortcutRunner",
+                "com.apple.shortcuts",
+                "com.apple.siriactionsd",
+            ]
+
+            if let event = NSAppleEventManager.shared().currentAppleEvent,
+               let sender = event.senderBundleIdentifier,
+               appIntentsRunnerBundleIdentifiers.contains(sender),
+               !event.expectsActivation {
+                AppDelegate.logger.info("reopen triggered by shortcuts (\(sender)), ignoring...")
+                return true
+            }
+        }
+
         // No visible windows, open a new one.
         _ = TerminalController.newWindow(ghostty)
         return false
@@ -660,6 +700,29 @@ class AppDelegate: NSObject,
             // because there is a sandbox escape possible if a sandboxed application
             // somehow is tricked into `open`-ing a non-sandboxed application.
             requiresConfirm = true
+
+            // Refuse to execute a file whose path contains control characters.
+            //
+            // We run the file by typing its quoted path into the shell (see
+            // `initialInput` below). Quoting can't protect against control
+            // characters, because they act as keys while being typed. For
+            // example, a file named "Foo<Ctrl-U>ls<Return>" erases the quoted
+            // path and runs `ls` instead. These characters are also invisible
+            // in the confirmation dialog, so the user would be approving a
+            // command they can't see. No legitimate file needs them, so we
+            // reject the file outright. See
+            // `Ghostty.Shell.containsControlCharacters` for more detail.
+            guard !Ghostty.Shell.containsControlCharacters(filename) else {
+                // `debugDescription` makes the hidden characters visible in the log.
+                Self.logger.warning("refusing to execute file with control characters path=\(filename.debugDescription, privacy: .public)")
+                let alert = NSAlert()
+                alert.messageText = "Cannot Execute File"
+                alert.informativeText = "This file's path contains hidden control characters, which could make Ghostty run a different command than the one shown."
+                alert.addButton(withTitle: "OK")
+                alert.alertStyle = .warning
+                alert.runModal()
+                return false
+            }
 
             // When opening a file, we want to execute the file. To do this, we
             // don't override the command directly, because it won't load the
@@ -1595,15 +1658,31 @@ class AppDelegate: NSObject,
         updateAppIcon(from: config)
     }
 
+    /// Temporarily override the configured application appearance for this session.
+    /// A nil appearance restores the configured appearance.
+    func setAppearance(_ appearance: Appearance?) {
+        appearanceOverride = appearance
+        syncAppearance(config: ghostty.config)
+
+        NSApplication.shared.windows
+            .compactMap { $0.windowController as? BaseTerminalController }
+            .forEach { $0.syncAppearance() }
+    }
+
     /// Sync the appearance of our app with the theme specified in the config.
     private func syncAppearance(config: Ghostty.Config) {
         // MARK: - Ghostties fork fence (appearance mode, DEBUG appearance preview)
-        // The config's light/dark window-theme wins, then Settings > Appearance
-        // > Mode; otherwise Ghostty's own handling (`ghostty`, `auto`) stands.
+        // A session override (`set_window_theme`) wins, then the config's
+        // light/dark window-theme, then Settings > Appearance > Mode;
+        // otherwise Ghostty's own handling (`ghostty`, `auto`) stands.
         let mode = GhosttiesAppearanceMode.stored(in: GhosttiesThemePicks.appDefaults)
-        let configured = GhosttiesAppearanceMode.resolvedAppearanceName(
-            configWindowTheme: config.windowTheme, mode: mode
-        ).flatMap { NSAppearance(named: $0) } ?? NSAppearance(ghosttyConfig: config)
+        let configured: NSAppearance? = if let appearanceOverride {
+            appearanceOverride.nsAppearance
+        } else {
+            GhosttiesAppearanceMode.resolvedAppearanceName(
+                configWindowTheme: config.windowTheme, mode: mode
+            ).flatMap { NSAppearance(named: $0) } ?? NSAppearance(ghosttyConfig: config)
+        }
         #if DEBUG
         // The inspector's forced light/dark outranks the above; the preview
         // records it to hand back on `auto`.

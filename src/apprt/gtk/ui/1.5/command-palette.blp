@@ -4,6 +4,7 @@ using Adw 1;
 
 Adw.Dialog dialog {
   content-width: 700;
+  focus-widget: search;
   closed => $closed();
 
   Adw.ToolbarView {
@@ -56,6 +57,7 @@ Adw.Dialog dialog {
 
         styles [
           "rich-list",
+          "command-palette-view",
         ]
 
         factory: Gtk.BuilderListItemFactory {
