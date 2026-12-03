@@ -21,7 +21,6 @@ struct SettingsPreviewStrip<Sidebar: View>: View {
     let palette: Palette
     @ViewBuilder let sidebar: () -> Sidebar
 
-    static var height: CGFloat { 196 }
     static var sidebarWidth: CGFloat { 248 }
 
     var body: some View {
@@ -32,15 +31,16 @@ struct SettingsPreviewStrip<Sidebar: View>: View {
                     .padding(.top, 12)
                     .padding(.bottom, 10)
                 sidebar()
-                Spacer(minLength: 0)
+                    .padding(.bottom, 12)
             }
-            // A crop: rows past the strip's height are cut, never centred.
-            .frame(width: Self.sidebarWidth, height: Self.height, alignment: .topLeading)
-            .clipped()
+            // The strip is as tall as what it shows: the rows at the
+            // current icon size, whole, plus this padding. No fixed height
+            // to crop a row at.
+            .frame(width: Self.sidebarWidth, alignment: .topLeading)
+            .frame(maxHeight: .infinity, alignment: .topLeading)
             .background(palette.chrome)
             terminal
         }
-        .frame(height: Self.height)
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
