@@ -64,7 +64,7 @@ struct GraveyardRowExpansionView: View {
             .padding(.horizontal, Space.s4)
             .padding(.vertical, Space.s2)
             .background(
-                RoundedRectangle(cornerRadius: 3, style: .continuous)
+                RoundedRectangle(cornerRadius: Radius.r4, style: .continuous)
                     .fill(Color.white.opacity(0.06))
             )
     }

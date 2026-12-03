@@ -137,7 +137,7 @@ struct SessionRowDragModifier: ViewModifier {
                     .padding(.horizontal, Space.s8)
                     .padding(.vertical, Space.s4)
                     .background(.ultraThinMaterial)
-                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                    .clipShape(RoundedRectangle(cornerRadius: Radius.r6))
             }
         } else {
             content

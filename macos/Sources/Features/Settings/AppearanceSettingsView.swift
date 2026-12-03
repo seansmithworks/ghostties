@@ -413,7 +413,7 @@ private struct SettingsThemeCardButton<Card: View>: View {
         Button(action: action) {
             card()
                 .overlay(
-                    RoundedRectangle(cornerRadius: ThemeCardMetrics.cornerRadius + 4, style: .continuous)
+                    RoundedRectangle(cornerRadius: ThemeCardMetrics.cornerRadius + Space.s4, style: .continuous)
                         .strokeBorder(Color(nsColor: .keyboardFocusIndicatorColor), lineWidth: 3)
                         .padding(-4)
                         .opacity(focused ? 1 : 0)

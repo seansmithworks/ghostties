@@ -390,7 +390,7 @@ struct ComposerListRow: View {
         .padding(.horizontal, Space.s12)
         .frame(height: titleSize + 24)
         .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
+            RoundedRectangle(cornerRadius: Radius.r8, style: .continuous)
                 .fill(isSelected ? ComposerResumeInk.selectedFill(colorScheme) : .clear)
         )
         .contentShape(Rectangle())
@@ -603,7 +603,7 @@ struct ComposerShowMoreRow: View {
         .padding(.horizontal, Space.s12)
         .frame(height: titleSize + 24)
         .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
+            RoundedRectangle(cornerRadius: Radius.r8, style: .continuous)
                 .fill(isSelected ? ComposerResumeInk.selectedFill(colorScheme) : .clear)
         )
         .contentShape(Rectangle())
@@ -669,7 +669,7 @@ struct ComposerResumeHint: View {
             Image(systemName: "arrow.down")
                 .font(.icon(10, weight: .semibold))
                 .frame(width: TypeRole.body.lineHeight, height: TypeRole.body.lineHeight)
-                .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(ComposerResumeInk.selectedFill(colorScheme)))
+                .background(RoundedRectangle(cornerRadius: Radius.r4, style: .continuous).fill(ComposerResumeInk.selectedFill(colorScheme)))
         }
         .foregroundStyle(ComposerResumeInk.secondary(colorScheme))
         .padding(.leading, Space.s8)
@@ -696,7 +696,7 @@ struct ComposerKeyLegend: View {
                         .typeRamp(.label, .medium)
                         .padding(.horizontal, Space.s4)
                         .frame(minWidth: TypeRole.label.size + 8, minHeight: TypeRole.label.size + 8)
-                        .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(ComposerResumeInk.selectedFill(colorScheme)))
+                        .background(RoundedRectangle(cornerRadius: Radius.r4, style: .continuous).fill(ComposerResumeInk.selectedFill(colorScheme)))
                     Text(items[index].label)
                         .typeRamp(.label)
                 }

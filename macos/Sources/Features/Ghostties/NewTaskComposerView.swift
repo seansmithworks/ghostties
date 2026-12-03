@@ -98,10 +98,10 @@ struct NewTaskComposerView: View {
             .padding(.horizontal, Space.s8)
             .padding(.vertical, Space.s4)
             .background(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                RoundedRectangle(cornerRadius: Radius.r6, style: .continuous)
                     .fill(Color.primary.opacity(0.07))
                     .overlay(
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        RoundedRectangle(cornerRadius: Radius.r6, style: .continuous)
                             .strokeBorder(
                                 titleFocused
                                     ? Color.white.opacity(0.40)
@@ -258,7 +258,7 @@ struct NewTaskComposerView: View {
                 .padding(.horizontal, Space.s8)
                 .padding(.vertical, Space.s4)
                 .background(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    RoundedRectangle(cornerRadius: Radius.r6, style: .continuous)
                         // D20: rgba(255,255,255,0.92) background.
                         .fill(Color.white.opacity(0.92))
                 )
@@ -277,7 +277,7 @@ struct NewTaskComposerView: View {
                     .padding(.horizontal, Space.s4)
                     .padding(.vertical, Space.s2)
                     .background(
-                        RoundedRectangle(cornerRadius: 3, style: .continuous)
+                        RoundedRectangle(cornerRadius: Radius.r4, style: .continuous)
                             .fill(Color.white.opacity(0.08))
                     )
 

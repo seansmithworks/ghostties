@@ -41,9 +41,9 @@ struct SettingsPreviewStrip<Sidebar: View>: View {
             terminal
         }
         .frame(height: Self.height)
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: Radius.r12, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
+            RoundedRectangle(cornerRadius: Radius.r12, style: .continuous)
                 .strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1)
         )
         .accessibilityElement(children: .ignore)
@@ -197,7 +197,7 @@ struct SettingsPreviewSidebar: View {
         .padding(.horizontal, 6)
         .frame(height: max(tiles.projectTile, 20) + 8)
         .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
+            RoundedRectangle(cornerRadius: Radius.r8, style: .continuous)
                 .fill(project.isSelected ? Color(theme.lifted(.container)) : .clear)
         )
     }
@@ -243,7 +243,7 @@ struct SettingsPreviewSidebarSketch: View {
         VStack(alignment: .leading, spacing: 12) {
             ForEach(rows.indices, id: \.self) { index in
                 HStack(spacing: 8) {
-                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                    RoundedRectangle(cornerRadius: Radius.r4, style: .continuous)
                         .fill(rows[index].indent ? .clear : inkSecondary.opacity(0.5))
                         .frame(width: 18, height: 18)
                     Capsule()

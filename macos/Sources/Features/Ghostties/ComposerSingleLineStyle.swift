@@ -928,7 +928,7 @@ struct ComposerDebugTuningControl: View {
         .typeRamp(.label)
         .foregroundStyle(.secondary)
         .padding(Space.s8)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Radius.r8, style: .continuous))
         // Swallows every tap on the pill's own padding/background — a tap
         // that reached the dismiss layer beneath would close the composer;
         // this control must never do that.

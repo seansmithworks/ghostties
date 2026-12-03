@@ -10,7 +10,7 @@ import SwiftUI
 enum SelectedRowOutline {
     static let strokeWidth: CGFloat = 1
     static let inset: CGFloat = 1
-    static let cornerRadius: CGFloat = 8
+    static let cornerRadius = Radius.r8
 
     /// The card's `box()`: the row's rect at morph 0, the chip's at 1,
     /// linear between.

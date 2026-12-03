@@ -299,7 +299,7 @@ enum TrayGlassStyle {
     static let hoverInset: CGFloat = Space.s4
     /// The smallest corner a grouped pill's hover chip takes (Sean,
     /// 2026-10-11): below 6pt the chip reads square.
-    static let hoverMinimumCornerRadius: CGFloat = 6
+    static let hoverMinimumCornerRadius = Radius.r6
     /// Gap between the expanded bar's buttons (option D: none, the square
     /// cells abut). The rail's follows from its cells (`RailTrayGeometry.itemGap`).
     static let horizontalItemGap: CGFloat = 0

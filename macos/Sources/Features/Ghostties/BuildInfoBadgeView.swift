@@ -174,7 +174,7 @@ struct BuildInfoBadgeView: View {
                 .foregroundColor(ChromeTheme.active(colorScheme).inkSecondaryColor)
                 .padding(.horizontal, Space.s4)
                 .padding(.vertical, Space.s2)
-                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: Radius.r4, style: .continuous))
                 .contentShape(Rectangle())
                 .onTapGesture(perform: copyToPasteboard)
                 .help(info.fullDetail)

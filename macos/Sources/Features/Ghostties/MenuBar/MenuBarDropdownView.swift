@@ -99,7 +99,7 @@ struct MenuBarDropdownView: View {
         })
         .buttonStyle(.plain)
         .background(
-            RoundedRectangle(cornerRadius: 4)
+            RoundedRectangle(cornerRadius: Radius.r4)
                 .fill(Color.primary.opacity(0.00001)) // invisible hit area
         )
         .onHover { hovering in

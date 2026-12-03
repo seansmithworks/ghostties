@@ -96,7 +96,7 @@ struct OrphanTriageCardView: View {
         .padding(.horizontal, Space.s8)
         .padding(.vertical, Space.s4)
         .background(
-            RoundedRectangle(cornerRadius: 4, style: .continuous)
+            RoundedRectangle(cornerRadius: Radius.r4, style: .continuous)
                 .fill(Color(nsColor: .systemOrange).opacity(0.12))
         )
     }
@@ -149,7 +149,7 @@ struct OrphanTriageCardView: View {
                 .padding(.horizontal, Space.s8)
                 .padding(.vertical, Space.s4)
                 .background(
-                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                    RoundedRectangle(cornerRadius: Radius.r4, style: .continuous)
                         .fill(WorkspaceLayout.waitingTerracotta.opacity(0.08))
                 )
             }
@@ -202,13 +202,13 @@ struct OrphanTriageCardView: View {
                 .padding(.horizontal, Space.s4)
                 .padding(.vertical, Space.s4)
                 .background(
-                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                    RoundedRectangle(cornerRadius: Radius.r4, style: .continuous)
                         .fill(Color(nsColor: colorScheme == .dark
                             ? .controlBackgroundColor
                             : .textBackgroundColor))
                 )
                 .overlay(
-                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                    RoundedRectangle(cornerRadius: Radius.r4, style: .continuous)
                         .stroke(Color.primary.opacity(0.15), lineWidth: 0.5)
                 )
                 .disabled(!hasSelectedProject && !hasProjects)

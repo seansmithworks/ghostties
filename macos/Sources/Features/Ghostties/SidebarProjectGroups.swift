@@ -1388,7 +1388,7 @@ enum RailProjectTile {
         return max(text - (letters > 1 ? 2 : 0), 1)
     }
     /// Option D: 8 (was 9).
-    static let cornerRadius: CGFloat = 8
+    static let cornerRadius = Radius.r8
     /// The tile's tint in light (option D `#28221E1A`; was 7.5%).
     static let tintOpacity: Double = 0.10
     /// An empty project's tile tint in light (beta.26): lighter than a live
