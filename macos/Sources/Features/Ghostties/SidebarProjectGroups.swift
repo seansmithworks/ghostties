@@ -126,7 +126,7 @@ enum SidebarProjectGroupItem: Identifiable {
 
     /// Mock B5's break between groups: the hairline's 6pt margins and 1pt
     /// line (`.hair`). The rule itself now sits in the header.
-    static let spacerHeight: CGFloat = 13
+    static let spacerHeight: CGFloat = Space.s12
 
     /// Card 01's only separator between the pinned block and the
     /// alphabetical one (`WorkspaceLayout.projectPinnedBreak`), added to the
@@ -665,9 +665,9 @@ struct IdleProjectsFoldRow: View {
                 .font(.icon(10, weight: .bold))
                 .rotationEffect(.degrees(isExpanded ? 0 : -90))
                 .frame(width: ProjectAccordionHeader.chevronWidth)
-                .padding(.leading, 4)
+                .padding(.leading, Space.s4)
                 .modifier(MorphLabelFade(element: .trailingCluster, staggerIndex: staggerIndex))
-            Spacer(minLength: needYouLabel == nil ? 0 : 8)
+            Spacer(minLength: needYouLabel == nil ? 0 : Space.s8)
             // A project header's trailing label: its type, ink and place.
             if let needYouLabel {
                 Text(needYouLabel)
@@ -834,8 +834,8 @@ struct ProjectAccordionHeader: View {
 
     /// The chevron's frame and the count's minimum, at rest; held through
     /// the morph (`SidebarMorphMetrics.trailingClusterWidth`).
-    static let chevronWidth: CGFloat = 18
-    static let countMinWidth: CGFloat = 18
+    static let chevronWidth: CGFloat = 16
+    static let countMinWidth: CGFloat = 16
 
     /// The "+" chip's side: the rounded square drawn on hover is also the
     /// click target, one size for every project.
@@ -843,7 +843,7 @@ struct ProjectAccordionHeader: View {
     /// The "+" glyph's point size (the header's 12pt `label` type).
     static let newThreadGlyphSize: CGFloat = 12
     /// Clear space between the chip and a "N need you" label beside it.
-    static let newThreadLabelGap: CGFloat = 8
+    static let newThreadLabelGap: CGFloat = Space.s8
 
     /// The chip's leading edge, from the trailing label's text edges (the
     /// text itself, not its 18pt minimum frame). Over a plain count the chip
@@ -964,7 +964,7 @@ struct ProjectAccordionHeader: View {
                     .rotationEffect(.degrees(isCollapsed ? -90 : 0))
                     .frame(width: SidebarMorphMetrics.trailingClusterWidth(resting: Self.chevronWidth, progress: progress))
                     .redlineFrame(redlineID.map { $0 + ".chevron" })
-                    .padding(.leading, 4)
+                    .padding(.leading, Space.s4)
                     .opacity(isEmpty ? 0 : 1)
                     .modifier(MorphLabelFade(element: .trailingCluster, staggerIndex: staggerIndex))
                     .modifier(MorphTrailingClusterRide(metrics: metrics, slack: clusterSlack(.chevron), progress: progress))
@@ -1292,8 +1292,8 @@ struct MorphTileFace: View, Animatable {
                     .typeRamp(.caption, .medium)
                     .monospacedDigit()
                     .foregroundStyle(style.text)
-                    .padding(.horizontal, 3)
-                    .frame(minWidth: 15, minHeight: 15)
+                    .padding(.horizontal, Space.s4)
+                    .frame(minWidth: 16, minHeight: 16)
                     .background(Capsule().fill(style.fill))
                     .modifier(MorphRailOnlyFade())
                     .offset(x: 5 - cornerInset, y: -5 + cornerInset)

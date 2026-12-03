@@ -16,7 +16,7 @@ struct SlotPlaceholderView: View {
             )
             .frame(height: TaskRowMetrics.compactHeight - 8)
             .padding(.horizontal, TaskRowMetrics.horizontalPadding)
-            .padding(.vertical, 4)
+            .padding(.vertical, Space.s4)
             .accessibilityHidden(true)
     }
 }

@@ -42,7 +42,7 @@ struct ActiveZoneView: View {
                 }
             }
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, Space.s4)
         .onAppear { cachedMergedRows = buildMergedRows() }
         .onChange(of: taskStore.active) { _ in cachedMergedRows = buildMergedRows() }
         // SessionDraft is a reference type so its array isn't Equatable.
@@ -127,7 +127,7 @@ struct ActiveZoneView: View {
     // MARK: - Header
 
     private func header(rowCount: Int) -> some View {
-        HStack(spacing: 6) {
+        HStack(spacing: Space.s4) {
             Text("Active".uppercased())
                 .typeRamp(.label, .medium)
                 .foregroundStyle(ChromeTheme.active(colorScheme).inkSecondaryColor)
@@ -137,6 +137,6 @@ struct ActiveZoneView: View {
                 .foregroundStyle(ChromeTheme.active(colorScheme).inkSecondaryColor)
         }
         .padding(.horizontal, TaskRowMetrics.horizontalPadding)
-        .padding(.vertical, 6)
+        .padding(.vertical, Space.s4)
     }
 }

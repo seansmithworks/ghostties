@@ -419,14 +419,14 @@ struct SessionRowActionLine: View {
     /// One control height and corner (on the 4pt scale, where card 01's
     /// 20pt is not), with card 01's 8pt side padding and 4pt gap.
     static let controlHeight: CGFloat = 24
-    static let controlHorizontalPadding: CGFloat = 8
+    static let controlHorizontalPadding: CGFloat = Space.s8
     static let controlCornerRadius: CGFloat = 6
-    static let controlSpacing: CGFloat = 4
+    static let controlSpacing: CGFloat = Space.s4
     /// Approve/Deny once a tap has answered the prompt they show.
     static let answeredOpacity: Double = 0.4
     /// Room the line adds under the row's title band: the controls, then
     /// the band's own bottom inset again, so the row keeps its margins.
-    static let bottomInset: CGFloat = 8
+    static let bottomInset: CGFloat = Space.s8
     static var addedHeight: CGFloat { controlHeight + bottomInset }
 
     @ChromeScheme private var colorScheme
@@ -499,7 +499,7 @@ struct SidebarListRowTitle: View {
     @ChromeScheme private var colorScheme
 
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: Space.s4) {
             if showsDispatchGlyph {
                 Image(systemName: "bolt")
                     .font(.icon(SidebarDialTuning.rowSubtitleSize()))
@@ -623,7 +623,7 @@ struct SidebarListRowChrome<Title: View, Glyph: View>: View {
                     .redlineFrame(redlineID + ".label")
                     .modifier(MorphLabelFade(staggerIndex: staggerIndex))
 
-                    Spacer(minLength: 4)
+                    Spacer(minLength: Space.s4)
 
                     if let trailingSymbol {
                         Image(systemName: trailingSymbol)

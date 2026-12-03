@@ -121,7 +121,7 @@ private struct ProjectDisclosureRowContent: View, Equatable {
     }
 
     var body: some View {
-        VStack(spacing: 2) {
+        VStack(spacing: Space.s2) {
             // Project header row (tap to expand/collapse)
             projectHeader
 
@@ -129,7 +129,7 @@ private struct ProjectDisclosureRowContent: View, Equatable {
             if isExpanded {
                 expandedSessionList
                 newSessionButton
-                    .padding(.leading, 20)
+                    .padding(.leading, Space.s16)
             }
         }
         .background(expandedContainerBackground)
@@ -164,8 +164,8 @@ private struct ProjectDisclosureRowContent: View, Equatable {
                     count: bucketSessions.count,
                     isExpanded: bucket == .archive ? $isArchiveExpanded : .constant(true)
                 )
-                .padding(.leading, 20)
-                .padding(.top, bucket == groups.first?.0 ? 2 : 6)
+                .padding(.leading, Space.s16)
+                .padding(.top, bucket == groups.first?.0 ? Space.s2 : Space.s4)
             }
 
             if bucket != .archive || isArchiveExpanded {
@@ -198,7 +198,7 @@ private struct ProjectDisclosureRowContent: View, Equatable {
             onCommitRename: { commitRename(session: session) },
             onCancelRename: { cancelRename() }
         )
-        .padding(.leading, 20)
+        .padding(.leading, Space.s16)
         .onTapGesture(count: 2) {
             beginRename(session: session)
         }
@@ -261,8 +261,8 @@ private struct ProjectDisclosureRowContent: View, Equatable {
         .draggable(session.id.uuidString) {
             Text(session.name)
                 .typeRamp(.label)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
+                .padding(.horizontal, Space.s8)
+                .padding(.vertical, Space.s4)
                 .background(.ultraThinMaterial)
                 .clipShape(RoundedRectangle(cornerRadius: 6))
         }
@@ -372,7 +372,7 @@ private struct ProjectDisclosureRowContent: View, Equatable {
                 }
             }
             .padding(.leading, WorkspaceLayout.sidebarRowLeadingPadding)
-            .padding(.trailing, 12)
+            .padding(.trailing, Space.s12)
             .frame(height: 32)
             .background(
                 RoundedRectangle(cornerRadius: 6)
@@ -439,7 +439,7 @@ private struct ProjectDisclosureRowContent: View, Equatable {
 
     private var newSessionButton: some View {
         Button(action: handleNewSession) {
-            HStack(spacing: 6) {
+            HStack(spacing: Space.s8) {
                 Image(systemName: "plus")
                     .font(.icon(10, weight: .medium))
                 Text("New Session")
@@ -450,8 +450,8 @@ private struct ProjectDisclosureRowContent: View, Equatable {
         }
         .buttonStyle(.plain)
         .foregroundStyle(isNewSessionHovered ? .secondary : .tertiary)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 4)
+        .padding(.horizontal, Space.s8)
+        .padding(.vertical, Space.s4)
         .onHover { isNewSessionHovered = $0 }
     }
 
@@ -538,18 +538,18 @@ private struct SessionGroupHeader: View {
                 isExpanded.toggle()
             }
         } label: {
-            HStack(spacing: 5) {
+            HStack(spacing: Space.s4) {
                 // Only Archive is collapsible — its chevron sits leading,
                 // not trailing.
                 if isCollapsible {
                     PixelChevronView(isExpanded: isExpanded)
-                        .frame(width: 10, height: 10)
+                        .frame(width: 8, height: 8)
                 }
 
                 Image(systemName: iconName)
                     .font(.icon(8, weight: .semibold))
                     .foregroundStyle(Color(.tertiaryLabelColor))
-                    .frame(width: 10, alignment: .center)
+                    .frame(width: 8, alignment: .center)
 
                 Text("\(label.uppercased()) \(count)")
                     .typeRamp(.caption, .medium)
@@ -557,8 +557,8 @@ private struct SessionGroupHeader: View {
 
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 2)
+            .padding(.horizontal, Space.s8)
+            .padding(.vertical, Space.s2)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

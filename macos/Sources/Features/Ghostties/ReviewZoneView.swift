@@ -40,13 +40,13 @@ struct ReviewZoneView: View {
                 }
             }
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, Space.s4)
     }
 
     // MARK: - Header
 
     private var header: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: Space.s8) {
             Image(systemName: "checkmark.circle")
                 .font(.icon(10, weight: .semibold))
                 .foregroundStyle(Color(nsColor: .tertiaryLabelColor))
@@ -62,6 +62,6 @@ struct ReviewZoneView: View {
             Spacer(minLength: 0)
         }
         .padding(.horizontal, TaskRowMetrics.horizontalPadding)
-        .padding(.vertical, 6)
+        .padding(.vertical, Space.s4)
     }
 }

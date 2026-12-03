@@ -324,15 +324,15 @@ struct ComposerResumeSectionHeader: View {
     let title: String
     @ChromeScheme private var colorScheme
 
-    static let topPadding: CGFloat = 8
-    static let bottomPadding: CGFloat = 4
+    static let topPadding: CGFloat = Space.s8
+    static let bottomPadding: CGFloat = Space.s4
     /// The drawn height: the `label` line plus its padding. The text sits
     /// in a frame of the role's line height, so this is what draws, and
     /// `ComposerDownListView.height` reads it.
     static var height: CGFloat { TypeRole.label.lineHeight + topPadding + bottomPadding }
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: Space.s8) {
             Image(systemName: systemImage)
                 .font(.icon(10, weight: .semibold))
             Text(title.uppercased())
@@ -341,7 +341,7 @@ struct ComposerResumeSectionHeader: View {
         }
         .frame(height: TypeRole.label.lineHeight)
         .foregroundStyle(ComposerResumeInk.secondary(colorScheme))
-        .padding(.horizontal, 12)
+        .padding(.horizontal, Space.s12)
         .padding(.top, Self.topPadding)
         .padding(.bottom, Self.bottomPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -363,7 +363,7 @@ struct ComposerListRow: View {
     @ChromeScheme private var colorScheme
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: Space.s12) {
             Image(systemName: systemImage)
                 .font(.icon(titleSize * 0.8, weight: .regular))
                 .foregroundStyle(ComposerResumeInk.secondary(colorScheme))
@@ -374,7 +374,7 @@ struct ComposerListRow: View {
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .layoutPriority(1)
-            Spacer(minLength: 8)
+            Spacer(minLength: Space.s8)
             if let meta {
                 Text(meta)
                     .typeRamp(.label, .medium)
@@ -387,7 +387,7 @@ struct ComposerListRow: View {
                     .foregroundStyle(ComposerResumeInk.secondary(colorScheme))
             }
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, Space.s12)
         .frame(height: titleSize + 24)
         .background(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -586,21 +586,21 @@ struct ComposerShowMoreRow: View {
     @ChromeScheme private var colorScheme
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: Space.s12) {
             Image(systemName: "chevron.down")
                 .font(.icon(titleSize * 0.7, weight: .medium))
                 .frame(width: titleSize, alignment: .center)
             Text("Show \(hidden) more")
                 .typeRamp(.body)
                 .lineLimit(1)
-            Spacer(minLength: 8)
+            Spacer(minLength: Space.s8)
             if isSelected {
                 Image(systemName: "return")
                     .font(.icon(titleSize * 0.7, weight: .medium))
             }
         }
         .foregroundStyle(ComposerResumeInk.secondary(colorScheme))
-        .padding(.horizontal, 12)
+        .padding(.horizontal, Space.s12)
         .frame(height: titleSize + 24)
         .background(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -646,7 +646,7 @@ private struct ComposerResumeEmptyText: View {
         Text(hasHistory ? "No matches" : "No past sessions")
             .typeRamp(.body)
             .foregroundStyle(ComposerResumeInk.secondary(colorScheme))
-            .padding(.horizontal, 12)
+            .padding(.horizontal, Space.s12)
             .frame(height: titleSize + 24, alignment: .leading)
     }
 }
@@ -659,7 +659,7 @@ struct ComposerResumeHint: View {
     @ChromeScheme private var colorScheme
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: Space.s8) {
             Image(systemName: "clock.arrow.circlepath")
                 .font(.icon(12, weight: .medium))
             Text("\(entry.title) · \(ComposerResumeRows.age(entry.lastActiveAt, now: now))")
@@ -672,9 +672,9 @@ struct ComposerResumeHint: View {
                 .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(ComposerResumeInk.selectedFill(colorScheme)))
         }
         .foregroundStyle(ComposerResumeInk.secondary(colorScheme))
-        .padding(.leading, 10)
-        .padding(.trailing, 4)
-        .padding(.vertical, 4)
+        .padding(.leading, Space.s8)
+        .padding(.trailing, Space.s4)
+        .padding(.vertical, Space.s4)
         .background(Capsule(style: .continuous).fill(ComposerResumeInk.selectedFill(colorScheme)))
         .frame(maxWidth: 260, alignment: .trailing)
         .fixedSize(horizontal: true, vertical: false)
@@ -689,13 +689,13 @@ struct ComposerKeyLegend: View {
     @ChromeScheme private var colorScheme
 
     var body: some View {
-        HStack(spacing: 16) {
+        HStack(spacing: Space.s16) {
             ForEach(items.indices, id: \.self) { index in
-                HStack(spacing: 6) {
+                HStack(spacing: Space.s4) {
                     Text(items[index].key)
                         .typeRamp(.label, .medium)
-                        .padding(.horizontal, 5)
-                        .frame(minWidth: TypeRole.label.size + 10, minHeight: TypeRole.label.size + 8)
+                        .padding(.horizontal, Space.s4)
+                        .frame(minWidth: TypeRole.label.size + 8, minHeight: TypeRole.label.size + 8)
                         .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(ComposerResumeInk.selectedFill(colorScheme)))
                     Text(items[index].label)
                         .typeRamp(.label)
@@ -704,8 +704,8 @@ struct ComposerKeyLegend: View {
             Spacer(minLength: 0)
         }
         .foregroundStyle(ComposerResumeInk.secondary(colorScheme))
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
+        .padding(.horizontal, Space.s16)
+        .padding(.vertical, Space.s8)
     }
 }
 

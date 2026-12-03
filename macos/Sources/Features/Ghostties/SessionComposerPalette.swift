@@ -1401,7 +1401,7 @@ struct SessionComposerPalette: View {
 
     /// The clear inset around the card (see `body`): the card's top edge
     /// sits this far below the palette's own top edge.
-    static let shakeClearance: CGFloat = 8
+    static let shakeClearance: CGFloat = Space.s8
 
     /// The y, from the overlay's top, of the field card's top edge — the
     /// tuned fraction of `containerHeight`, clamped so the field plus the
@@ -1471,7 +1471,7 @@ struct SessionComposerPalette: View {
     // MARK: - Resume surfaces
 
     private static let resumeRowCap = 5
-    private static let resumeListInset: CGFloat = 8
+    private static let resumeListInset: CGFloat = Space.s8
 
     /// A5's resting hint: the newest past session and a ↓ key cap. Only on
     /// an empty field with the list closed.
@@ -1493,7 +1493,7 @@ struct SessionComposerPalette: View {
         case .list:
             if resumeState.isRevealed {
                 ComposerCardHairline()
-                    .padding(.horizontal, Self.resumeListInset + 4)
+                    .padding(.horizontal, Self.resumeListInset + Space.s4)
                 downListView
                     .background(GeometryReader { geo in
                         let top = geo.frame(in: .named(ComposerContainerFit.coordinateSpace)).minY
@@ -1506,7 +1506,7 @@ struct SessionComposerPalette: View {
             }
         case .columns:
             ComposerCardHairline()
-                .padding(.horizontal, Self.resumeListInset + 4)
+                .padding(.horizontal, Self.resumeListInset + Space.s4)
             HStack(alignment: .top, spacing: 0) {
                 startColumn
                     .padding(Self.resumeListInset)
@@ -1786,7 +1786,7 @@ struct SessionComposerPalette: View {
     private var singleLineComposerCard: some View {
         let backgroundColor = Color(nsColor: .windowBackgroundColor)
         let content = VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: Space.s8) {
                 newStyleField
                     .overlay(alignment: .trailing) { resumeHint }
                 if themePicker.isChipsShown {

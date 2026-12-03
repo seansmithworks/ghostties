@@ -180,15 +180,15 @@ struct TaskSidebarView: View {
             Button {
                 composerStore.open(workspaceStore: workspaceStore)
             } label: {
-                HStack(spacing: 4) {
+                HStack(spacing: Space.s4) {
                     Image(systemName: "plus")
                         .font(.icon(10, weight: .semibold))
                     Text("Start")
                         .typeRamp(.label, .medium)
                 }
                 .foregroundStyle(Color.primary.opacity(0.60))
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
+                .padding(.horizontal, Space.s8)
+                .padding(.vertical, Space.s4)
                 // D20: rgba(255,255,255,0.08) background — no terracotta.
                 .background(
                     RoundedRectangle(cornerRadius: 6, style: .continuous)
@@ -235,7 +235,7 @@ struct TaskSidebarView: View {
                 .foregroundStyle(Color(nsColor: .tertiaryLabelColor))
         }
         .padding(.horizontal, TaskRowMetrics.horizontalPadding)
-        .frame(height: 30)
+        .frame(height: 32)
         .overlay(alignment: .top) {
             Rectangle()
                 .fill(Color.primary.opacity(0.12))
@@ -256,7 +256,7 @@ struct TaskSidebarView: View {
 #Preview("Task Sidebar — Light + Dark") {
     let ws = WorkspaceStore(testingProjects: [])
     let coordinator = SessionCoordinator()
-    HStack(spacing: 24) {
+    HStack(spacing: Space.s24) {
         TaskSidebarView(
             taskStore: TaskStore(),
             sessionDraftStore: SessionDraftStore()
@@ -272,7 +272,7 @@ struct TaskSidebarView: View {
         .environmentObject(coordinator)
         .preferredColorScheme(.dark)
     }
-    .padding(24)
+    .padding(Space.s24)
     .frame(height: 780)
 }
 #endif

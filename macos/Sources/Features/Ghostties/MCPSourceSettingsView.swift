@@ -42,7 +42,7 @@ struct MCPSourceSettingsView: View {
                         .typeRamp(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 8)
+                    Spacer(minLength: Space.s8)
                     Button("Add MCP Source\u{2026}") {
                         showAddSheet = true
                     }
@@ -86,7 +86,7 @@ struct MCPSourceSettingsView: View {
     // MARK: - Sections
 
     private var emptyState: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: Space.s12) {
             Image(systemName: "link.badge.plus")
                 .font(.icon(28, weight: .light))
                 .foregroundStyle(.tertiary)
@@ -97,11 +97,11 @@ struct MCPSourceSettingsView: View {
                 .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 24)
+        .padding(.vertical, Space.s24)
     }
 
     private func errorBanner(_ message: String) -> some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Space.s8) {
             Image(systemName: "exclamationmark.triangle.fill")
                 .foregroundStyle(.orange)
             Text("Couldn't load mcp-sources.json: \(message)")
@@ -136,10 +136,10 @@ private struct MCPSourceRow: View {
     @State private var isHovering = false
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: Space.s12) {
             statusDot
 
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Space.s2) {
                 Text(source.name)
                     .typeRamp(.body, .medium)
                 Text(subtitle)
@@ -162,7 +162,7 @@ private struct MCPSourceRow: View {
                 .help("Remove source")
             }
         }
-        .padding(.vertical, 2)
+        .padding(.vertical, Space.s2)
         .contentShape(Rectangle())
         .onHover { isHovering = $0 }
         .onTapGesture(count: 2, perform: onEdit)

@@ -57,7 +57,7 @@ struct AddMCPSourceSheet: View {
             Divider()
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
+                VStack(alignment: .leading, spacing: Space.s16) {
                     nameField
                     transportField
                     endpointField
@@ -72,7 +72,7 @@ struct AddMCPSourceSheet: View {
                             .foregroundStyle(.red)
                     }
                 }
-                .padding(20)
+                .padding(Space.s24)
             }
 
             Divider()
@@ -91,12 +91,12 @@ struct AddMCPSourceSheet: View {
                 .typeRamp(.heading, .semibold)
             Spacer()
         }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 14)
+        .padding(.horizontal, Space.s24)
+        .padding(.vertical, Space.s12)
     }
 
     private var nameField: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: Space.s4) {
             Text("Display Name")
                 .typeRamp(.label, .medium)
                 .foregroundStyle(.secondary)
@@ -116,7 +116,7 @@ struct AddMCPSourceSheet: View {
     }
 
     private var transportField: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: Space.s4) {
             Text("Transport")
                 .typeRamp(.label, .medium)
                 .foregroundStyle(.secondary)
@@ -135,7 +135,7 @@ struct AddMCPSourceSheet: View {
     }
 
     private var endpointField: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: Space.s4) {
             Text(transport == .stdio ? "Executable Path" : "Server URL")
                 .typeRamp(.label, .medium)
                 .foregroundStyle(.secondary)
@@ -149,7 +149,7 @@ struct AddMCPSourceSheet: View {
     }
 
     private var argsField: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: Space.s4) {
             Text("Arguments (optional)")
                 .typeRamp(.label, .medium)
                 .foregroundStyle(.secondary)
@@ -163,7 +163,7 @@ struct AddMCPSourceSheet: View {
     }
 
     private var apiKeyField: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: Space.s4) {
             Text("API Key")
                 .typeRamp(.label, .medium)
                 .foregroundStyle(.secondary)
@@ -180,11 +180,11 @@ struct AddMCPSourceSheet: View {
     }
 
     private var testRow: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: Space.s12) {
             Button {
                 runTest()
             } label: {
-                HStack(spacing: 6) {
+                HStack(spacing: Space.s8) {
                     if testing {
                         ProgressView()
                             .controlSize(.small)
@@ -232,8 +232,8 @@ struct AddMCPSourceSheet: View {
             .buttonStyle(.borderedProminent)
             .disabled(!canSave)
         }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 14)
+        .padding(.horizontal, Space.s24)
+        .padding(.vertical, Space.s12)
     }
 
     // MARK: - Actions

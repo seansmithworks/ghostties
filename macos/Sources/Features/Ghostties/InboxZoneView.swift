@@ -82,7 +82,7 @@ struct InboxZoneView: View {
             VStack(alignment: .leading, spacing: 0) {
                 composerSlot
             }
-            .padding(.vertical, 4)
+            .padding(.vertical, Space.s4)
         } else {
             // Inbox has rows — render header + optional composer at top + rows.
             VStack(alignment: .leading, spacing: 0) {
@@ -100,7 +100,7 @@ struct InboxZoneView: View {
                     }
                 }
             }
-            .padding(.vertical, 4)
+            .padding(.vertical, Space.s4)
         }
     }
 
@@ -229,7 +229,7 @@ struct InboxZoneView: View {
     /// SG-03: when ALL lanes are empty, appends a first-run hint pointing at
     /// the [+ Start] button so new users understand the entry point.
     private var emptyInboxClickTarget: some View {
-        VStack(spacing: 4) {
+        VStack(spacing: Space.s4) {
             Text("Nothing in the inbox.")
                 .typeRamp(.label, .medium)
                 .foregroundStyle(Color(nsColor: .secondaryLabelColor))
@@ -246,12 +246,12 @@ struct InboxZoneView: View {
                     .typeRamp(.caption)
                     .foregroundStyle(Color.white.opacity(0.32))
                     .multilineTextAlignment(.center)
-                    .padding(.top, 6)
+                    .padding(.top, Space.s4)
             }
         }
         .frame(maxWidth: .infinity)
         .padding(.horizontal, TaskRowMetrics.horizontalPadding)
-        .padding(.vertical, 20)
+        .padding(.vertical, Space.s24)
         .contentShape(Rectangle())
         .onTapGesture {
             composerStore.open(workspaceStore: workspaceStore)
@@ -272,7 +272,7 @@ struct InboxZoneView: View {
     /// `ActiveZoneView` so the two top zones share a header rhythm.
     /// No accent colour — terracotta is reserved for the "Needs you" zone.
     private var header: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: Space.s4) {
             Text("Inbox".uppercased())
                 .typeRamp(.label, .medium)
                 .foregroundStyle(ChromeTheme.active(colorScheme).inkSecondaryColor)
@@ -284,6 +284,6 @@ struct InboxZoneView: View {
             Spacer(minLength: 0)
         }
         .padding(.horizontal, TaskRowMetrics.horizontalPadding)
-        .padding(.vertical, 6)
+        .padding(.vertical, Space.s4)
     }
 }

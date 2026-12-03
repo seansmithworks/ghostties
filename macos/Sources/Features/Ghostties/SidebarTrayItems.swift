@@ -285,18 +285,18 @@ enum TrayGlassStyle {
     /// button, when it holds more than one (option D `[0, 2]` / `[2, 0]`).
     /// Across the axis the buttons fill the capsule; a one-button capsule
     /// is its button.
-    static let innerPadding: CGFloat = 2
+    static let innerPadding: CGFloat = Space.s2
     /// Between the two icons of the rail's stacked Create pill
     /// (`RailTrayGeometry.iconGap`). Option D: the stacked buttons are
     /// square 48pt cells like the bar's, so icon + gap = 48 (centres 48pt
     /// apart).
-    static let railIconGap: CGFloat = 30
+    static let railIconGap: CGFloat = Space.s32
     /// The rail tray's square pill side (option D `emGcV`: 48, centred on
     /// the rail). Read it through `SidebarDialTuning.railTrayPillSize()`.
     static let railPillSize: CGFloat = 48
     /// The hover chip's inset from its button cell on every side, Finder's
     /// toolbar rule. Read it through `SidebarDialTuning.trayHoverInset()`.
-    static let hoverInset: CGFloat = 4
+    static let hoverInset: CGFloat = Space.s4
     /// The smallest corner a grouped pill's hover chip takes (Sean,
     /// 2026-10-11): below 6pt the chip reads square.
     static let hoverMinimumCornerRadius: CGFloat = 6
@@ -306,7 +306,7 @@ enum TrayGlassStyle {
     /// Gap between the Create and Toggle capsules in the expanded bar
     /// (`bA1y9` layout B; tuned in the Dev DialKit to the 8pt grid). The
     /// rail's is its window margin (`RailTrayGeometry.groupGap`).
-    static let groupGap: CGFloat = 8
+    static let groupGap: CGFloat = Space.s8
     /// Canvas r64px on a 104px-wide pill: clamps to a capsule.
     static let cornerStyle: CornerStyle = .radius
     static let capsuleCornerRadius: CGFloat = 32

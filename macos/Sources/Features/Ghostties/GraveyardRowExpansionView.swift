@@ -28,14 +28,14 @@ struct GraveyardRowExpansionView: View {
             // Divider
             Divider()
                 .overlay(Color.white.opacity(0.14))
-                .padding(.vertical, 8)
+                .padding(.vertical, Space.s8)
 
             // Body preview
             bodyPreview
         }
         .padding(.horizontal, TaskRowMetrics.horizontalPadding)
-        .padding(.top, 4)
-        .padding(.bottom, 10)
+        .padding(.top, Space.s4)
+        .padding(.bottom, Space.s8)
         .background(Color.white.opacity(0.04))
         .transition(
             .asymmetric(
@@ -49,7 +49,7 @@ struct GraveyardRowExpansionView: View {
 
     private var chipRow: some View {
         HStack(spacing: 0) {
-            FlowLayout(spacing: 6) {
+            FlowLayout(spacing: Space.s4) {
                 chip(content.sourceChip)
                 chip(content.projectChip)
                 chip(content.timeChip)
@@ -61,8 +61,8 @@ struct GraveyardRowExpansionView: View {
         Text(label)
             .typeRamp(.monoCaption)
             .foregroundStyle(Color.white.opacity(0.7))
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
+            .padding(.horizontal, Space.s4)
+            .padding(.vertical, Space.s2)
             .background(
                 RoundedRectangle(cornerRadius: 3, style: .continuous)
                     .fill(Color.white.opacity(0.06))
@@ -96,7 +96,7 @@ struct GraveyardRowExpansionView: View {
 /// Minimal horizontal wrapping layout for the chip row.
 /// Wraps chips to a new line when they overflow the available width.
 private struct FlowLayout: Layout {
-    var spacing: CGFloat = 6
+    var spacing: CGFloat = Space.s4
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let maxWidth = proposal.width ?? .infinity

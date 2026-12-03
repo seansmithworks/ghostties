@@ -481,7 +481,7 @@ private struct ComposerThemeStatusLine: View {
     @ChromeScheme private var colorScheme
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
+        HStack(alignment: .firstTextBaseline, spacing: Space.s8) {
             ComposerThemeEmptyText(
                 text: model.isLockedByConfig ? ComposerThemeCopy.locked : ComposerThemeCopy.noMatches
             )
@@ -510,14 +510,14 @@ struct ComposerThemeGrid: View {
     static let cardWidth: CGFloat = 860
     /// Kept clear beside the card: the palette's 8pt shake inset and 16pt
     /// of window on each side.
-    static let windowMargin: CGFloat = 48
+    static let windowMargin: CGFloat = Space.s48
     /// Never narrower than this, however small the window.
     static let minimumCardWidth: CGFloat = 320
     /// The narrowest card that fits three columns (a card needs ~180pt for
     /// its two thumbnails and a name).
     static let threeColumnWidth: CGFloat = 600
-    static let inset: CGFloat = 8
-    static let spacing: CGFloat = 8
+    static let inset: CGFloat = Space.s8
+    static let spacing: CGFloat = Space.s8
     static let thumbnailHeight: CGFloat = 64
     static let visibleRows = 3
 
@@ -552,13 +552,13 @@ struct ComposerThemeGrid: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             ComposerCardHairline()
-                .padding(.horizontal, Self.inset + 4)
+                .padding(.horizontal, Self.inset + Space.s4)
             header
             if model.isLockedByConfig || (model.isBrowsing ? model.browseEntries.isEmpty : model.gridCells.isEmpty) {
                 ComposerThemeStatusLine(model: model)
-                    .padding(.horizontal, 12)
-                    .padding(.top, 4)
-                    .padding(.bottom, 16)
+                    .padding(.horizontal, Space.s12)
+                    .padding(.top, Space.s4)
+                    .padding(.bottom, Space.s16)
                     .frame(height: model.isBrowsing ? rowsHeight : nil, alignment: .top)
             } else if model.isBrowsing {
                 browseGrid
@@ -585,8 +585,8 @@ struct ComposerThemeGrid: View {
                     ComposerThemeHint()
                 }
             }
-            .padding(.trailing, 12)
-            .padding(.top, 4)
+            .padding(.trailing, Space.s12)
+            .padding(.top, Space.s4)
         }
     }
 
@@ -743,8 +743,8 @@ struct ThemeCardMetrics {
     let thumbnailHeight: CGFloat
     let labelSize: CGFloat
 
-    static let inset: CGFloat = 8
-    static let spacing: CGFloat = 8
+    static let inset: CGFloat = Space.s8
+    static let spacing: CGFloat = Space.s8
     static let cornerRadius: CGFloat = 10
     static let thumbnailRadius: CGFloat = 6
 
@@ -916,7 +916,7 @@ private struct ThemeCardLabel: View {
     @ChromeScheme private var colorScheme
 
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: Space.s4) {
             Text(title)
                 .typeRamp(.body, .medium)
                 .foregroundStyle(.primary)
@@ -933,7 +933,7 @@ private struct ThemeCardLabel: View {
                     .font(.icon(10, weight: .semibold))
                     .foregroundStyle(ComposerThemeInk.secondary(colorScheme))
             }
-            Spacer(minLength: 4)
+            Spacer(minLength: Space.s4)
             if let tag {
                 Text(tag)
                     .typeRamp(.label)
@@ -943,7 +943,7 @@ private struct ThemeCardLabel: View {
             }
         }
         .frame(height: metrics.labelHeight)
-        .padding(.horizontal, 4)
+        .padding(.horizontal, Space.s4)
     }
 }
 
@@ -972,14 +972,14 @@ struct ThemeBrowseChips: View {
     @ChromeScheme private var colorScheme
 
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: Space.s4) {
             ForEach(ThemeBrowseFilter.allCases, id: \.self) { filter in
                 let selected = filter == selection
                 Text(filter.title)
                     .typeRamp(.label, .medium)
                     .foregroundStyle(selected ? Color.primary : ComposerThemeInk.secondary(colorScheme))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 2)
+                    .padding(.horizontal, Space.s8)
+                    .padding(.vertical, Space.s2)
                     .background(
                         Capsule(style: .continuous)
                             .fill(selected ? ComposerThemeInk.wash(colorScheme) : .clear)
@@ -1012,15 +1012,15 @@ private struct ComposerThemeHalf: View {
         HStack(spacing: 0) {
             preview.chrome.frame(width: 16)
             GeometryReader { geo in
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: Space.s4) {
                     ForEach(lines.indices, id: \.self) { i in
                         Capsule()
                             .fill(lines[i].color)
-                            .frame(width: geo.size.width * lines[i].fraction, height: 3)
+                            .frame(width: geo.size.width * lines[i].fraction, height: 4)
                     }
                 }
             }
-            .padding(8)
+            .padding(Space.s8)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(preview.canvas)
@@ -1046,7 +1046,7 @@ struct ComposerThemeChips: View {
             if chips.isEmpty {
                 ComposerThemeStatusLine(model: model)
             } else {
-                ComposerChipFlow(spacing: 8) {
+                ComposerChipFlow(spacing: Space.s8) {
                     ForEach(Array(chips.enumerated()), id: \.element.name) { index, choice in
                         ComposerThemeChip(
                             preview: model.thumbnail(
@@ -1087,10 +1087,10 @@ private struct ComposerThemeChip: View {
     @ChromeScheme private var colorScheme
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: Space.s8) {
             Circle()
                 .fill(preview.canvas)
-                .overlay(Circle().fill(preview.accents[3]).padding(3))
+                .overlay(Circle().fill(preview.accents[3]).padding(Space.s2))
                 .overlay(Circle().strokeBorder(ComposerThemeInk.hairline, lineWidth: 1))
                 .frame(width: 12, height: 12)
             Text(family)
@@ -1104,9 +1104,9 @@ private struct ComposerThemeChip: View {
                     .lineLimit(1)
             }
         }
-        .padding(.leading, 4)
-        .padding(.trailing, 8)
-        .padding(.vertical, 4)
+        .padding(.leading, Space.s4)
+        .padding(.trailing, Space.s8)
+        .padding(.vertical, Space.s4)
         .background(
             Capsule(style: .continuous)
                 .fill(isSelected ? ComposerThemeInk.selection.opacity(0.22) : ComposerThemeInk.wash(colorScheme))

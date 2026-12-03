@@ -44,7 +44,7 @@ enum TaskRowStyle {
 enum TaskRowMetrics {
     static let compactHeight: CGFloat = 48
     static let heroHeight: CGFloat = 56
-    static let horizontalPadding: CGFloat = 14
+    static let horizontalPadding: CGFloat = Space.s12
 }
 
 /// One task row. See `TaskRowStyle` for the two visual variants.
@@ -122,7 +122,7 @@ struct TaskRowView: View {
             // D13 — Error chip: shown when a write to disk fails.
             // Persists until the next successful write clears the entry in the router.
             if let errorMessage = rowError {
-                HStack(spacing: 4) {
+                HStack(spacing: Space.s4) {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .font(.icon(10, weight: .semibold))
                     Text(errorMessage)
@@ -131,7 +131,7 @@ struct TaskRowView: View {
                 }
                 .foregroundStyle(Color(nsColor: .systemRed))
                 .padding(.horizontal, TaskRowMetrics.horizontalPadding)
-                .padding(.bottom, 4)
+                .padding(.bottom, Space.s4)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
@@ -238,12 +238,12 @@ struct TaskRowView: View {
     // MARK: - Hero body
 
     private var heroBody: some View {
-        HStack(alignment: .top, spacing: 10) {
+        HStack(alignment: .top, spacing: Space.s8) {
             statusGlyph(isHero: true)
                 .frame(width: 12, alignment: .center)
-                .padding(.top, 3)
+                .padding(.top, Space.s2)
 
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Space.s2) {
                 Text(task.title)
                     .typeRamp(.body, .medium)
                     .foregroundStyle(Color.primary)
@@ -257,7 +257,7 @@ struct TaskRowView: View {
                     .truncationMode(.tail)
             }
 
-            Spacer(minLength: 6)
+            Spacer(minLength: Space.s4)
 
             // U11: 📝 chip visible on hover. Same code path as ⌘O.
             if isHovered {
@@ -279,26 +279,26 @@ struct TaskRowView: View {
     // MARK: - Compact body
 
     private var compactBody: some View {
-        HStack(alignment: .top, spacing: 8) {
+        HStack(alignment: .top, spacing: Space.s8) {
             // D24: 14px chevron leading slot, Graveyard-only.
             // Inbox / Running / Needs-you rows don't render this column at all.
             if showChevron {
                 chevronGlyph
-                    .frame(width: 14, alignment: .center)
-                    .padding(.top, 3)
+                    .frame(width: 16, alignment: .center)
+                    .padding(.top, Space.s2)
             }
 
             // D21: priority glyph for Inbox rows; status glyph for all others.
             // Both occupy the same 12px monospaced slot so column width is stable.
             leadingSlotGlyph
                 .frame(width: 12, alignment: .center)
-                .padding(.top, 3)
+                .padding(.top, Space.s2)
 
             projectGlyph
-                .frame(width: 14, height: 14, alignment: .center)
+                .frame(width: 16, height: 16, alignment: .center)
                 .padding(.top, 1)
 
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Space.s2) {
                 Text(task.title)
                     .typeRamp(.body, .medium)
                     .foregroundStyle(Color.primary)
@@ -312,12 +312,12 @@ struct TaskRowView: View {
                     .truncationMode(.tail)
             }
 
-            Spacer(minLength: 6)
+            Spacer(minLength: Space.s4)
 
             // U11: 📝 chip visible on hover. Same code path as ⌘O.
             if isHovered {
                 notesChip
-                    .padding(.top, 2)
+                    .padding(.top, Space.s2)
             }
 
             // SEA-214: TimelineView drives the timestamp refresh (60s cadence).
@@ -326,7 +326,7 @@ struct TaskRowView: View {
                     .typeRamp(.monoLabel)
                     .foregroundStyle(ChromeTheme.active(colorScheme).inkSecondaryColor)
                     .lineLimit(1)
-                    .padding(.top, 2)
+                    .padding(.top, Space.s2)
             }
         }
     }
@@ -431,7 +431,7 @@ struct TaskRowView: View {
             // "dot.terra" treatment.
             Circle()
                 .fill(WorkspaceLayout.waitingTerracotta)
-                .frame(width: 7, height: 7)
+                .frame(width: 8, height: 8)
                 .overlay(
                     Circle()
                         .stroke(WorkspaceLayout.waitingTerracotta.opacity(0.35), lineWidth: 3)

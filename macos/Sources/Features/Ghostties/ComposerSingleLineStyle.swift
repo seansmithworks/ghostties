@@ -116,7 +116,7 @@ enum ComposerWitnessSetting {
 enum ComposerWitnessGap {
     static let storageKey = "ghostties.composerWitnessGap"
     /// Round 15 (Sean's DialKit Copy output): Sean's Dev-tuned gap, up from 5.
-    static let defaultGap: CGFloat = 6
+    static let defaultGap: CGFloat = Space.s8
     static let range: ClosedRange<Double> = 0...12
 
     static func gap(defaults: UserDefaults = .standard) -> CGFloat {
@@ -250,7 +250,7 @@ enum ComposerWitnessSideways {
 
     /// The least clear space kept between the lying ghost and the window's
     /// left edge (its glow and sideways sway stay inside it).
-    static let sideMargin: CGFloat = 8
+    static let sideMargin: CGFloat = Space.s8
 
     /// The threshold: the ghost stands while its top edge
     /// (`fieldTopY - gap - size`) is on or below the titlebar band — the
@@ -854,10 +854,10 @@ struct ComposerDebugTuningControl: View {
     /// upstream-degrade-gracefully` — DialKit itself needs macOS 14).
     @ViewBuilder
     private func dialRow(_ label: String, value: Binding<Double>, range: ClosedRange<Double>, format: String) -> some View {
-        HStack(spacing: 4) {
+        HStack(spacing: Space.s4) {
             Text(label)
             Slider(value: value, in: range)
-                .frame(width: 90)
+                .frame(width: 88)
             Text(String(format: format, value.wrappedValue))
                 .frame(width: 40, alignment: .trailing)
                 .monospacedDigit()
@@ -885,7 +885,7 @@ struct ComposerDebugTuningControl: View {
     }
 
     private var legacyBody: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: Space.s4) {
             Picker("Treatment", selection: singleLineTreatment) {
                 Text("Material").tag(ComposerSingleLineTreatment.material)
                 Text("Liquid Glass").tag(ComposerSingleLineTreatment.glass)
@@ -927,7 +927,7 @@ struct ComposerDebugTuningControl: View {
         .pickerStyle(.menu)
         .typeRamp(.label)
         .foregroundStyle(.secondary)
-        .padding(8)
+        .padding(Space.s8)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         // Swallows every tap on the pill's own padding/background — a tap
         // that reached the dismiss layer beneath would close the composer;
@@ -1481,7 +1481,7 @@ private struct ComposerDialKitHost: View {
         // its bounds does not intercept clicks on macOS, so this does not
         // create a click-blocking layer over the composer beneath it.
         GeometryReader { geometry in
-            VStack(alignment: .trailing, spacing: 8) {
+            VStack(alignment: .trailing, spacing: Space.s8) {
                 collapseControl
                 if !isCollapsed {
                     ScrollView(showsIndicators: false) {

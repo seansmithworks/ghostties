@@ -134,8 +134,8 @@ struct SessionRowDragModifier: ViewModifier {
             } preview: {
                 Text(session.name)
                     .typeRamp(.label)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
+                    .padding(.horizontal, Space.s8)
+                    .padding(.vertical, Space.s4)
                     .background(.ultraThinMaterial)
                     .clipShape(RoundedRectangle(cornerRadius: 6))
             }
