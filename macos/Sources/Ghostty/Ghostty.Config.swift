@@ -508,7 +508,8 @@ extension Ghostty {
         var foregroundColor: Color {
             var color: ghostty_config_color_s = .init()
             let fg_key = "foreground"
-            if !ghostty_config_get(config, &color, fg_key, UInt(fg_key.lengthOfBytes(using: .utf8))) {
+            guard let config = self.config,
+                  ghostty_config_get(config, &color, fg_key, UInt(fg_key.lengthOfBytes(using: .utf8))) else {
                 return Color(NSColor.textColor)
             }
 
