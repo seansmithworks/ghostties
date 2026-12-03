@@ -3,13 +3,12 @@ import SwiftUI
 import AppKit
 @testable import Ghostty
 
-/// The Settings preview strip is as tall as the rows it shows: at every
-/// Icons option, in both Text options, it is at least as tall as the sidebar
-/// content plus the traffic-light header, so no row is cut.
+/// The Settings preview strip is one constant height, the tallest content
+/// across every Icons x Text option: no option cuts a row, and the controls
+/// below the strip never move. The Appearance sketch gets the same rule.
 @MainActor
 final class SettingsPreviewStripHeightTests: XCTestCase {
-    /// Traffic lights: 12 above, 9 tall, 10 below (`SettingsPreviewStrip`).
-    private let headerHeight: CGFloat = 12 + 9 + 10
+    private typealias Strip<V: View> = SettingsPreviewStrip<V>
 
     private func fixtureProjects() -> [SettingsPreviewProject] {
         let kinds: [SessionStatusGlyphKind] = [.needsInput, .working, .done]
@@ -23,25 +22,60 @@ final class SettingsPreviewStripHeightTests: XCTestCase {
         ]
     }
 
-    private func fittingHeight<V: View>(_ view: V) -> CGFloat {
+    private func fittingHeight<V: View>(_ view: V, width: CGFloat) -> CGFloat {
         let host = NSHostingView(rootView: view)
-        host.frame = NSRect(x: 0, y: 0, width: 640, height: 2000)
+        host.frame = NSRect(x: 0, y: 0, width: width, height: 2000)
         host.layoutSubtreeIfNeeded()
         return host.fittingSize.height
     }
 
-    func testStripIsAtLeastAsTallAsItsRowsAtEveryIconSize() {
+    private func palette<V: View>(_: V.Type) -> SettingsPreviewStrip<V>.Palette {
+        .init(chrome: .gray, canvas: .black, text: .white, accents: [])
+    }
+
+    func testStripHeightIsConstantAndNeverShorterThanItsRows() {
         let projects = fixtureProjects()
-        let palette = SettingsPreviewStrip<SettingsPreviewSidebar>.Palette(chrome: .gray, canvas: .black, text: .white, accents: [])
+        let contentHeight = SettingsPreviewSidebar.tallestHeight()
+        XCTAssertEqual(contentHeight, SettingsPreviewSidebar.tallestHeight(projects: projects), "fixture is not the fullest sample")
+        let expected = Strip<SettingsPreviewSidebar>.height(contentHeight: contentHeight)
+        var heights = Set<CGFloat>()
         for icons in SidebarRowIcons.allCases {
             for text in SidebarRowText.allCases {
-                let sidebar = SettingsPreviewSidebar(projects: projects, icons: icons, text: text)
-                let content = headerHeight + fittingHeight(sidebar)
-                let strip = fittingHeight(SettingsPreviewStrip(palette: palette) {
-                    SettingsPreviewSidebar(projects: projects, icons: icons, text: text)
-                })
-                XCTAssertGreaterThanOrEqual(strip, content, "strip \(strip)pt is shorter than its content \(content)pt at icons=\(icons) text=\(text)")
+                let strip = fittingHeight(
+                    SettingsPreviewStrip(palette: palette(SettingsPreviewSidebar.self), contentHeight: contentHeight) {
+                        SettingsPreviewSidebar(projects: projects, icons: icons, text: text)
+                    },
+                    width: 640
+                )
+                let rows = fittingHeight(
+                    SettingsPreviewSidebar(projects: projects, icons: icons, text: text),
+                    width: Strip<SettingsPreviewSidebar>.sidebarWidth
+                )
+                let needed = Strip<SettingsPreviewSidebar>.height(contentHeight: rows)
+                XCTAssertGreaterThanOrEqual(strip, needed, "strip \(strip)pt is shorter than its content \(needed)pt at icons=\(icons) text=\(text)")
+                XCTAssertEqual(
+                    SettingsPreviewSidebar.height(projects: projects, icons: icons, text: text), rows, accuracy: 0.5,
+                    "row metrics disagree with the rendered rows at icons=\(icons) text=\(text)"
+                )
+                heights.insert(strip)
             }
         }
+        XCTAssertEqual(heights, [expected], "strip height varies with the options: \(heights.sorted())")
+        print("STRIP HEIGHT \(expected)pt (content \(contentHeight)pt)")
+    }
+
+    func testAppearanceSketchFitsTheSameWayWithBottomPadding() {
+        let sketch = SettingsPreviewSidebarSketch(ink: .black, inkSecondary: .gray)
+        let rendered = fittingHeight(sketch, width: Strip<SettingsPreviewSidebarSketch>.sidebarWidth)
+        XCTAssertGreaterThanOrEqual(SettingsPreviewSidebar.tallestHeight(), SettingsPreviewSidebarSketch.height)
+        XCTAssertEqual(SettingsPreviewSidebarSketch.height, rendered, accuracy: 0.5, "sketch metrics disagree with the render")
+        let contentHeight = SettingsPreviewSidebar.tallestHeight()
+        let strip = fittingHeight(
+            SettingsPreviewStrip(palette: palette(SettingsPreviewSidebarSketch.self), contentHeight: contentHeight) { sketch },
+            width: 640
+        )
+        XCTAssertEqual(strip, Strip<SettingsPreviewSidebar>.height(contentHeight: contentHeight), "Appearance strip differs from the other panes")
+        XCTAssertGreaterThanOrEqual(strip - Strip<SettingsPreviewSidebarSketch>.height(contentHeight: rendered), Strip<SettingsPreviewSidebarSketch>.bottomPadding, "no bottom padding under the last bar")
+        print("SKETCH STRIP HEIGHT \(strip)pt")
     }
 }

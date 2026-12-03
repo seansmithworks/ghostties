@@ -20,12 +20,12 @@ struct SidebarSettingsPane: View {
     var body: some View {
         Form {
             Section {
-                SettingsPreviewStrip(palette: .current(colorScheme)) {
-                    SettingsPreviewSidebar(
-                        projects: SettingsPreviewProject.sample(model: projects),
-                        icons: icons,
-                        text: text
-                    )
+                let sample = SettingsPreviewProject.sample(model: projects)
+                SettingsPreviewStrip(
+                    palette: .current(colorScheme),
+                    contentHeight: SettingsPreviewSidebar.tallestHeight()
+                ) {
+                    SettingsPreviewSidebar(projects: sample, icons: icons, text: text)
                 }
                 .listRowInsets(EdgeInsets())
             }
