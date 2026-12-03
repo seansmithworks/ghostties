@@ -94,7 +94,7 @@ import GhosttiesCore
 struct ComposerGhostTextField: NSViewRepresentable {
     @Binding var query: String
     var fontSize: CGFloat
-    var fontWeight: NSFont.Weight = .regular
+    var fontWeight: TypeWeight = .regular
     /// The row height the field renders inside (38pt — `SessionComposerPalette.fieldHeight`). Used only to compute a
     /// vertical `textContainerInset` that centers a single line, since
     /// `NSTextView`'s own inset defaults to `(0, 0)` and renders top-aligned
@@ -140,7 +140,7 @@ struct ComposerGhostTextField: NSViewRepresentable {
     init(
         query: Binding<String>,
         fontSize: CGFloat,
-        fontWeight: NSFont.Weight = .regular,
+        fontWeight: TypeWeight = .regular,
         rowHeight: CGFloat,
         focusTrigger: Binding<Bool>,
         hasSelection: Bool,
@@ -410,15 +410,15 @@ struct ComposerGhostTextField: NSViewRepresentable {
         // Fix 4 (review, A-F6): font MUST be set before computing
         // `verticalInset` — `NSTextView.font` is already non-nil at
         // construction (its own AppKit default, not this field's 15pt), so
-        // the `?? NSFont.systemFont(ofSize: fontSize)` fallback below never
+        // the `?? TypeRole.title.nsFont(tuned: fontSize)` fallback below never
         // fires if this line runs after. That silently centered the inset
         // against the WRONG line height. Setting the real font first makes
         // `textView.font` always non-nil AND correct, so the inset is
         // always computed against it.
-        textView.font = NSFont.systemFont(ofSize: fontSize, weight: fontWeight)
+        textView.font = TypeRole.title.nsFont(fontWeight, tuned: fontSize)
         textView.textColor = .labelColor
 
-        let lineHeight = layoutManager.defaultLineHeight(for: textView.font ?? NSFont.systemFont(ofSize: fontSize))
+        let lineHeight = layoutManager.defaultLineHeight(for: textView.font ?? TypeRole.title.nsFont(tuned: fontSize))
         let verticalInset = max(0, (rowHeight - lineHeight) / 2)
         textView.textContainerInset = NSSize(width: 0, height: verticalInset)
 
@@ -804,7 +804,7 @@ struct ComposerGhostTextField: NSViewRepresentable {
             // re-measured after this fix: the final glyph tapers over
             // multiple columns (14 -> 11 -> 8 -> 0) instead of a hard
             // cutoff (see this fix set's commit body for the full scan).
-            let measuredSize = ComposerGhostTextField.ghostInkSize(for: ghostText, font: ghostLabel.font ?? textView.font ?? NSFont.systemFont(ofSize: parent.fontSize))
+            let measuredSize = ComposerGhostTextField.ghostInkSize(for: ghostText, font: ghostLabel.font ?? textView.font ?? TypeRole.title.nsFont(tuned: parent.fontSize))
             let fullWidth = measuredSize.width + ComposerGhostTextField.glyphAntialiasMargin
             ghostLabel.frame = NSRect(
                 x: origin.x,

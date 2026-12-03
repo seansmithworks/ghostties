@@ -53,7 +53,7 @@ struct NewTaskComposerView: View {
     // MARK: - Card
 
     private var composerCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: Space.s8) {
             // Title field
             titleField
 
@@ -69,13 +69,13 @@ struct NewTaskComposerView: View {
             // Inline error (D13)
             if let err = store.writeError {
                 Text(err)
-                    .font(.system(size: 10.5))
+                    .typeRamp(.label)
                     .foregroundStyle(Color(nsColor: .systemRed))
-                    .padding(.top, 2)
+                    .padding(.top, Space.s2)
             }
         }
         .padding(.horizontal, TaskRowMetrics.horizontalPadding)
-        .padding(.vertical, 12)
+        .padding(.vertical, Space.s12)
         .background(cardBackground)
         .overlay(alignment: .bottom) {
             // Bottom hairline separator so the card reads as a surface.
@@ -89,19 +89,20 @@ struct NewTaskComposerView: View {
 
     private var titleField: some View {
         TextField("What are you starting?", text: $store.titleText)
-            .font(.system(size: 12.5, weight: .medium))
+            .typeRamp(.body, .medium)
             .foregroundStyle(Color.primary)
             .textFieldStyle(.plain)
             .focused($titleFocused)
             // D20: focus ring uses rgba(255,255,255,0.40) — rendered as an
             // overlay border on the container below the field.
-            .padding(.horizontal, 8)
-            .padding(.vertical, 6)
+            .padding(.horizontal, Space.s8)
+            .padding(.vertical, Space.s4)
+            .frame(minHeight: Space.s32)
             .background(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                RoundedRectangle(cornerRadius: Radius.r6, style: .continuous)
                     .fill(Color.primary.opacity(0.07))
                     .overlay(
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        RoundedRectangle(cornerRadius: Radius.r6, style: .continuous)
                             .strokeBorder(
                                 titleFocused
                                     ? Color.white.opacity(0.40)
@@ -122,11 +123,10 @@ struct NewTaskComposerView: View {
     // MARK: - Project row (D6, D7)
 
     private var projectRow: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: Space.s4) {
             // Micro-label "in" (D23)
             Text("in")
-                .font(.system(size: 10, weight: .semibold))
-                .tracking(0.5)
+                .typeRamp(.caption, .medium)
                 .foregroundStyle(ChromeTheme.active(colorScheme).inkSecondaryColor)
                 .textCase(.uppercase)
                 .frame(width: 20, alignment: .leading)
@@ -137,10 +137,10 @@ struct NewTaskComposerView: View {
                     store.addProjectViaPanel(workspaceStore: workspaceStore)
                 } label: {
                     Text("+ Add project…")
-                        .font(.system(size: 11, weight: .medium))
+                        .typeRamp(.label, .medium)
                         .foregroundStyle(WorkspaceLayout.waitingTerracotta)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
+                        .padding(.horizontal, Space.s8)
+                        .padding(.vertical, Space.s2)
                         .background(
                             Capsule(style: .continuous)
                                 .fill(WorkspaceLayout.waitingTerracotta.opacity(0.12))
@@ -158,16 +158,16 @@ struct NewTaskComposerView: View {
                         }
                     }
                 } label: {
-                    HStack(spacing: 4) {
+                    HStack(spacing: Space.s4) {
                         Text(selectedProjectName)
-                            .font(.system(size: 11, weight: .medium))
+                            .typeRamp(.label, .medium)
                             .foregroundStyle(Color.primary.opacity(0.85))
                         Image(systemName: "chevron.down")
-                            .font(.system(size: 8, weight: .semibold))
+                            .font(.icon(8, weight: .semibold))
                             .foregroundStyle(Color.primary.opacity(0.45))
                     }
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
+                    .padding(.horizontal, Space.s8)
+                    .padding(.vertical, Space.s2)
                     .background(
                         Capsule(style: .continuous)
                             .fill(Color.primary.opacity(0.08))
@@ -190,11 +190,10 @@ struct NewTaskComposerView: View {
     // MARK: - Template row
 
     private var templateRow: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: Space.s4) {
             // Micro-label "via" (D23)
             Text("via")
-                .font(.system(size: 10, weight: .semibold))
-                .tracking(0.5)
+                .typeRamp(.caption, .medium)
                 .foregroundStyle(ChromeTheme.active(colorScheme).inkSecondaryColor)
                 .textCase(.uppercase)
                 .frame(width: 20, alignment: .leading)
@@ -214,20 +213,20 @@ struct NewTaskComposerView: View {
                     }
                 }
             } label: {
-                HStack(spacing: 4) {
+                HStack(spacing: Space.s4) {
                     Text(store.selectedTemplateName ?? "none")
-                        .font(.system(size: 11, weight: .medium))
+                        .typeRamp(.label, .medium)
                         .foregroundStyle(
                             store.selectedTemplateName == nil
                                 ? (ChromeTheme.active(colorScheme).inkSecondaryColor)
                                 : Color.primary.opacity(0.85)
                         )
                     Image(systemName: "chevron.down")
-                        .font(.system(size: 8, weight: .semibold))
+                        .font(.icon(8, weight: .semibold))
                         .foregroundStyle(Color.primary.opacity(0.45))
                 }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 3)
+                .padding(.horizontal, Space.s8)
+                .padding(.vertical, Space.s2)
                 .background(
                     Capsule(style: .continuous)
                         .fill(Color.primary.opacity(0.06))
@@ -245,22 +244,22 @@ struct NewTaskComposerView: View {
     // MARK: - Action row
 
     private var actionRow: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: Space.s12) {
             // D20: solid white-chrome start button — NOT terracotta.
             Button {
                 triggerConfirm()
             } label: {
-                HStack(spacing: 4) {
+                HStack(spacing: Space.s4) {
                     Text("Start")
-                        .font(.system(size: 12, weight: .semibold))
+                        .typeRamp(.label, .medium)
                     Text("↵")
-                        .font(.system(size: 11, weight: .regular))
+                        .typeRamp(.label)
                 }
                 .foregroundStyle(Color.black.opacity(0.88))
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
+                .padding(.horizontal, Space.s8)
+                .padding(.vertical, Space.s4)
                 .background(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    RoundedRectangle(cornerRadius: Radius.r6, style: .continuous)
                         // D20: rgba(255,255,255,0.92) background.
                         .fill(Color.white.opacity(0.92))
                 )
@@ -271,21 +270,21 @@ struct NewTaskComposerView: View {
             .accessibilityLabel("Start task")
             .accessibilityHint("Creates and starts the new task. Keyboard shortcut: Return")
 
-            // Cancel hint: small esc keychip + "cancel" at 32% white opacity (D23).
-            HStack(spacing: 4) {
+            // Cancel hint: small esc keychip + "cancel" in inkSecondary (was 32% white, 2.88:1; D23).
+            HStack(spacing: Space.s4) {
                 Text("esc")
-                    .font(.system(size: 9.5, weight: .medium, design: .monospaced))
-                    .foregroundStyle(Color.white.opacity(0.32))
-                    .padding(.horizontal, 4)
-                    .padding(.vertical, 2)
+                    .typeRamp(.monoCaption)
+                    .foregroundStyle(ChromeTheme.active(colorScheme).inkSecondaryColor)
+                    .padding(.horizontal, Space.s4)
+                    .padding(.vertical, Space.s2)
                     .background(
-                        RoundedRectangle(cornerRadius: 3, style: .continuous)
+                        RoundedRectangle(cornerRadius: Radius.r4, style: .continuous)
                             .fill(Color.white.opacity(0.08))
                     )
 
                 Text("cancel")
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(Color.white.opacity(0.32))
+                    .typeRamp(.label)
+                    .foregroundStyle(ChromeTheme.active(colorScheme).inkSecondaryColor)
             }
             .onTapGesture {
                 store.cancel()
@@ -343,7 +342,7 @@ struct NewTaskComposerView: View {
         .environmentObject(ws)
         .preferredColorScheme(.dark)
         .frame(width: 280)
-        .padding(16)
+        .padding(Space.s16)
         .background(Color(white: 0.14))
     }
     return makePreview()

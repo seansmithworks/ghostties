@@ -458,10 +458,10 @@ enum SidebarDialTuning {
         cgFloat(rowGapKey, default: WorkspaceLayout.recentsRowGap, defaults: defaults)
     }
     static func rowTitleSize(defaults: UserDefaults = SidebarDialTuning.store) -> CGFloat {
-        cgFloat(rowTitleSizeKey, default: WorkspaceLayout.recentsRowTitleSize, defaults: defaults)
+        cgFloat(rowTitleSizeKey, default: TypeRole.body.size, defaults: defaults)
     }
     static func rowSubtitleSize(defaults: UserDefaults = SidebarDialTuning.store) -> CGFloat {
-        cgFloat(rowSubtitleSizeKey, default: WorkspaceLayout.recentsRowSubtitleSize, defaults: defaults)
+        cgFloat(rowSubtitleSizeKey, default: TypeRole.label.size, defaults: defaults)
     }
     static func rowGhostSize(defaults: UserDefaults = SidebarDialTuning.store) -> CGFloat {
         cgFloat(rowGhostSizeKey, default: WorkspaceLayout.sessionGhostSize, defaults: defaults)

@@ -38,42 +38,42 @@ struct OnboardingSheet: View {
             Divider()
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: Space.s12) {
                     Text("Use the sidebar to manage multiple repos, agent threads, and terminals, all in one window.")
-                        .font(.system(size: 13))
+                        .typeRamp(.body)
                         .foregroundStyle(.primary)
 
                     Text("Built on top of Ghostty.")
-                        .font(.system(size: 13))
+                        .typeRamp(.body)
                         .foregroundStyle(.secondary)
 
                     Text("Ghostties is in active development. Features may change.")
-                        .font(.system(size: 12))
+                        .typeRamp(.label)
                         .foregroundStyle(.secondary)
 
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack(spacing: 4) {
+                    VStack(alignment: .leading, spacing: Space.s4) {
+                        HStack(spacing: Space.s4) {
                             Text("Feedback:")
-                                .font(.system(size: 12))
+                                .typeRamp(.label)
                                 .foregroundStyle(.secondary)
                             Link("Report an issue", destination: URL(string: "https://github.com/SeanSmithWorks/ghostties/issues")!)
-                                .font(.system(size: 12))
+                                .typeRamp(.label)
                         }
 
-                        HStack(spacing: 4) {
+                        HStack(spacing: Space.s4) {
                             Text("GitHub:")
-                                .font(.system(size: 12))
+                                .typeRamp(.label)
                                 .foregroundStyle(.secondary)
                             Link("github.com/SeanSmithWorks/ghostties", destination: URL(string: "https://github.com/SeanSmithWorks/ghostties")!)
-                                .font(.system(size: 12))
+                                .typeRamp(.label)
                         }
                     }
 
                     Text("Version \(buildVersion) (build \(buildNumber)) · Updated \(buildDate)")
-                        .font(.system(size: 10))
+                        .typeRamp(.caption)
                         .foregroundStyle(ChromeTheme.active(colorScheme).inkSecondaryColor)
                 }
-                .padding(20)
+                .padding(Space.s24)
             }
 
             Divider()
@@ -84,16 +84,16 @@ struct OnboardingSheet: View {
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: Space.s4) {
             Text("Welcome to Ghostties")
-                .font(.system(size: 14, weight: .semibold))
+                .typeRamp(.heading, .semibold)
 
             Text("Ghostty + workspace + agents")
-                .font(.system(size: 12))
+                .typeRamp(.label)
                 .foregroundStyle(.secondary)
         }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 14)
+        .padding(.horizontal, Space.s24)
+        .padding(.vertical, Space.s12)
     }
 
     private var footer: some View {
@@ -104,8 +104,8 @@ struct OnboardingSheet: View {
             }
             .keyboardShortcut(.defaultAction)
         }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 12)
+        .padding(.horizontal, Space.s24)
+        .padding(.vertical, Space.s12)
     }
 }
 

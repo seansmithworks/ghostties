@@ -26,47 +26,47 @@ struct SessionDraftRowView: View {
     @FocusState private var isNameFieldFocused: Bool
 
     var body: some View {
-        HStack(alignment: .top, spacing: 8) {
+        HStack(alignment: .top, spacing: Space.s8) {
             ringGlyph
                 .frame(width: 12, alignment: .center)
-                .padding(.top, 3)
+                .padding(.top, Space.s2)
 
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Space.s2) {
                 if isNaming {
                     nameField
                 } else {
                     Text(displayCwd)
-                        .font(.system(size: 12.5, design: .monospaced))
+                        .typeRamp(.monoLabel)
                         .foregroundColor(.secondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }
 
                 Text(metaLine)
-                    .font(.system(size: 10.5, design: .monospaced))
+                    .typeRamp(.monoLabel)
                     .foregroundStyle(ChromeTheme.active(colorScheme).inkSecondaryColor)
                     .lineLimit(1)
                     .truncationMode(.tail)
             }
 
-            Spacer(minLength: 6)
+            Spacer(minLength: Space.s4)
 
             if isNaming {
                 // Replaces the + Name affordance while we're editing.
                 Text("↵")
-                    .font(.system(size: 11, design: .monospaced))
+                    .typeRamp(.monoLabel)
                     .foregroundStyle(ChromeTheme.active(colorScheme).inkSecondaryColor)
-                    .padding(.top, 2)
+                    .padding(.top, Space.s2)
             } else if isHovered {
                 promoteButton
             } else {
                 // Reserve slot for the time label so the row width doesn't
                 // shift when the hover button appears.
                 Text(trailingTime)
-                    .font(.system(size: 10.5, design: .monospaced))
+                    .typeRamp(.monoLabel)
                     .foregroundStyle(ChromeTheme.active(colorScheme).inkSecondaryColor)
                     .lineLimit(1)
-                    .padding(.top, 2)
+                    .padding(.top, Space.s2)
             }
         }
         .padding(.horizontal, TaskRowMetrics.horizontalPadding)
@@ -110,7 +110,7 @@ struct SessionDraftRowView: View {
     private var nameField: some View {
         TextField("Name this task…", text: $draftTitle)
             .textFieldStyle(.plain)
-            .font(.system(size: 12.5))
+            .typeRamp(.body)
             .foregroundColor(.primary)
             .focused($isNameFieldFocused)
             .onSubmit { commitPromotion() }
@@ -124,16 +124,16 @@ struct SessionDraftRowView: View {
 
     private var promoteButton: some View {
         Button(action: startNaming) {
-            HStack(spacing: 4) {
+            HStack(spacing: Space.s4) {
                 Image(systemName: "plus.circle")
-                    .font(.system(size: 11))
+                    .font(.icon(12))
                 Text("Name")
-                    .font(.system(size: 11, weight: .medium))
+                    .typeRamp(.label, .medium)
             }
             .foregroundStyle(Color(nsColor: .secondaryLabelColor))
         }
         .buttonStyle(.plain)
-        .padding(.top, 2)
+        .padding(.top, Space.s2)
         .onHover { hovering in
             if hovering {
                 NSCursor.pointingHand.push()

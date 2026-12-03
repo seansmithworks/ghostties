@@ -754,12 +754,11 @@ struct RecentsListView: View {
                         return NSItemProvider(object: projectId.uuidString as NSString)
                     } preview: {
                         Text(group.name.uppercased())
-                            .font(.system(size: 11, weight: .semibold))
-                            .tracking(0.5)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
+                            .typeRamp(.caption, .medium)
+                            .padding(.horizontal, Space.s8)
+                            .padding(.vertical, Space.s4)
                             .background(.ultraThinMaterial)
-                            .clipShape(RoundedRectangle(cornerRadius: 6))
+                            .clipShape(RoundedRectangle(cornerRadius: Radius.r6))
                     }
                     .onDrop(of: [.text], delegate: ProjectSlotDropDelegate(target: projectDropTarget(dropSlot), session: nil))
             } else {
@@ -1265,12 +1264,12 @@ struct RecentsListView: View {
     // MARK: - Empty State
 
     private var emptyState: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: Space.s12) {
             GhostCharacterView(character: .blinky, color: Color(.tertiaryLabelColor))
                 .frame(width: 48, height: 48)
 
             Text("No sessions yet")
-                .font(.system(size: 12))
+                .typeRamp(.label)
                 .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

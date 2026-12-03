@@ -322,22 +322,28 @@ private enum ComposerResumeInk {
 struct ComposerResumeSectionHeader: View {
     let systemImage: String
     let title: String
-    let size: CGFloat
     @ChromeScheme private var colorScheme
 
+    static let topPadding: CGFloat = Space.s8
+    static let bottomPadding: CGFloat = Space.s4
+    /// The drawn height: the `label` line plus its padding. The text sits
+    /// in a frame of the role's line height, so this is what draws, and
+    /// `ComposerDownListView.height` reads it.
+    static var height: CGFloat { TypeRole.label.lineHeight + topPadding + bottomPadding }
+
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: Space.s8) {
             Image(systemName: systemImage)
-                .font(.system(size: size * 0.9, weight: .semibold))
+                .font(.icon(10, weight: .semibold))
             Text(title.uppercased())
-                .font(.system(size: size, weight: .semibold))
-                .tracking(0.6)
+                .typeRamp(.label, .medium)
                 .lineLimit(1)
         }
+        .frame(height: TypeRole.label.lineHeight)
         .foregroundStyle(ComposerResumeInk.secondary(colorScheme))
-        .padding(.horizontal, 12)
-        .padding(.top, 8)
-        .padding(.bottom, 4)
+        .padding(.horizontal, Space.s12)
+        .padding(.top, Self.topPadding)
+        .padding(.bottom, Self.bottomPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityAddTraits(.isHeader)
     }
@@ -357,34 +363,34 @@ struct ComposerListRow: View {
     @ChromeScheme private var colorScheme
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: Space.s12) {
             Image(systemName: systemImage)
-                .font(.system(size: titleSize * 0.8, weight: .regular))
+                .font(.icon(titleSize * 0.8, weight: .regular))
                 .foregroundStyle(ComposerResumeInk.secondary(colorScheme))
                 .frame(width: titleSize, alignment: .center)
             Text(title)
-                .font(.system(size: titleSize, weight: .regular))
+                .typeRamp(.heading, tuned: titleSize)
                 .foregroundStyle(.primary)
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .layoutPriority(1)
-            Spacer(minLength: 8)
+            Spacer(minLength: Space.s8)
             if let meta {
                 Text(meta)
-                    .font(.system(size: titleSize * 0.75, weight: .medium))
+                    .typeRamp(.label, .medium)
                     .foregroundStyle(ComposerResumeInk.secondary(colorScheme))
                     .lineLimit(1)
             }
             if showsReturnGlyph && isSelected {
                 Image(systemName: "return")
-                    .font(.system(size: titleSize * 0.7, weight: .medium))
+                    .font(.icon(titleSize * 0.7, weight: .medium))
                     .foregroundStyle(ComposerResumeInk.secondary(colorScheme))
             }
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, Space.s12)
         .frame(height: titleSize + 24)
         .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
+            RoundedRectangle(cornerRadius: Radius.r8, style: .continuous)
                 .fill(isSelected ? ComposerResumeInk.selectedFill(colorScheme) : .clear)
         )
         .contentShape(Rectangle())
@@ -409,7 +415,7 @@ struct ComposerResumeListView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            ComposerResumeSectionHeader(systemImage: "clock.arrow.circlepath", title: "Resume", size: titleSize * 0.62)
+            ComposerResumeSectionHeader(systemImage: "clock.arrow.circlepath", title: "Resume")
             if rows.isEmpty {
                 ComposerResumeEmptyText(hasHistory: hasHistory, titleSize: titleSize)
             } else {
@@ -458,7 +464,8 @@ struct ComposerDownListView: View {
     /// The height of `rows` rows under `headers` section headers.
     static func height(rows: Int, headers: Int, titleSize: CGFloat) -> CGFloat {
         let row = titleSize + 24
-        let header = (titleSize * 0.62 * 1.25).rounded(.up) + 12
+        // The header is `label` text, not scaled by the row size.
+        let header = ComposerResumeSectionHeader.height
         return CGFloat(rows) * row + CGFloat(headers) * header
     }
 
@@ -534,13 +541,13 @@ struct ComposerDownListView: View {
     private func line(_ item: ComposerDownList.Item) -> some View {
         switch item {
         case .header(.resume):
-            ComposerResumeSectionHeader(systemImage: "clock.arrow.circlepath", title: "Resume", size: titleSize * 0.62)
+            ComposerResumeSectionHeader(systemImage: "clock.arrow.circlepath", title: "Resume")
                 .id(Self.headerID(.resume))
         case .header(.templates):
-            ComposerResumeSectionHeader(systemImage: ComposerDownList.templatesSymbol, title: "Templates", size: titleSize * 0.62)
+            ComposerResumeSectionHeader(systemImage: ComposerDownList.templatesSymbol, title: "Templates")
                 .id(Self.headerID(.templates))
         case .header(.projects):
-            ComposerResumeSectionHeader(systemImage: ComposerDownList.projectsSymbol, title: "Projects", size: titleSize * 0.62)
+            ComposerResumeSectionHeader(systemImage: ComposerDownList.projectsSymbol, title: "Projects")
                 .id(Self.headerID(.projects))
         case .row(.resume, let id):
             if let entry = rows.first(where: { $0.id == id }) {
@@ -579,24 +586,24 @@ struct ComposerShowMoreRow: View {
     @ChromeScheme private var colorScheme
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: Space.s12) {
             Image(systemName: "chevron.down")
-                .font(.system(size: titleSize * 0.7, weight: .medium))
+                .font(.icon(titleSize * 0.7, weight: .medium))
                 .frame(width: titleSize, alignment: .center)
             Text("Show \(hidden) more")
-                .font(.system(size: titleSize * 0.8, weight: .regular))
+                .typeRamp(.body)
                 .lineLimit(1)
-            Spacer(minLength: 8)
+            Spacer(minLength: Space.s8)
             if isSelected {
                 Image(systemName: "return")
-                    .font(.system(size: titleSize * 0.7, weight: .medium))
+                    .font(.icon(titleSize * 0.7, weight: .medium))
             }
         }
         .foregroundStyle(ComposerResumeInk.secondary(colorScheme))
-        .padding(.horizontal, 12)
+        .padding(.horizontal, Space.s12)
         .frame(height: titleSize + 24)
         .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
+            RoundedRectangle(cornerRadius: Radius.r8, style: .continuous)
                 .fill(isSelected ? ComposerResumeInk.selectedFill(colorScheme) : .clear)
         )
         .contentShape(Rectangle())
@@ -637,9 +644,9 @@ private struct ComposerResumeEmptyText: View {
 
     var body: some View {
         Text(hasHistory ? "No matches" : "No past sessions")
-            .font(.system(size: titleSize * 0.8))
+            .typeRamp(.body)
             .foregroundStyle(ComposerResumeInk.secondary(colorScheme))
-            .padding(.horizontal, 12)
+            .padding(.horizontal, Space.s12)
             .frame(height: titleSize + 24, alignment: .leading)
     }
 }
@@ -648,27 +655,26 @@ private struct ComposerResumeEmptyText: View {
 /// session and a ↓ key cap — "↓ opens the list".
 struct ComposerResumeHint: View {
     let entry: HistoryEntry
-    let size: CGFloat
     let now: Date
     @ChromeScheme private var colorScheme
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: Space.s8) {
             Image(systemName: "clock.arrow.circlepath")
-                .font(.system(size: size * 0.9, weight: .medium))
+                .font(.icon(12, weight: .medium))
             Text("\(entry.title) · \(ComposerResumeRows.age(entry.lastActiveAt, now: now))")
-                .font(.system(size: size, weight: .medium))
+                .typeRamp(.body, .medium)
                 .lineLimit(1)
                 .truncationMode(.tail)
             Image(systemName: "arrow.down")
-                .font(.system(size: size * 0.8, weight: .semibold))
-                .frame(width: size + 6, height: size + 6)
-                .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(ComposerResumeInk.selectedFill(colorScheme)))
+                .font(.icon(10, weight: .semibold))
+                .frame(width: TypeRole.body.lineHeight, height: TypeRole.body.lineHeight)
+                .background(RoundedRectangle(cornerRadius: Radius.r4, style: .continuous).fill(ComposerResumeInk.selectedFill(colorScheme)))
         }
         .foregroundStyle(ComposerResumeInk.secondary(colorScheme))
-        .padding(.leading, 10)
-        .padding(.trailing, 4)
-        .padding(.vertical, 4)
+        .padding(.leading, Space.s8)
+        .padding(.trailing, Space.s4)
+        .padding(.vertical, Space.s4)
         .background(Capsule(style: .continuous).fill(ComposerResumeInk.selectedFill(colorScheme)))
         .frame(maxWidth: 260, alignment: .trailing)
         .fixedSize(horizontal: true, vertical: false)
@@ -680,27 +686,26 @@ struct ComposerResumeHint: View {
 /// A4's footer legend: key caps and what they do.
 struct ComposerKeyLegend: View {
     let items: [(key: String, label: String)]
-    let size: CGFloat
     @ChromeScheme private var colorScheme
 
     var body: some View {
-        HStack(spacing: 16) {
+        HStack(spacing: Space.s16) {
             ForEach(items.indices, id: \.self) { index in
-                HStack(spacing: 6) {
+                HStack(spacing: Space.s4) {
                     Text(items[index].key)
-                        .font(.system(size: size, weight: .medium))
-                        .padding(.horizontal, 5)
-                        .frame(minWidth: size + 10, minHeight: size + 8)
-                        .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(ComposerResumeInk.selectedFill(colorScheme)))
+                        .typeRamp(.label, .medium)
+                        .padding(.horizontal, Space.s4)
+                        .frame(minWidth: TypeRole.label.size + 8, minHeight: TypeRole.label.size + 8)
+                        .background(RoundedRectangle(cornerRadius: Radius.r4, style: .continuous).fill(ComposerResumeInk.selectedFill(colorScheme)))
                     Text(items[index].label)
-                        .font(.system(size: size))
+                        .typeRamp(.label)
                 }
             }
             Spacer(minLength: 0)
         }
         .foregroundStyle(ComposerResumeInk.secondary(colorScheme))
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
+        .padding(.horizontal, Space.s16)
+        .padding(.vertical, Space.s8)
     }
 }
 

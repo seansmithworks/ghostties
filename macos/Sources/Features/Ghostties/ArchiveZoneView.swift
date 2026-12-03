@@ -39,7 +39,7 @@ struct GraveyardZoneView: View {
                 graveyardDoneLane(tasks: taskStore.done)
             }
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, Space.s4)
     }
 
     // MARK: - Empty state
@@ -47,28 +47,26 @@ struct GraveyardZoneView: View {
     private var emptyState: some View {
         HStack {
             Text("No tasks in the graveyard.")
-                .font(.caption)
-                .foregroundStyle(Color.secondary)
-                .opacity(0.6)
+                .typeRamp(.caption)
+                .foregroundStyle(ChromeTheme.active(colorScheme).inkSecondaryColor)
             Spacer(minLength: 0)
         }
         .padding(.horizontal, TaskRowMetrics.horizontalPadding)
-        .padding(.vertical, 8)
+        .padding(.vertical, Space.s8)
     }
 
     // MARK: - Zone header
 
     private var header: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: Space.s4) {
             Text("Graveyard".uppercased())
-                .font(.system(size: 10.5, weight: .semibold))
-                .tracking(0.8)
+                .typeRamp(.label, .medium)
                 .foregroundStyle(ChromeTheme.active(colorScheme).inkSecondaryColor)
 
             Spacer(minLength: 0)
         }
         .padding(.horizontal, TaskRowMetrics.horizontalPadding)
-        .padding(.vertical, 6)
+        .padding(.vertical, Space.s4)
     }
 
     private func toggle(_ status: TaskStatus) {
@@ -89,20 +87,20 @@ struct GraveyardZoneView: View {
         return VStack(alignment: .leading, spacing: 0) {
             // Lane header — same treatment as other lanes
             Button(action: { toggle(.done) }, label: {
-                HStack(spacing: 8) {
+                HStack(spacing: Space.s8) {
                     Text(isLaneExpanded ? "▾" : "▸")
-                        .font(.system(size: 10, design: .monospaced))
+                        .typeRamp(.monoCaption)
                         .foregroundStyle(Color.primary.opacity(0.28))
-                        .frame(width: 10)
+                        .frame(width: 8)
 
                     Text("Done")
-                        .font(.system(size: 12, weight: .medium))
+                        .typeRamp(.label, .medium)
                         .foregroundStyle(Color.secondary)
 
                     Spacer(minLength: 0)
 
                     Text("\(tasks.count)")
-                        .font(.system(size: 10.5, design: .monospaced))
+                        .typeRamp(.monoLabel)
                         .foregroundStyle(ChromeTheme.active(colorScheme).inkSecondaryColor)
                 }
                 .padding(.horizontal, TaskRowMetrics.horizontalPadding)

@@ -61,9 +61,9 @@ struct WorkspaceSidebarView: View {
                 // One-time pin-semantics migration banner.
                 if store.hasShownPinMigrationNotice && !store.hasDismissedPinMigrationNotice {
                     PinMigrationNoticeBanner(onDismiss: store.dismissPinMigrationNotice)
-                        .padding(.horizontal, 8)
-                        .padding(.top, 12)
-                        .padding(.bottom, 4)
+                        .padding(.horizontal, Space.s8)
+                        .padding(.top, Space.s12)
+                        .padding(.bottom, Space.s4)
                         .transition(.opacity)
                 }
 
@@ -73,11 +73,11 @@ struct WorkspaceSidebarView: View {
                         .modifier(MorphTrayReserve())
                 } else {
                     ScrollView {
-                        LazyVStack(spacing: 2) {
+                        LazyVStack(spacing: Space.s2) {
                             ForEach(store.sectionedProjects, id: \.0) { section, projects in
                                 if !projects.isEmpty {
                                     SidebarSectionHeader(section: section)
-                                        .padding(.top, section == .pinned ? 0 : 8)
+                                        .padding(.top, section == .pinned ? 0 : Space.s8)
 
                                     ForEach(projects) { project in
                                         ProjectDisclosureRow(
@@ -190,7 +190,7 @@ struct WorkspaceSidebarView: View {
     // MARK: - Titlebar Toolbar
 
     private var titlebarToolbar: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Space.s8) {
             Spacer()
             // Projects keeps its header action (no tray equivalent exists
             // for "New Project"). Sessions no longer does — Flow 01's
@@ -203,7 +203,7 @@ struct WorkspaceSidebarView: View {
                 ToolbarLabelButton(systemName: "plus", label: "New Project", action: presentFolderPicker)
             }
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, Space.s12)
         // frame height = 2× toolbarRowTopAnchorConstant centers controls on the same
         // horizontal row as the traffic lights and the sidebar toggle.
         .frame(height: store.toolbarRowTopAnchorConstant * 2)
@@ -212,12 +212,12 @@ struct WorkspaceSidebarView: View {
     // MARK: - Empty State
 
     private var emptyState: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: Space.s12) {
             GhostCharacterView(character: .blinky, color: Color(.tertiaryLabelColor))
                 .frame(width: 48, height: 48)
 
             Text("Add a project to get started")
-                .font(.system(size: 12))
+                .typeRamp(.label)
                 .foregroundStyle(.secondary)
 
             EmptyStateAddButton(action: presentFolderPicker)
@@ -395,23 +395,23 @@ private struct PinMigrationNoticeBanner: View {
         // x-start aligns with project NAME text.
         HStack(alignment: .top, spacing: WorkspaceLayout.sidebarIconLabelSpacing) {
             Image(systemName: "pin.fill")
-                .font(.system(size: 11, weight: .semibold))
+                .font(.icon(12, weight: .semibold))
                 .foregroundStyle(WorkspaceLayout.waitingTerracotta)
                 .frame(width: WorkspaceLayout.sidebarIconColumnWidth, alignment: .center)
                 .padding(.top, 1)
 
             Text("Pin now means \u{201C}always on top.\u{201D} Re-pin the projects you want above the smart sections.")
-                .font(.system(size: 11))
+                .typeRamp(.label)
                 .foregroundStyle(.primary)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
             Button(action: onDismiss) {
                 Image(systemName: "xmark")
-                    .font(.system(size: 9, weight: .semibold))
-                    .frame(width: 18, height: 18)
+                    .font(.icon(8, weight: .semibold))
+                    .frame(width: 16, height: 16)
                     .background(
-                        RoundedRectangle(cornerRadius: 4)
+                        RoundedRectangle(cornerRadius: Radius.r4)
                             .fill(isCloseHovered ? Color.primary.opacity(0.10) : .clear)
                     )
             }
@@ -421,14 +421,14 @@ private struct PinMigrationNoticeBanner: View {
             .accessibilityLabel("Dismiss pin migration notice")
         }
         .padding(.leading, WorkspaceLayout.sidebarRowLeadingPadding)
-        .padding(.trailing, 8)
-        .padding(.vertical, 8)
+        .padding(.trailing, Space.s8)
+        .padding(.vertical, Space.s8)
         .background(
-            RoundedRectangle(cornerRadius: 8)
+            RoundedRectangle(cornerRadius: Radius.r8)
                 .fill(WorkspaceLayout.waitingTerracotta.opacity(0.10))
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 8)
+            RoundedRectangle(cornerRadius: Radius.r8)
                 .stroke(WorkspaceLayout.waitingTerracotta.opacity(0.18), lineWidth: 0.5)
         )
         .accessibilityElement(children: .combine)
@@ -452,20 +452,19 @@ private struct SidebarSectionHeader: View {
         // section LABEL text left-aligns with project NAME text.
         HStack(spacing: WorkspaceLayout.sidebarIconLabelSpacing) {
             Image(systemName: iconName)
-                .font(.system(size: 9, weight: .semibold))
+                .font(.icon(10, weight: .semibold))
                 .foregroundStyle(Color(.tertiaryLabelColor))
                 .frame(width: WorkspaceLayout.sidebarIconColumnWidth, alignment: .center)
 
             Text(label.uppercased())
-                .font(.system(size: 10, weight: .semibold))
-                .tracking(0.6)
+                .typeRamp(.caption, .medium)
                 .foregroundStyle(ChromeTheme.active(colorScheme).inkSecondaryColor)
 
             Spacer(minLength: 0)
         }
         .padding(.leading, WorkspaceLayout.sidebarRowLeadingPadding)
-        .padding(.trailing, 12)
-        .padding(.vertical, 4)
+        .padding(.trailing, Space.s12)
+        .padding(.vertical, Space.s4)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(label)
         .accessibilityAddTraits(.isHeader)
@@ -500,11 +499,11 @@ private struct EmptyStateAddButton: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 4) {
+            HStack(spacing: Space.s4) {
                 Image(systemName: "plus")
-                    .font(.system(size: 10, weight: .medium))
+                    .font(.icon(10, weight: .medium))
                 Text("Add Project")
-                    .font(.system(size: 12, weight: .medium))
+                    .typeRamp(.label, .medium)
             }
         }
         .buttonStyle(.plain)
@@ -527,11 +526,11 @@ private struct ToolbarLabelButton: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 4) {
+            HStack(spacing: Space.s4) {
                 Image(systemName: systemName)
-                    .font(.system(size: 10, weight: .medium))
+                    .font(.icon(10, weight: .medium))
                 Text(label)
-                    .font(.system(size: 12, weight: .medium))
+                    .typeRamp(.label, .medium)
             }
         }
         .buttonStyle(.plain)

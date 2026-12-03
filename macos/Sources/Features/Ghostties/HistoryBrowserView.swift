@@ -41,14 +41,14 @@ struct HistoryBrowserView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             queryLine
-                .padding(.bottom, 10)
+                .padding(.bottom, Space.s8)
             countLine
-                .padding(.bottom, 6)
+                .padding(.bottom, Space.s4)
             list
             footer
-                .padding(.top, 10)
+                .padding(.top, Space.s8)
         }
-        .padding(.vertical, 18)
+        .padding(.vertical, Space.s16)
         .padding(.horizontal, Style.horizontalInset)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Style.background(colorScheme))
@@ -81,7 +81,7 @@ struct HistoryBrowserView: View {
     // MARK: - Count line
 
     private var countLine: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Space.s8) {
             Text("\(model.shown)/\(model.total)")
             rule.frame(width: 36)
             Text("history")
@@ -107,7 +107,7 @@ struct HistoryBrowserView: View {
                 .font(Style.font)
                 .foregroundColor(Style.muted(colorScheme))
                 .padding(.leading, Style.gutter)
-                .padding(.top, 4)
+                .padding(.top, Space.s4)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         } else {
             let columns = Columns(entries: model.entries, now: Date())
@@ -140,7 +140,7 @@ struct HistoryBrowserView: View {
     // MARK: - Footer
 
     private var footer: some View {
-        HStack(spacing: 24) {
+        HStack(spacing: Space.s24) {
             hint("↑↓", "move")
             hint("⏎", "resume")
             hint("esc", "close")
@@ -150,7 +150,7 @@ struct HistoryBrowserView: View {
     }
 
     private func hint(_ key: String, _ label: String) -> some View {
-        HStack(spacing: 6) {
+        HStack(spacing: Space.s4) {
             Text(key).fontWeight(.semibold).foregroundColor(.primary)
             Text(label).foregroundColor(Style.muted(colorScheme))
         }
@@ -206,7 +206,7 @@ private struct HistoryBrowserRow: View {
         HStack(spacing: 0) {
             Rectangle()
                 .fill(isSelected ? Style.selectionAccent : .clear)
-                .frame(width: 3, height: 15)
+                .frame(width: 2, height: 16)
                 .padding(.leading, Style.barInset)
                 .frame(width: Style.horizontalInset, alignment: .leading)
             Color.clear
@@ -217,7 +217,8 @@ private struct HistoryBrowserRow: View {
                 .truncationMode(.tail)
             Spacer(minLength: 0)
         }
-        .padding(.vertical, 3)
+        // 24pt: the click-target floor (the row is a whole-row click target).
+        .frame(minHeight: Space.s24)
         .background(isSelected ? Style.selectionFill(colorScheme) : .clear)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(accessibilityText)
@@ -275,15 +276,15 @@ private struct HistoryBrowserRow: View {
 private enum Style {
     /// SF Mono at Ghostty's default terminal size. The user's configured
     /// terminal font isn't reachable from a standalone view.
-    static let font = Font.system(size: 13, design: .monospaced)
+    static let font = TypeRole.terminal.font()
 
-    static let horizontalInset: CGFloat = 24
+    static let horizontalInset: CGFloat = Space.s24
     /// Rows put an empty slot (once the session pin badge's) before their
     /// text; the query/count/footer lines indent by the same amount so all
     /// text shares one left edge.
     static let pinSlot: CGFloat = 20
     static let gutter: CGFloat = pinSlot
-    static let barInset: CGFloat = 12
+    static let barInset: CGFloat = Space.s12
 
     /// The card's own background: the active theme's canvas (DESIGN.md:
     /// the canvas is the terminal theme's background).

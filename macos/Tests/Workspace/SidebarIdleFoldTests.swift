@@ -336,6 +336,13 @@ final class SidebarIdleFoldTests: XCTestCase {
         )
     }
 
+    /// One thread "needs you"; two or more "need you".
+    func testTheNeedYouLabelAgreesWithItsCount() {
+        XCTAssertEqual(SessionNeedsYou.headerCountLabel(sessionCount: 4, needYou: 1), "1 needs you")
+        XCTAssertEqual(SessionNeedsYou.headerCountLabel(sessionCount: 4, needYou: 2), "2 need you")
+        XCTAssertEqual(SessionNeedsYou.headerCountLabel(sessionCount: 4, needYou: 0), "4")
+    }
+
     func testTheIdleRowHasNoNeedYouLabelWhenNothingFoldedNeedsYou() {
         let silo = project("silo")
         let idle = SidebarProjectGroup.make(active: [session("s", silo)], projects: [silo])
@@ -359,17 +366,17 @@ final class SidebarIdleFoldTests: XCTestCase {
         XCTAssertEqual(during.row?.count, 1, "and the row where it was")
 
         let count = SidebarIdleFold.needYouCount(during.idle) { $0.name == "b" }
-        XCTAssertEqual(SidebarIdleFold.needYouLabel(count), "1 need you")
+        XCTAssertEqual(SidebarIdleFold.needYouLabel(count), "1 needs you")
 
         // The pointer leaves: beta comes out, and the row has nothing to say.
         let after = arrangement([alpha, beta], [a, b], kinds: ["a": .working, "b": .needsInput])
-        XCTAssertNil(after.row, "beta is listed, under its own \"1 need you\" header")
+        XCTAssertNil(after.row, "beta is listed, under its own \"1 needs you\" header")
     }
 
     // MARK: - Accessibility
 
     func testTheIdleRowSpeaksHowManyNeedYou() {
-        XCTAssertEqual(IdleProjectsFoldRow.accessibilityLabel(count: 5, needYouCount: 1), "Projects with no threads, 5, 1 need you")
+        XCTAssertEqual(IdleProjectsFoldRow.accessibilityLabel(count: 5, needYouCount: 1), "Projects with no threads, 5, 1 needs you")
         XCTAssertEqual(IdleProjectsFoldRow.accessibilityLabel(count: 5, needYouCount: 3), "Projects with no threads, 5, 3 need you")
         XCTAssertEqual(IdleProjectsFoldRow.accessibilityLabel(count: 5, needYouCount: 0), "Projects with no threads, 5")
     }

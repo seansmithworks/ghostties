@@ -1469,6 +1469,8 @@ struct ComposerSingleLineStyleTests {
         #expect(ComposerSingleLineGlassTint.windowBackground.nsColor == NSColor.windowBackgroundColor)
     }
 
+    /// Sean tuned 5 -> 6; it stays off the spacing ramp by his hand
+    /// (allowlisted in `SpacingLintTests`). The dial still tunes it.
     @Test func composerWitnessGapDefaultsToSix() {
         let suite = UserDefaults(suiteName: "ghostties.witnessGap.default.test.\(UUID().uuidString)")!
         #expect(ComposerWitnessGap.gap(defaults: suite) == 6)

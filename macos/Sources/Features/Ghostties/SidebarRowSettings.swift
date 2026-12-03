@@ -36,8 +36,8 @@ enum SidebarRowIcons: String, CaseIterable {
     }
 
     /// Small's tiles, on the 8pt grid: the Large tile's 32 down a step to
-    /// 24, its 16pt glyph and 13pt monogram scaled with it.
-    static let smallTiles = SidebarTileSizes(projectTile: 24, projectText: 11, threadTile: 24, threadIcon: 12)
+    /// 24, its 16pt glyph and 14pt monogram scaled with it.
+    static let smallTiles = SidebarTileSizes(projectTile: 24, projectText: 12, threadTile: 24, threadIcon: 12)
 
     /// This setting's expanded-sidebar tiles. Large reads the "Tiles" dials
     /// from `dials`, so DialKit keeps tuning today's look.
@@ -75,7 +75,7 @@ struct SidebarTileSizes: Equatable {
     /// and rows so their text lines up, and clear of the selected row's
     /// outline (which the text touched at 0).
     static func labelSpacing(tile: CGFloat) -> CGFloat { tile > 0 ? WorkspaceLayout.sidebarIconLabelSpacing : noTileLabelInset }
-    static let noTileLabelInset: CGFloat = 8
+    static let noTileLabelInset: CGFloat = Space.s8
 
     /// The side the group card's top is measured from (`tileTrim`): the
     /// tile, or with no tile the Large tile, so the card sits round the

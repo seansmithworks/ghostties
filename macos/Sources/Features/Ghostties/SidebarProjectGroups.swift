@@ -124,9 +124,10 @@ enum SidebarProjectGroupItem: Identifiable {
     /// and before the idle ones while it is expanded.
     case idleFold(SidebarIdleFold.Row)
 
-    /// Mock B5's break between groups: the hairline's 6pt margins and 1pt
-    /// line (`.hair`). The rule itself now sits in the header.
-    static let spacerHeight: CGFloat = 13
+    /// Mock B5's break between groups, on the spacing ramp (`Space.s12`;
+    /// was 13: 6pt margins around a 1pt hairline). The rule itself now
+    /// sits in the header.
+    static let spacerHeight: CGFloat = Space.s12
 
     /// Card 01's only separator between the pinned block and the
     /// alphabetical one (`WorkspaceLayout.projectPinnedBreak`), added to the
@@ -394,10 +395,16 @@ enum SessionNeedsYou {
         shownKind(indicator: indicator, state: state).groupedRowSubtitle
     }
 
-    /// The trailing label of a project header: "N need you" while any of
-    /// its rows genuinely needs the user, else its session count.
+    /// The trailing label of a project header: "1 needs you" / "N need
+    /// you" while any of its rows genuinely needs the user, else its
+    /// session count.
     static func headerCountLabel(sessionCount: Int, needYou: Int) -> String {
-        needYou > 0 ? "\(needYou) need you" : "\(sessionCount)"
+        needYou > 0 ? needYouPhrase(needYou) : "\(sessionCount)"
+    }
+
+    /// "1 needs you", "2 need you": the verb agrees with the count.
+    static func needYouPhrase(_ count: Int) -> String {
+        "\(count) \(count == 1 ? "needs" : "need") you"
     }
 }
 
@@ -657,22 +664,21 @@ struct IdleProjectsFoldRow: View {
                 .modifier(MorphTravel(distance: metrics.tileTravel, progress: progress))
                 .padding(.trailing, dials.sidebarLabelSpacing)
             Text(label.uppercased())
-                .font(.system(size: 11, weight: .semibold))
-                .tracking(0.5)
+                .typeRamp(.caption, .medium)
                 .monospacedDigit()
                 .lineLimit(1)
                 .modifier(MorphLabelFade(element: .names, staggerIndex: staggerIndex))
             Image(systemName: "chevron.down")
-                .font(.system(size: 9, weight: .bold))
+                .font(.icon(10, weight: .bold))
                 .rotationEffect(.degrees(isExpanded ? 0 : -90))
                 .frame(width: ProjectAccordionHeader.chevronWidth)
-                .padding(.leading, 4)
+                .padding(.leading, Space.s4)
                 .modifier(MorphLabelFade(element: .trailingCluster, staggerIndex: staggerIndex))
-            Spacer(minLength: needYouLabel == nil ? 0 : 8)
+            Spacer(minLength: needYouLabel == nil ? 0 : Space.s8)
             // A project header's trailing label: its type, ink and place.
             if let needYouLabel {
                 Text(needYouLabel)
-                    .font(.system(size: 11, weight: .medium))
+                    .typeRamp(.label, .medium)
                     .monospacedDigit()
                     .fixedSize()
                     .frame(
@@ -835,16 +841,16 @@ struct ProjectAccordionHeader: View {
 
     /// The chevron's frame and the count's minimum, at rest; held through
     /// the morph (`SidebarMorphMetrics.trailingClusterWidth`).
-    static let chevronWidth: CGFloat = 18
-    static let countMinWidth: CGFloat = 18
+    static let chevronWidth: CGFloat = 16
+    static let countMinWidth: CGFloat = 16
 
     /// The "+" chip's side: the rounded square drawn on hover is also the
     /// click target, one size for every project.
     static let newThreadChipSize: CGFloat = 24
-    /// The "+" glyph's point size (the header's 11pt type).
-    static let newThreadGlyphSize: CGFloat = 11
+    /// The "+" glyph's point size (the header's 12pt `label` type).
+    static let newThreadGlyphSize: CGFloat = 12
     /// Clear space between the chip and a "N need you" label beside it.
-    static let newThreadLabelGap: CGFloat = 8
+    static let newThreadLabelGap: CGFloat = Space.s8
 
     /// The chip's leading edge, from the trailing label's text edges (the
     /// text itself, not its 18pt minimum frame). Over a plain count the chip
@@ -954,19 +960,18 @@ struct ProjectAccordionHeader: View {
                 .padding(.trailing, dials.sidebarLabelSpacing)
             HStack(spacing: 0) {
                 Text(name.uppercased())
-                    .font(.system(size: 11, weight: .semibold))
-                    .tracking(0.5)
+                    .typeRamp(.caption, .medium)
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .redlineFrame(redlineID.map { $0 + ".label" })
                     .layoutPriority(1)
                     .modifier(MorphLabelFade(element: .names, staggerIndex: staggerIndex))
                 Image(systemName: "chevron.down")
-                    .font(.system(size: 9, weight: .bold))
+                    .font(.icon(10, weight: .bold))
                     .rotationEffect(.degrees(isCollapsed ? -90 : 0))
                     .frame(width: SidebarMorphMetrics.trailingClusterWidth(resting: Self.chevronWidth, progress: progress))
                     .redlineFrame(redlineID.map { $0 + ".chevron" })
-                    .padding(.leading, 4)
+                    .padding(.leading, Space.s4)
                     .opacity(isEmpty ? 0 : 1)
                     .modifier(MorphLabelFade(element: .trailingCluster, staggerIndex: staggerIndex))
                     .modifier(MorphTrailingClusterRide(metrics: metrics, slack: clusterSlack(.chevron), progress: progress))
@@ -974,7 +979,7 @@ struct ProjectAccordionHeader: View {
                 Spacer(minLength: Self.trailingLabelSpacing(needYouCount: needYouCount, canCreate: onNewThread != nil))
                 // Never squeezed by a long name: it keeps its own width.
                 Text(SessionNeedsYou.headerCountLabel(sessionCount: count, needYou: needYouCount))
-                    .font(.system(size: 11, weight: .medium))
+                    .typeRamp(.label, .medium)
                     .monospacedDigit()
                     .fixedSize()
                     // The text's own width: it trails the minimum frame, so
@@ -1027,7 +1032,7 @@ struct ProjectAccordionHeader: View {
         .modifier(ToggleKeyActivation(action: onToggle))
         .accessibilityElement(children: .ignore)
         .accessibilityAction(.default, onToggle)
-        .accessibilityLabel("\(name), \(count) \(count == 1 ? "session" : "sessions")" + (needYouCount > 0 ? ", \(needYouCount) need you" : ""))
+        .accessibilityLabel("\(name), \(count) \(count == 1 ? "session" : "sessions")" + (needYouCount > 0 ? ", " + SessionNeedsYou.needYouPhrase(needYouCount) : ""))
         .accessibilityValue(isEmpty ? "" : (isCollapsed ? "collapsed" : "expanded"))
         .accessibilityAddTraits([.isHeader, .isButton])
         .accessibilityHint(Self.accessibilityHint(isEmpty: isEmpty, isCollapsed: isCollapsed))
@@ -1131,7 +1136,7 @@ private struct ProjectHeaderNewThreadButton: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: RailProjectColumn.chipCornerRadius, style: .continuous)
         Image(systemName: "plus")
-            .font(.system(size: ProjectAccordionHeader.newThreadGlyphSize, weight: .semibold))
+            .font(.icon(ProjectAccordionHeader.newThreadGlyphSize, weight: .semibold))
             .foregroundStyle(SidebarColors.secondaryText(colorScheme))
             .frame(width: ProjectAccordionHeader.newThreadChipSize, height: ProjectAccordionHeader.newThreadChipSize)
             .background(shape.fill(ProjectAccordionHeader.newThreadChipFill(isPointed: isHovered || forcePointed, colorScheme)))
@@ -1236,7 +1241,7 @@ struct ProjectMonogramTileFace: View {
             .overlay {
                 if icon == nil {
                     Text(monogram)
-                        .font(.system(size: textSize, weight: .bold))
+                        .font(.icon(textSize, weight: .bold))
                         .foregroundStyle(isEmpty ? SidebarColors.dimmedProject(colorScheme) : (isFilled ? RailProjectTile.badgeText(colorScheme) : RailProjectTile.ink(colorScheme)))
                 }
             }
@@ -1290,15 +1295,17 @@ struct MorphTileFace: View, Animatable {
         .overlay(alignment: .topTrailing) {
             if let badgeCount {
                 let style = RailCountBadge.style(selected: isSelectedProject, colorScheme: colorScheme)
+                // The capsule is the box: the role's font without its 16pt
+                // line box, which would stretch a one-digit badge to 15×16.
                 Text("\(badgeCount)")
-                    .font(.system(size: 9.5, weight: .bold))
+                    .font(.ramp(.caption, .medium))
                     .monospacedDigit()
                     .foregroundStyle(style.text)
-                    .padding(.horizontal, 3)
-                    .frame(minWidth: 15, minHeight: 15)
+                    .padding(.horizontal, Space.s4)
+                    .frame(minWidth: 16, minHeight: 16)
                     .background(Capsule().fill(style.fill))
                     .modifier(MorphRailOnlyFade())
-                    .offset(x: 5 - cornerInset, y: -5 + cornerInset)
+                    .offset(x: Space.s4 - cornerInset, y: -Space.s4 + cornerInset)
                     // Folding is a close, but the badge arriving with it
                     // is an entrance: it pops in on the fold spring's
                     // bounce, and leaves on an unfold without one.
@@ -1374,12 +1381,12 @@ enum RailProjectTile {
     }
     /// A one-letter monogram's font size: what the sidebar's "Project tile
     /// text" dial reads unset.
-    static let defaultTextSize: CGFloat = 13
+    static let defaultTextSize: CGFloat = 14
     /// The rail's monogram, unset: the sidebar's size, so the rail's larger
     /// tile holds the same text (Sean, 2026-10-10).
-    static let defaultRailTextSize: CGFloat = 13
+    static let defaultRailTextSize: CGFloat = 14
     /// The monogram's font size in `context` ("Project tile text"); a
-    /// two-letter monogram draws 2pt smaller (13 / 11 in the sidebar and on
+    /// two-letter monogram draws 2pt smaller (14 / 12 in the sidebar and on
     /// the rail, at the defaults).
     static func textSize(_ context: SidebarTileContext, letters: Int) -> CGFloat {
         let text = switch context {
@@ -1389,7 +1396,7 @@ enum RailProjectTile {
         return max(text - (letters > 1 ? 2 : 0), 1)
     }
     /// Option D: 8 (was 9).
-    static let cornerRadius: CGFloat = 8
+    static let cornerRadius = Radius.r8
     /// The tile's tint in light (option D `#28221E1A`; was 7.5%).
     static let tintOpacity: Double = 0.10
     /// An empty project's tile tint in light (beta.26): lighter than a live

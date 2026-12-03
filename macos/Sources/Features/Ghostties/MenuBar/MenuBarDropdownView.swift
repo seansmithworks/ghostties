@@ -15,13 +15,13 @@ struct MenuBarDropdownView: View {
                 emptyState
             } else {
                 ScrollView {
-                    VStack(spacing: 12) {
+                    VStack(spacing: Space.s12) {
                         ForEach(activeProjects) { project in
                             projectSection(project)
                         }
                     }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 10)
+                    .padding(.horizontal, Space.s12)
+                    .padding(.vertical, Space.s12)
                 }
                 .frame(maxHeight: 260)
             }
@@ -31,11 +31,11 @@ struct MenuBarDropdownView: View {
             // "Open Ghostties" button at bottom.
             Button(action: openApp) {
                 Text("Open Ghostties")
-                    .font(.system(size: 12, weight: .medium))
+                    .typeRamp(.label, .medium)
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.plain)
-            .padding(.vertical, 8)
+            .padding(.vertical, Space.s8)
             .contentShape(Rectangle())
             .onHover { hovering in
                 if hovering {
@@ -52,12 +52,12 @@ struct MenuBarDropdownView: View {
 
     @ViewBuilder
     private func projectSection(_ project: Project) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: Space.s4) {
             // Project name header.
             Text(project.name)
-                .font(.system(size: 11, weight: .semibold))
+                .typeRamp(.label, .medium)
                 .foregroundStyle(.secondary)
-                .padding(.leading, 2)
+                .padding(.leading, Space.s2)
 
             // Session rows.
             ForEach(activeSessions(for: project.id)) { session in
@@ -72,20 +72,20 @@ struct MenuBarDropdownView: View {
         let templateName = store.templates.first(where: { $0.id == session.templateId })?.name
 
         Button(action: { focusSession(session.id) }, label: {
-            HStack(spacing: 8) {
+            HStack(spacing: Space.s8) {
                 // Status dot.
                 Circle()
                     .fill(dotColor(for: state))
-                    .frame(width: 7, height: 7)
+                    .frame(width: 8, height: 8)
 
                 VStack(alignment: .leading, spacing: 1) {
                     Text(session.name)
-                        .font(.system(size: 12, weight: .medium))
+                        .typeRamp(.label, .medium)
                         .lineLimit(1)
 
                     if let templateName {
                         Text(templateName)
-                            .font(.system(size: 10))
+                            .typeRamp(.caption)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }
@@ -93,13 +93,13 @@ struct MenuBarDropdownView: View {
 
                 Spacer()
             }
-            .padding(.vertical, 4)
-            .padding(.horizontal, 6)
+            .padding(.vertical, Space.s4)
+            .padding(.horizontal, Space.s4)
             .contentShape(Rectangle())
         })
         .buttonStyle(.plain)
         .background(
-            RoundedRectangle(cornerRadius: 4)
+            RoundedRectangle(cornerRadius: Radius.r4)
                 .fill(Color.primary.opacity(0.00001)) // invisible hit area
         )
         .onHover { hovering in
@@ -112,9 +112,9 @@ struct MenuBarDropdownView: View {
     }
 
     private var emptyState: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: Space.s8) {
             Text("No active sessions")
-                .font(.system(size: 12, weight: .medium))
+                .typeRamp(.label, .medium)
                 .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, minHeight: 80)

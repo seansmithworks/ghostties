@@ -59,7 +59,7 @@ struct OrphanTriageCardView: View {
     // MARK: - Card content
 
     private var cardContent: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: Space.s8) {
             // Error banner (D13)
             if hasError {
                 errorBanner
@@ -78,25 +78,25 @@ struct OrphanTriageCardView: View {
             actionRow
         }
         .padding(.horizontal, TaskRowMetrics.horizontalPadding)
-        .padding(.vertical, 10)
+        .padding(.vertical, Space.s12)
     }
 
     // MARK: - Error banner (D13)
 
     private var errorBanner: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: Space.s8) {
             Image(systemName: "exclamationmark.triangle.fill")
-                .font(.system(size: 10))
+                .font(.icon(10))
                 .foregroundStyle(Color(nsColor: .systemOrange))
             Text("Could not save changes. Try again.")
-                .font(.system(size: 10.5))
+                .typeRamp(.label)
                 .foregroundStyle(Color(nsColor: .secondaryLabelColor))
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 4)
+        .padding(.horizontal, Space.s8)
+        .padding(.vertical, Space.s4)
         .background(
-            RoundedRectangle(cornerRadius: 4, style: .continuous)
+            RoundedRectangle(cornerRadius: Radius.r4, style: .continuous)
                 .fill(Color(nsColor: .systemOrange).opacity(0.12))
         )
     }
@@ -105,7 +105,7 @@ struct OrphanTriageCardView: View {
 
     @ViewBuilder
     private var projectPickerSection: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: Space.s4) {
             fieldLabel("PROJECT")
 
             if hasProjects {
@@ -138,18 +138,18 @@ struct OrphanTriageCardView: View {
                 triageStore.addProjectViaFolderPicker(workspaceStore: workspaceStore)
             },
             label: {
-                HStack(spacing: 4) {
+                HStack(spacing: Space.s4) {
                     Image(systemName: "plus")
-                        .font(.system(size: 10, weight: .semibold))
+                        .font(.icon(10, weight: .semibold))
                     Text("Add project…")
-                        .font(.system(size: 11, weight: .medium))
+                        .typeRamp(.label, .medium)
                 }
                 // D20: terracotta-tinted text only on the [+ Add project…] chip.
                 .foregroundStyle(WorkspaceLayout.waitingTerracotta)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
+                .padding(.horizontal, Space.s8)
+                .padding(.vertical, Space.s4)
                 .background(
-                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                    RoundedRectangle(cornerRadius: Radius.r4, style: .continuous)
                         .fill(WorkspaceLayout.waitingTerracotta.opacity(0.08))
                 )
             }
@@ -161,7 +161,7 @@ struct OrphanTriageCardView: View {
     // MARK: - Template picker (optional)
 
     private var templatePickerSection: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: Space.s4) {
             fieldLabel("TEMPLATE (optional)")
 
             // Disabled when no project selected (D7: title and template stay
@@ -193,22 +193,22 @@ struct OrphanTriageCardView: View {
     // MARK: - Title edit (optional)
 
     private var titleEditSection: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: Space.s4) {
             fieldLabel("TITLE (optional)")
 
             TextField("Task title", text: $triageStore.editedTitle)
                 .textFieldStyle(.plain)
-                .font(.system(size: 12))
-                .padding(.horizontal, 6)
-                .padding(.vertical, 4)
+                .typeRamp(.label)
+                .padding(.horizontal, Space.s4)
+                .padding(.vertical, Space.s4)
                 .background(
-                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                    RoundedRectangle(cornerRadius: Radius.r4, style: .continuous)
                         .fill(Color(nsColor: colorScheme == .dark
                             ? .controlBackgroundColor
                             : .textBackgroundColor))
                 )
                 .overlay(
-                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                    RoundedRectangle(cornerRadius: Radius.r4, style: .continuous)
                         .stroke(Color.primary.opacity(0.15), lineWidth: 0.5)
                 )
                 .disabled(!hasSelectedProject && !hasProjects)
@@ -222,7 +222,7 @@ struct OrphanTriageCardView: View {
     // MARK: - Action row
 
     private var actionRow: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Space.s8) {
             Spacer(minLength: 0)
 
             // Cancel
@@ -230,7 +230,7 @@ struct OrphanTriageCardView: View {
                 triageStore.cancel()
             }
             .buttonStyle(.plain)
-            .font(.system(size: 11, weight: .medium))
+            .typeRamp(.label, .medium)
             .foregroundStyle(Color(nsColor: .secondaryLabelColor))
             .keyboardShortcut(.cancelAction)
 
@@ -245,7 +245,7 @@ struct OrphanTriageCardView: View {
             }
             .buttonStyle(.borderedProminent)
             .tint(Color(nsColor: .controlAccentColor))
-            .font(.system(size: 11, weight: .semibold))
+            .typeRamp(.label, .medium)
             .disabled(!triageStore.canConfirm)
             .keyboardShortcut(.defaultAction)
             // FYI-2: VoiceOver label for the confirm button.
@@ -258,8 +258,7 @@ struct OrphanTriageCardView: View {
 
     private func fieldLabel(_ text: String) -> some View {
         Text(text)
-            .font(.system(size: 9.5, weight: .semibold))
-            .tracking(0.6)
+            .typeRamp(.caption, .medium)
             .foregroundStyle(ChromeTheme.active(colorScheme).inkSecondaryColor)
     }
 

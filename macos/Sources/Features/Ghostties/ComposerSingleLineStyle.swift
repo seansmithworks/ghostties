@@ -250,7 +250,7 @@ enum ComposerWitnessSideways {
 
     /// The least clear space kept between the lying ghost and the window's
     /// left edge (its glow and sideways sway stay inside it).
-    static let sideMargin: CGFloat = 8
+    static let sideMargin: CGFloat = Space.s8
 
     /// The threshold: the ghost stands while its top edge
     /// (`fieldTopY - gap - size`) is on or below the titlebar band — the
@@ -381,8 +381,9 @@ enum ComposerSingleLineTuning {
     /// com.seansmithdesign.ghostties.dev`) — field size down to 24pt,
     /// width down to 640pt (a step-8 position from the 480pt floor, same
     /// as round 13b's 688pt). Row size is untouched.
-    static let defaultFieldSize: CGFloat = 24
-    static let defaultRowSize: CGFloat = 18
+    /// The type ramp's sizes (2026-12-02 SF ramp: rows 18 -> heading 16).
+    static let defaultFieldSize: CGFloat = TypeRole.title.size
+    static let defaultRowSize: CGFloat = TypeRole.heading.size
     static let defaultWidth: CGFloat = 640
     /// Round 14 (session-7): Sean's Dev-tuned corner radius, up from round
     /// 13b's 10.
@@ -853,10 +854,10 @@ struct ComposerDebugTuningControl: View {
     /// upstream-degrade-gracefully` — DialKit itself needs macOS 14).
     @ViewBuilder
     private func dialRow(_ label: String, value: Binding<Double>, range: ClosedRange<Double>, format: String) -> some View {
-        HStack(spacing: 4) {
+        HStack(spacing: Space.s4) {
             Text(label)
             Slider(value: value, in: range)
-                .frame(width: 90)
+                .frame(width: 88)
             Text(String(format: format, value.wrappedValue))
                 .frame(width: 40, alignment: .trailing)
                 .monospacedDigit()
@@ -884,7 +885,7 @@ struct ComposerDebugTuningControl: View {
     }
 
     private var legacyBody: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: Space.s4) {
             Picker("Treatment", selection: singleLineTreatment) {
                 Text("Material").tag(ComposerSingleLineTreatment.material)
                 Text("Liquid Glass").tag(ComposerSingleLineTreatment.glass)
@@ -924,10 +925,10 @@ struct ComposerDebugTuningControl: View {
             Button("Reset single-line") { resetSingleLine() }
         }
         .pickerStyle(.menu)
-        .font(.system(size: 11))
+        .typeRamp(.label)
         .foregroundStyle(.secondary)
-        .padding(8)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .padding(Space.s8)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Radius.r8, style: .continuous))
         // Swallows every tap on the pill's own padding/background — a tap
         // that reached the dismiss layer beneath would close the composer;
         // this control must never do that.
@@ -1480,7 +1481,7 @@ private struct ComposerDialKitHost: View {
         // its bounds does not intercept clicks on macOS, so this does not
         // create a click-blocking layer over the composer beneath it.
         GeometryReader { geometry in
-            VStack(alignment: .trailing, spacing: 8) {
+            VStack(alignment: .trailing, spacing: Space.s8) {
                 collapseControl
                 if !isCollapsed {
                     ScrollView(showsIndicators: false) {
@@ -1504,7 +1505,7 @@ private struct ComposerDialKitHost: View {
             isCollapsed.toggle()
         } label: {
             Image(systemName: isCollapsed ? "slider.horizontal.3" : "chevron.up")
-                .font(.system(size: 13, weight: .semibold))
+                .font(.icon(12, weight: .semibold))
                 .foregroundStyle(.white)
                 .frame(width: 32, height: 32)
                 .background(Circle().fill(Color(white: 0.13)))

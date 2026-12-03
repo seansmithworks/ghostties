@@ -242,7 +242,7 @@ enum WorkspaceLayout {
     /// The compiled default of the "Window margin" dial — read it through
     /// `SidebarDialTuning.windowMargin()`, which also drives the sidebar's
     /// outer edge, so every outer gutter in the window stays one value.
-    static let terminalInset: CGFloat = 8
+    static let terminalInset: CGFloat = Space.s8
 
     /// Width of the invisible hover trigger strip at the left edge (closed mode).
     /// Flow 01 (sidebar-presence): 10 → 24 — the hot zone is invisible in the
@@ -379,12 +379,12 @@ enum WorkspaceLayout {
 
     /// Horizontal gap between the icon column and the text label/name in a
     /// sidebar row or section header.
-    static let sidebarIconLabelSpacing: CGFloat = 10
+    static let sidebarIconLabelSpacing: CGFloat = Space.s8
 
     /// Leading padding applied to the outermost HStack of both section headers
     /// and project rows. Combined with `sidebarIconColumnWidth` this yields the
     /// common x-position for icons and labels.
-    static let sidebarRowLeadingPadding: CGFloat = 8
+    static let sidebarRowLeadingPadding: CGFloat = Space.s8
 
     /// Render size of the per-session ghost glyph in `RecentsRowView` (Sessions
     /// tab). Smaller than `sidebarIconColumnWidth` — the ghost sits centered
@@ -394,7 +394,7 @@ enum WorkspaceLayout {
     /// Padding between the session popover card's edge and its content. The
     /// card used to nest a grey block (14pt inner padding) inside a 10pt
     /// inset; with the block gone, content keeps the same 24pt it sat at.
-    static let sessionPopoverContentPadding: CGFloat = 24
+    static let sessionPopoverContentPadding: CGFloat = Space.s24
 
     // MARK: - Sidebar DialKit Tunables (sidebar-presence, session-8 brief)
     //
@@ -414,7 +414,7 @@ enum WorkspaceLayout {
 
     /// Inter-row gap in the Sessions tab's section `VStack`
     /// (`RecentsListView.sectionsContent`).
-    static let recentsRowGap: CGFloat = 4
+    static let recentsRowGap: CGFloat = Space.s4
 
     /// The one-view list's only separator between pinned projects and the
     /// alphabetical rest (mild2wild 2026-10-21 card 01): clear space added
@@ -423,25 +423,19 @@ enum WorkspaceLayout {
     /// usual break stays and the pinned break is 16pt more, the same step.
     static let projectPinnedBreak: CGFloat = 16
 
-    /// Session name / inline-rename field text size in `RecentsRowView`.
-    static let recentsRowTitleSize: CGFloat = 14
-
-    /// Project-name subtitle text size in `RecentsRowView`.
-    static let recentsRowSubtitleSize: CGFloat = 11
-
     /// The expanded list's row and header trailing padding: option D's 16pt
     /// label padding plus its 4pt group padding.
-    static let recentsRowTrailingPadding: CGFloat = 20
+    static let recentsRowTrailingPadding: CGFloat = Space.s16
 
     /// The expanded list's row and header leading padding, before the 30pt
     /// tile/glyph column (option D's group padding). The legacy
     /// `sidebarRowLeadingPadding` (8) still sets the Projects tab's rows.
-    static let recentsRowLeadingPadding: CGFloat = 4
+    static let recentsRowLeadingPadding: CGFloat = Space.s4
 
     /// The selected project's group card in the expanded list (option D):
     /// 6pt, inset from the tile and chips on all four sides. Read it through
     /// `SidebarDialTuning.groupCardInset()`.
-    static let sidebarGroupCardInset: CGFloat = 6
+    static let sidebarGroupCardInset: CGFloat = Space.s4
 
     /// Top padding of the scrollable list content in both sidebar tabs
     /// (`WorkspaceSidebarView`'s Projects `LazyVStack` and `RecentsListView`'s
@@ -1029,6 +1023,6 @@ struct SidebarColumnPadding: ViewModifier {
             .redlineFrame(horizontalOnly ? nil : RedlineID.listInner)
             .padding(.leading, margin)
             .padding(.trailing, symmetric ? margin : SidebarDialTuning.contentColumnTrailingPadding(gutter: trailingGutter))
-            .padding(.bottom, horizontalOnly ? 0 : 4)
+            .padding(.bottom, horizontalOnly ? 0 : Space.s4)
     }
 }

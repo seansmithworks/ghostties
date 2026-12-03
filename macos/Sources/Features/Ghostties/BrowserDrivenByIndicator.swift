@@ -9,8 +9,8 @@ enum BrowserDrivenBy {
     static let ringWidth: CGFloat = 3
     static let pillStrokeWidth: CGFloat = 1.25
     static let pillFillOpacity: CGFloat = 0.12
-    static let pillHorizontalPadding: CGFloat = 8
-    static let pillHeight: CGFloat = 18
+    static let pillHorizontalPadding: CGFloat = Space.s8
+    static let pillHeight: CGFloat = 20
     static let pillMaxWidth: CGFloat = 200
 
     static func label(for name: String) -> String { "Driven by \(name)" }
@@ -60,7 +60,7 @@ final class BrowserDrivenByPill: NSView {
         let label = NSTextField(labelWithString: "")
         label.translatesAutoresizingMaskIntoConstraints = false
         // The URL field's size.
-        label.font = .systemFont(ofSize: 11)
+        label.font = TypeRole.label.nsFont()
         label.textColor = .labelColor
         label.lineBreakMode = .byTruncatingTail
         label.setAccessibilityElement(false)

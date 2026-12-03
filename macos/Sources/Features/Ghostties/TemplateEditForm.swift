@@ -10,6 +10,7 @@ import GhosttiesCore
 /// The "Agent Configuration" section is only shown when `kind` is `.claudeCode`
 /// or `.custom`, since `.shell` sessions have no AI config.
 struct TemplateEditForm: View {
+    @ChromeScheme private var colorScheme
     let template: AgentTemplate
 
     /// True only for a template that was just created empty (name-only,
@@ -56,12 +57,12 @@ struct TemplateEditForm: View {
     @State private var agentAdditionalFlags: String = ""
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: Space.s12) {
             Text("Edit Template")
-                .font(.system(size: 13, weight: .semibold))
+                .typeRamp(.body, .medium)
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: Space.s8) {
                     field("Name") {
                         TextField("Template name", text: $name)
                             .textFieldStyle(.roundedBorder)
@@ -88,18 +89,18 @@ struct TemplateEditForm: View {
                         TextField("e.g. claude, python3", text: $command)
                             .textFieldStyle(.roundedBorder)
                         Text("Leave empty for default shell")
-                            .font(.system(size: 10))
-                            .foregroundStyle(.tertiary)
+                            .typeRamp(.caption)
+                            .foregroundStyle(ChromeTheme.active(colorScheme).inkSecondaryColor)
                     }
 
                     field("Environment") {
                         TextEditor(text: $envVarsText)
-                            .font(.system(size: 11, design: .monospaced))
+                            .typeRamp(.monoLabel)
                             .frame(height: 48)
                             .border(Color(.separatorColor), width: 0.5)
                         Text("KEY=VALUE, one per line")
-                            .font(.system(size: 10))
-                            .foregroundStyle(.tertiary)
+                            .typeRamp(.caption)
+                            .foregroundStyle(ChromeTheme.active(colorScheme).inkSecondaryColor)
                     }
                 }
             }
@@ -114,7 +115,7 @@ struct TemplateEditForm: View {
                     .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
             }
         }
-        .padding(20)
+        .padding(Space.s24)
         .frame(width: 340)
         .onAppear {
             name = template.name
@@ -144,7 +145,7 @@ struct TemplateEditForm: View {
     // MARK: - Agent Configuration Section
 
     private var agentConfigSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: Space.s8) {
             sectionHeader("Agent Configuration")
 
             field("Model") {
@@ -159,7 +160,7 @@ struct TemplateEditForm: View {
             }
 
             field("System Prompt") {
-                HStack(spacing: 4) {
+                HStack(spacing: Space.s4) {
                     TextField("Path to .md file", text: $agentSystemPromptFile)
                         .textFieldStyle(.roundedBorder)
                     Button("Browse") {
@@ -197,16 +198,16 @@ struct TemplateEditForm: View {
                 TextField("Read,Grep,Bash", text: $agentAllowedTools)
                     .textFieldStyle(.roundedBorder)
                 Text("Comma-separated tool names")
-                    .font(.system(size: 10))
-                    .foregroundStyle(.tertiary)
+                    .typeRamp(.caption)
+                    .foregroundStyle(ChromeTheme.active(colorScheme).inkSecondaryColor)
             }
 
             field("Additional Flags") {
                 TextField("--verbose --no-session", text: $agentAdditionalFlags)
                     .textFieldStyle(.roundedBorder)
                 Text("Space-separated CLI flags")
-                    .font(.system(size: 10))
-                    .foregroundStyle(.tertiary)
+                    .typeRamp(.caption)
+                    .foregroundStyle(ChromeTheme.active(colorScheme).inkSecondaryColor)
             }
         }
     }
@@ -215,16 +216,16 @@ struct TemplateEditForm: View {
 
     private func sectionHeader(_ title: String) -> some View {
         Text(title)
-            .font(.system(size: 10, weight: .semibold))
+            .typeRamp(.caption, .medium)
             .foregroundStyle(.secondary)
             .textCase(.uppercase)
-            .padding(.top, 4)
+            .padding(.top, Space.s4)
     }
 
     private func field<Content: View>(_ label: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: Space.s4) {
             Text(label)
-                .font(.system(size: 11, weight: .medium))
+                .typeRamp(.label, .medium)
                 .foregroundStyle(.secondary)
             content()
         }

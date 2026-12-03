@@ -30,11 +30,11 @@ final class BrowserTabBar: NSView {
     static let barHeight: CGFloat = WorkspaceLayout.terminalTitleBarHeight
     /// Inset from the panel's leading and trailing edges; lines the first tab
     /// up with the navigation bar's back button.
-    static let horizontalInset: CGFloat = 8
+    static let horizontalInset: CGFloat = Space.s8
     /// Inset of a tab from the strip's top and bottom.
-    static let verticalInset: CGFloat = 4
+    static let verticalInset: CGFloat = Space.s4
     /// Gap between tabs, and between the last tab and the +.
-    static let tabSpacing: CGFloat = 4
+    static let tabSpacing: CGFloat = Space.s4
     /// The widest a tab gets; tabs shrink evenly below it as they are added.
     static let maxTabWidth: CGFloat = 192
     /// The + button's square.
@@ -214,7 +214,7 @@ final class BrowserTabItemView: NSView {
     /// The close button's square, and the slot it sits in.
     static let closeSlotSize: CGFloat = 16
     /// Padding between the tab's edge and the close slot.
-    static let edgePadding: CGFloat = 4
+    static let edgePadding: CGFloat = Space.s4
     /// How far the title stays from each edge: the close slot plus padding on
     /// both sides, so the centred title never reaches the button.
     static let titleInset: CGFloat = edgePadding + closeSlotSize + edgePadding
@@ -234,7 +234,7 @@ final class BrowserTabItemView: NSView {
         wantsLayer = true
         layer?.cornerCurve = .continuous
 
-        titleLabel.font = .systemFont(ofSize: 11)
+        titleLabel.font = TypeRole.label.nsFont()
         titleLabel.alignment = .center
         titleLabel.lineBreakMode = .byTruncatingTail
         titleLabel.maximumNumberOfLines = 1
@@ -266,7 +266,7 @@ final class BrowserTabItemView: NSView {
 
     private func refreshState() {
         closeButton.isHidden = !(isSelected || isHovered)
-        titleLabel.font = .systemFont(ofSize: 11, weight: isSelected ? .medium : .regular)
+        titleLabel.font = TypeRole.label.nsFont(isSelected ? .medium : .regular)
         titleLabel.textColor = isSelected ? .labelColor : Self.secondaryInk
         setAccessibilityValue(isSelected)
         needsDisplay = true

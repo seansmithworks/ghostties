@@ -6,14 +6,14 @@ import GhosttiesCore
 /// uses it; the rest are canvas values with no token yet, kept in one place.
 enum SessionPopoverLayout {
     static let width: CGFloat = 288
-    static let cornerRadius: CGFloat = 12
+    static let cornerRadius = Radius.r12
     /// Gap between the sidebar/rail edge and the card.
-    static let edgeGap: CGFloat = 8
+    static let edgeGap: CGFloat = Space.s8
     /// Keep the card this far inside the window when clamping.
-    static let windowMargin: CGFloat = 8
+    static let windowMargin: CGFloat = Space.s8
     /// Transparent room around the card so its two shadows aren't clipped by
     /// the hosting view. Hit-testing ignores it — see `SessionPopoverHostingView`.
-    static let shadowInset: CGFloat = 48
+    static let shadowInset: CGFloat = Space.s48
 
     /// Wait before the card appears over a hovered row.
     static let hoverDelay: TimeInterval = 0.35
@@ -29,7 +29,7 @@ enum SessionPopoverLayout {
     static let maxPromptLines = 2
 
     /// The gap above a needs-you card's "Answer in terminal →".
-    static let actionsTopGap: CGFloat = 8
+    static let actionsTopGap: CGFloat = Space.s8
 }
 
 /// The popover card: the card shell around one content block (a Bash command,
@@ -78,29 +78,29 @@ struct SessionPopoverCard: View {
 
     @ViewBuilder
     private func blockView(_ content: SessionPopoverContent) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: Space.s8) {
             // A needs-you card leads with what is being asked.
             if let question = content.question {
                 Text(question)
-                    .font(.system(size: 13, weight: .medium))
+                    .typeRamp(.body, .medium)
                     .foregroundStyle(primaryText)
                     .lineLimit(SessionPopoverLayout.maxPromptLines)
             }
             switch content.block {
             case let .command(command, description):
                 Text("$ \(command)")
-                    .font(.system(size: 16, weight: .medium, design: .monospaced))
+                    .typeRamp(.terminal, .medium)
                     .foregroundStyle(primaryText)
                     .lineLimit(SessionPopoverLayout.maxCommandLines)
                 secondary(description)
             case let .tool(headline, path, description):
                 Text(headline)
-                    .font(.system(size: 13, weight: .medium, design: .monospaced))
+                    .typeRamp(.terminal, .medium)
                     .foregroundStyle(primaryText)
                     .lineLimit(2)
                 if let path {
                     Text(path)
-                        .font(.system(size: 10, design: .monospaced))
+                        .typeRamp(.monoCaption)
                         .foregroundStyle(secondaryText)
                         .lineLimit(2)
                         .truncationMode(.middle)
@@ -108,7 +108,7 @@ struct SessionPopoverCard: View {
                 secondary(description)
             case let .running(prompt, step):
                 Text(prompt)
-                    .font(.system(size: 13, weight: .medium))
+                    .typeRamp(.body, .medium)
                     .foregroundStyle(primaryText)
                     .lineLimit(SessionPopoverLayout.maxPromptLines)
                 secondary(step)
@@ -132,7 +132,7 @@ struct SessionPopoverCard: View {
             model.onAnswerInTerminal?()
         } label: {
             Text("Answer in terminal →")
-                .font(.system(size: 11, weight: .medium))
+                .typeRamp(.label, .medium)
                 .underline()
                 .foregroundStyle(primaryText)
         }
@@ -144,7 +144,7 @@ struct SessionPopoverCard: View {
     private func secondary(_ text: String?) -> some View {
         if let text {
             Text(text)
-                .font(.system(size: 11))
+                .typeRamp(.label)
                 .foregroundStyle(secondaryText)
                 .lineLimit(2)
                 .frame(maxWidth: .infinity, alignment: .leading)

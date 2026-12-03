@@ -29,7 +29,7 @@ enum RailProjectColumn {
     static let defaultChipCornerRadius: CGFloat = RailProjectTile.cornerRadius
     /// The rail column: the tile plus this margin on every side (option D:
     /// 4, a 38pt column round the 30pt tile).
-    static let defaultColumnInset: CGFloat = 4
+    static let defaultColumnInset: CGFloat = Space.s4
     /// The column's and the expanded group card's fill in dark: white at
     /// this opacity over the chrome (beta.26 sidebar contrast, was 6%).
     /// The "Column tint" dial.
@@ -206,7 +206,7 @@ struct ProjectGroupCard: View {
     /// the whole row frame: at the sides and the bottom, so the card's
     /// corner (plate radius 8 + 4 = 12) is concentric with the plate's
     /// (contract Amendment 5). The rail column's `columnInset` is its gap.
-    static let plateGap: CGFloat = 4
+    static let plateGap: CGFloat = Space.s4
 
     /// How far the expanded card reaches past the row frames on each side:
     /// with rows, the plate gap (the plate is the row frame); a header
@@ -381,7 +381,7 @@ enum SidebarSelectionFollow {
 
     /// Clear space a followed row keeps above the tray (or whatever ends
     /// the list's viewport).
-    static let trayClearance: CGFloat = 8
+    static let trayClearance: CGFloat = Space.s8
 
     /// The id one view scrolls to for the row `rowId`: its `ScrollTarget`,
     /// not the row itself.

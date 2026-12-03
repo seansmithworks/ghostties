@@ -28,14 +28,14 @@ struct GraveyardRowExpansionView: View {
             // Divider
             Divider()
                 .overlay(Color.white.opacity(0.14))
-                .padding(.vertical, 8)
+                .padding(.vertical, Space.s8)
 
             // Body preview
             bodyPreview
         }
         .padding(.horizontal, TaskRowMetrics.horizontalPadding)
-        .padding(.top, 4)
-        .padding(.bottom, 10)
+        .padding(.top, Space.s4)
+        .padding(.bottom, Space.s8)
         .background(Color.white.opacity(0.04))
         .transition(
             .asymmetric(
@@ -49,7 +49,7 @@ struct GraveyardRowExpansionView: View {
 
     private var chipRow: some View {
         HStack(spacing: 0) {
-            FlowLayout(spacing: 6) {
+            FlowLayout(spacing: Space.s4) {
                 chip(content.sourceChip)
                 chip(content.projectChip)
                 chip(content.timeChip)
@@ -59,12 +59,12 @@ struct GraveyardRowExpansionView: View {
 
     private func chip(_ label: String) -> some View {
         Text(label)
-            .font(.system(size: 9, design: .monospaced))
+            .typeRamp(.monoCaption)
             .foregroundStyle(Color.white.opacity(0.7))
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
+            .padding(.horizontal, Space.s4)
+            .padding(.vertical, Space.s2)
             .background(
-                RoundedRectangle(cornerRadius: 3, style: .continuous)
+                RoundedRectangle(cornerRadius: Radius.r4, style: .continuous)
                     .fill(Color.white.opacity(0.06))
             )
     }
@@ -75,13 +75,13 @@ struct GraveyardRowExpansionView: View {
     private var bodyPreview: some View {
         if content.isBodyEmpty {
             Text("No notes.")
-                .font(.system(size: 10.5))
+                .typeRamp(.label)
                 .foregroundStyle(Color.white.opacity(0.28))
         } else {
             // Hard-clip at 8 lines (no fade gradient per D spec: "terminal-honest").
             // Belt-and-suspenders max-height for long single-line wraps.
             Text(content.bodyPreview)
-                .font(.system(size: 10.5))
+                .typeRamp(.label)
                 .foregroundStyle(Color.white.opacity(0.6))
                 .lineSpacing(2.5)  // achieves ~16px line-height at 10.5pt
                 .lineLimit(8)
@@ -96,7 +96,7 @@ struct GraveyardRowExpansionView: View {
 /// Minimal horizontal wrapping layout for the chip row.
 /// Wraps chips to a new line when they overflow the available width.
 private struct FlowLayout: Layout {
-    var spacing: CGFloat = 6
+    var spacing: CGFloat = Space.s4
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let maxWidth = proposal.width ?? .infinity

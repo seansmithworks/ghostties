@@ -25,10 +25,10 @@ struct SessionRow: View {
     @State private var isHovered = false
 
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: Space.s4) {
             if isEditing {
                 TextField("Session name", text: $editingName)
-                    .font(.system(size: 12))
+                    .typeRamp(.body)
                     .textFieldStyle(.plain)
                     .focused(isRenameFocused)
                     .onSubmit { onCommitRename() }
@@ -46,12 +46,12 @@ struct SessionRow: View {
             } else {
                 if session.isDispatchSession {
                     Image(systemName: "bolt")
-                        .font(.system(size: 10))
+                        .font(.icon(10))
                         .foregroundColor(Color(.secondaryLabelColor))
                         .accessibilityLabel("Dispatch session")
                 }
                 Text(session.name)
-                    .font(.system(size: 12, weight: indicatorState == .needsAttention ? .semibold : indicatorState == .waiting ? .medium : .regular))
+                    .typeRamp(.body, indicatorState == .needsAttention || indicatorState == .waiting ? .medium : .regular)
                     .foregroundColor(sessionTextColor)
                     .lineLimit(1)
 
@@ -72,7 +72,7 @@ struct SessionRow: View {
 
             if hasPairedBrowser {
                 Image(systemName: PairedBrowserRows.symbolName)
-                    .font(.system(size: 10))
+                    .font(.icon(10))
                     .foregroundColor(Color(.secondaryLabelColor))
                     .accessibilityHidden(true)
             }
@@ -80,10 +80,10 @@ struct SessionRow: View {
             SessionStatusGlyph(kind: indicatorState.statusGlyphKind, size: SidebarDialTuning.rowGhostSize())
                 .frame(width: SidebarDialTuning.rowGhostSize(), height: SidebarDialTuning.rowGhostSize())
         }
-        .padding(.horizontal, 8)
+        .padding(.horizontal, Space.s8)
         .frame(height: 28)
         .background(
-            RoundedRectangle(cornerRadius: 6)
+            RoundedRectangle(cornerRadius: Radius.r6)
                 .fill(rowBackground)
         )
         .shadow(

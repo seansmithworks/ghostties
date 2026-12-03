@@ -27,7 +27,7 @@ struct AppearanceSettingsView: View {
         Form {
             Section {
                 let preview = model.preview(model.previewThemeName(systemScheme: colorScheme))
-                SettingsPreviewStrip(palette: .theme(preview)) {
+                SettingsPreviewStrip(palette: .theme(preview), contentHeight: SettingsPreviewSidebar.tallestHeight()) {
                     SettingsPreviewSidebarSketch(ink: preview.text, inkSecondary: preview.inkSecondary)
                 }
                 .listRowInsets(EdgeInsets())
@@ -48,7 +48,7 @@ struct AppearanceSettingsView: View {
                 .pickerStyle(.segmented)
                 .disabled(model.modeLockedByConfig)
                 if let note = model.modeLockedNote {
-                    Text(note).font(.caption).foregroundStyle(.secondary)
+                    Text(note).typeRamp(.caption).foregroundStyle(.secondary)
                 }
             }
 
@@ -314,7 +314,7 @@ struct ThemePreview {
 
 /// The sizes Settings draws the shared theme cards at.
 private enum SettingsThemeCards {
-    static let metrics = ThemeCardMetrics(thumbnailHeight: 48, labelSize: 13)
+    static let metrics = ThemeCardMetrics(thumbnailHeight: 48, labelSize: TypeRole.body.size)
     static let spacing: CGFloat = 8
     static let columns = Array(repeating: GridItem(.flexible(), spacing: spacing), count: ThemeGridModel.columns)
     /// All themes scrolls inside three rows of cards.
@@ -371,7 +371,7 @@ private struct ThemeBrowsePanel: View {
                 TextField("Search", text: $model.browseQuery, prompt: Text("Search \(model.themeNames.count) themes"))
                     .textFieldStyle(.roundedBorder)
                     .labelsHidden()
-                ThemeBrowseChips(selection: model.browseFilter, size: 12) { model.browseFilter = $0 }
+                ThemeBrowseChips(selection: model.browseFilter) { model.browseFilter = $0 }
             }
             let entries = model.browseEntries
             ScrollView(.vertical) {
@@ -413,7 +413,7 @@ private struct SettingsThemeCardButton<Card: View>: View {
         Button(action: action) {
             card()
                 .overlay(
-                    RoundedRectangle(cornerRadius: ThemeCardMetrics.cornerRadius + 4, style: .continuous)
+                    RoundedRectangle(cornerRadius: ThemeCardMetrics.cornerRadius + Space.s4, style: .continuous)
                         .strokeBorder(Color(nsColor: .keyboardFocusIndicatorColor), lineWidth: 3)
                         .padding(-4)
                         .opacity(focused ? 1 : 0)
@@ -434,9 +434,9 @@ private struct SetByConfigBanner: View {
             Image(systemName: "gearshape")
                 .foregroundStyle(.secondary)
             VStack(alignment: .leading, spacing: 4) {
-                Text("Set by your config").font(.headline)
+                Text("Set by your config").typeRamp(.body, .medium)
                 Text("Your config sets background, foreground or palette directly. Those lines win over any theme, so the choices below are off until you remove them.")
-                    .font(.callout)
+                    .typeRamp(.label)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }

@@ -40,29 +40,28 @@ struct ReviewZoneView: View {
                 }
             }
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, Space.s4)
     }
 
     // MARK: - Header
 
     private var header: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: Space.s8) {
             Image(systemName: "checkmark.circle")
-                .font(.system(size: 10, weight: .semibold))
+                .font(.icon(10, weight: .semibold))
                 .foregroundStyle(Color(nsColor: .tertiaryLabelColor))
 
             Text("Review".uppercased())
-                .font(.system(size: 10.5, weight: .semibold))
-                .tracking(0.8)
+                .typeRamp(.label, .medium)
                 .foregroundStyle(ChromeTheme.active(colorScheme).inkSecondaryColor)
 
             Text("· \(rows.count)")
-                .font(.system(size: 10.5, design: .monospaced))
+                .typeRamp(.monoLabel)
                 .foregroundStyle(ChromeTheme.active(colorScheme).inkSecondaryColor)
 
             Spacer(minLength: 0)
         }
         .padding(.horizontal, TaskRowMetrics.horizontalPadding)
-        .padding(.vertical, 6)
+        .padding(.vertical, Space.s4)
     }
 }

@@ -19,15 +19,15 @@ colors:
   darkTextSecondary: "#a6a6a6"
   darkBorder: "#2a2a2a"
 typography:
-  ui:
-    fontFamily: "SF Pro Text"
-    fontSize: "11pt"
-    fontWeight: ".regular / .medium"
-    notes: "Sidebar labels, project/session names"
-  terminal:
-    fontFamily: "SF Mono"
-    fontSize: "user config"
-    notes: "Terminal output, hex values in design docs"
+  # Source of truth: macos/Sources/Features/Ghostties/TypeRamp.swift
+  title: { fontFamily: "SF Pro", fontSize: 24, lineHeight: 32, fontWeight: "regular" }
+  heading: { fontFamily: "SF Pro", fontSize: 16, lineHeight: 24, fontWeight: "semibold / regular" }
+  body: { fontFamily: "SF Pro", fontSize: 14, lineHeight: 20, fontWeight: "regular / medium" }
+  label: { fontFamily: "SF Pro", fontSize: 12, lineHeight: 16, fontWeight: "regular / medium" }
+  caption: { fontFamily: "SF Pro", fontSize: 10, lineHeight: 16, fontWeight: "regular / medium" }
+  monoCaption: { fontFamily: "SF Mono", fontSize: 10, lineHeight: 16, fontWeight: "regular" }
+  monoLabel: { fontFamily: "SF Mono", fontSize: 12, lineHeight: 16, fontWeight: "regular" }
+  terminal: { fontFamily: "SF Mono", fontSize: 14, lineHeight: 20, fontWeight: "regular / medium" }
 spacing:
   xs: 4
   sm: 8
@@ -68,7 +68,7 @@ Ghostties is a workspace tool, not a content surface. The sidebar UI is dense, i
 **Key Characteristics:**
 
 - Full dark and light mode support — both are primary targets
-- SF Pro Text for all UI; SF Mono for terminal content and design doc hex values
+- All SF: SF Pro for UI, SF Mono for mono UI and the terminal, on one even type ramp (§3)
 - Warm two-layer background model (chrome + canvas)
 - Terracotta (`#C97350`) as the only saturated accent — reserved for `waiting` state
 - 12pt continuous corner radius on the terminal card
@@ -163,35 +163,37 @@ Theme files live in `macos/Resources/ghostty/themes/` beside upstream's. A new p
 
 ## 3. Typography Rules
 
-Ghostties uses exactly two font families and a strict size/weight discipline.
+Ghostties is all SF: SF Pro for the UI, SF Mono for mono UI and anything quoting the terminal. No bundled third-party fonts. Every size and line height is even; tracking is 0 everywhere (SF applies its own optical tracking).
 
-| Surface                    | Font        | Size        | Weight                               |
-| -------------------------- | ----------- | ----------- | ------------------------------------ |
-| Sidebar UI (labels, names) | SF Pro Text | 11pt        | `.regular`, `.medium`                |
-| Title above terminal card  | SF Pro Text | 11pt        | `.regular`, centered, 6pt top offset |
-| Terminal content           | SF Mono     | User config | —                                    |
-| Hex values in design docs  | SF Mono     | —           | —                                    |
+The ramp lives in code, in `TypeRamp.swift` (`TypeRole`). It is the only place a font size lives; `FontSizeLintTests` fails on a `.system(size:)`, `ofSize:` or system text style anywhere else in the fork's UI (`Features/Ghostties` and the fork's `Features/Settings` files).
+
+| Role (`TypeRole`) | Font | Size / line | Weights | Use |
+| --- | --- | --- | --- | --- |
+| `title` | SF Pro | 24 / 32 | regular | Composer query field |
+| `heading` | SF Pro | 16 / 24 | semibold (titles), regular (composer rows) | Sheet and dialog titles; composer list rows |
+| `body` | SF Pro | 14 / 20 | regular, medium | Session and project names, task titles, menu items, buttons, sheet text |
+| `label` | SF Pro | 12 / 16 | regular, medium | Row subtitles, section and zone headers, sidebar actions, field labels, empty states |
+| `caption` | SF Pro | 10 / 16 | regular, medium | Help text under fields, badges, uppercase tags and sidebar project headers, build info |
+| `monoCaption` | SF Mono | 10 / 16 | regular | Key hints, priority glyphs, tiny mono marks |
+| `monoLabel` | SF Mono | 12 / 16 | regular | Timestamps, counts, meta lines, paths, args and keys in forms |
+| `terminal` | SF Mono | 14 / 20 | regular, medium | UI that quotes terminal text (popover command, history browser) |
 
 **Rules:**
 
-- One font family per surface
-- Two weights maximum: `.regular` and `.medium` (or `.semibold` when needed for emphasis — use sparingly)
-- No Dynamic Type in sidebar UI — density is intentional at 11pt
-- SF Mono for all monospaced content; never SF Pro in the terminal card
+- Text takes a role: `.typeRamp(.label, .medium)` sets the font and the role's line height. Every line sits in a box of exactly that height, one line or wrapped (a 14 / 20 body line is 20pt; three wrapped lines are 60pt). The leading is the line height minus the height SwiftUI actually draws one line of the font at, measured once per font from a render (no font metric predicts it); it goes between lines as `lineSpacing` and half above the first line and half below the last as padding. On a control (a plain `TextField`, a button) the control takes the same box. `Font.ramp` where a `Text` must stay a `Text` (font only, no line box); `TypeRole.nsFont` for AppKit. `TypeRampLineHeightTests` holds this.
+- Weights outside a role's set fold down: bold and semibold draw medium in every role except `heading`.
+- A size a DialKit dial tunes live (sidebar row title and subtitle, composer field and rows) passes it as `tuned:`; the dial's default is the role's size.
+- SF Symbols and drawn glyphs (status glyphs, tile monograms) are not type: they size with `Font.icon(_:)`, which rounds every size to the nearest even point (so a derived `size * 0.8` can't draw odd). An icon beside text takes that text's role size, even where it can.
+- No Dynamic Type in the sidebar: density is intentional.
+- SF Mono for all monospaced content; never SF Pro in the terminal card.
 
 ### Centered modal — a third surface class
 
-A surface that floats free of the sidebar column entirely — not anchored to it, not part of it — does not inherit the 11pt sidebar density. It gets its own scale:
+A surface that floats free of the sidebar column entirely — not anchored to it, not part of it — does not inherit the sidebar's density. Its query field is `title` and its rows are `heading` (both DialKit-tunable).
 
-| Element     | Font        | Size | Weight     |
-| ----------- | ----------- | ---- | ---------- |
-| Query field | SF Pro Text | 15pt | `.regular` |
-| Row title   | SF Pro Text | 13pt | `.medium`  |
-| Row subtitle | SF Pro Text | 11pt | —          |
+Row vertical padding: 8pt (the 4pt spacing scale's own value — unlike the sidebar's legacy 5pt).
 
-Query field height: 38pt. Row vertical padding: 8pt (the 4pt spacing scale's own value — unlike the sidebar's legacy 5pt).
-
-**Current example:** the session composer (`SessionComposerPalette`, the one centered single-line composer, floats at 360pt wide, introduced in Phase 3 of session-creation-unified). The rule is about floating free of the sidebar, not about which view happens to implement it — the next surface that floats free of the sidebar uses this scale too, whether or not it's `SessionComposerPalette`.
+**Current example:** the session composer (`SessionComposerPalette`, the one centered single-line composer). The rule is about floating free of the sidebar, not about which view happens to implement it — the next surface that floats free of the sidebar uses this scale too, whether or not it's `SessionComposerPalette`.
 
 ## 4. Component Stylings
 
@@ -237,7 +239,7 @@ Background is layered `.regularMaterial` (a translucent system blur) with the su
 
 **Trailing picker controls and results list — REMOVED.** The field row's trailing project/branch controls, the inline pickers, and the results list (`ComposerResultsTable`/`ComposerRow`, pins/recents lanes, "New template" row) are gone with the anchored popover composer (2026-10-04): there is one composer, the centered single-line card, and no list under the field. Every "+" opens it (a project row's "+" pre-fills that project).
 
-**Templates — managed in Settings.** Template create / edit / duplicate / pin / delete lives in the Settings projects pane's Templates section (`ProjectTemplatesSection`), labeled "Templates · shared across projects" because templates are global (`WorkspaceStore.templates`). Compact 28pt rows (13pt name, `pin.fill` indicator at 10pt, trailing "…" menu and context menu), `+ New template` as the last row. Template changes apply immediately. The project's name, icon and new-session default sit above them in the same pane (`ProjectsSettingsPane`); the name saves as you type.
+**Templates — managed in Settings.** Template create / edit / duplicate / pin / delete lives in the Settings projects pane's Templates section (`ProjectTemplatesSection`), labeled "Templates · shared across projects" because templates are global (`WorkspaceStore.templates`). Compact 28pt rows (`body` name, `pin.fill` indicator at 10pt, trailing "…" menu and context menu), `+ New template` as the last row. Template changes apply immediately. The project's name, icon and new-session default sit above them in the same pane (`ProjectsSettingsPane`); the name saves as you type.
 
 ### Row / hover states
 
@@ -276,11 +278,46 @@ terminalInset:          8pt  (all sides, pinned mode)
 overlayTriggerWidth:    10pt
 ```
 
-### Spacing scale (4pt base)
+### Spacing ramp (8pt grid)
 
-Valid values only: `4, 8, 12, 16, 24, 32, 48, 64`
+An 8pt grid with 4pt fine steps. Every padding, gap and inset is a token from `SpaceRamp.swift`, named for its value:
 
-Never use arbitrary values (13pt, 22pt, 7pt, etc.).
+| Token | pt | Use |
+| --- | --- | --- |
+| `Space.s2` | 2 | Micro: inside chips and badges only |
+| `Space.s4` | 4 | Fine: tight stacks, text runs on one line, inside rows and fields |
+| `Space.s8` | 8 | Icon to label, row insets, between blocks |
+| `Space.s12` | 12 | Fine: bar padding (sheet headers and footers), card padding |
+| `Space.s16` | 16 | Section gaps, list insets, row indents |
+| `Space.s24` | 24 | Sheet, popover and empty-state padding |
+| `Space.s32` / `s40` / `s48` / `s64` | 32–64 | Large layout gaps and margins |
+
+- **Hairlines stay numbers:** 0, 0.5 and 1 (strokes, dividers, optical 1pt nudges).
+- **Sizes aren't tokens** (a sheet is 420 wide) but land on multiples of 4, preferring 8. A 2pt bar is allowed.
+- **Type is separate:** sizes and line heights live in `TypeRamp.swift` (§3). Text line heights (16, 20, 24) plus ramp padding keep control heights on the grid: a 16pt label with `s4` above and below is 24.
+- **Picking between two tokens** (the old 6, 10, 14, 20): padding inside rows, chips and bars rounds down; an icon-to-label gap and a gap between blocks is `s8`; sheet, card and empty-state padding rounds up.
+- **DialKit dials** keep their ranges; their defaults are tokens, except the composer Witness gap, which stays at Sean's hand-tuned 6.
+
+`SpacingLintTests` fails on a spacing literal anywhere in `Features/Ghostties` outside `SpaceRamp.swift`, on a spacing-named constant set to a number, and on a literal frame size off the 4pt grid.
+
+**Not on the 8pt grid yet (4pt multiples, left alone):** row and title-bar heights of 28 (`titlebarSpacerHeight`, `terminalTitleBarHeight`, the templates row, `SessionRow`), `sidebarRailWidth` 60, `HistoryBrowserView` pin slot 20, browser pill 20. Corner radii and shadow values are out of scope for this ramp (§6, §7).
+
+### Radius ramp
+
+Four steps. Every corner radius is a token from `RadiusRamp.swift`, named for its value:
+
+| Token | pt | Use |
+| --- | --- | --- |
+| `Radius.r4` | 4 | Badges, chips, keycaps, small marks |
+| `Radius.r6` | 6 | Controls and rows (the native macOS control radius), thumbnails |
+| `Radius.r8` | 8 | Cards and fields |
+| `Radius.r12` | 12 | Panels, sheets, popovers |
+
+- **Concentric nesting:** outer radius = inner radius + the padding between them. Derive it in code (`ThemeCardMetrics.cornerRadius + Space.s4`) rather than picking a new number. A derived radius may sit off the ramp (that ring is 16) because it is computed, never typed; only a radius you type has to be a step.
+- **Not radii:** `Capsule`, `Circle`, half-height pills (`height / 2`) and `style: .continuous` stay as they are. Zero (square) is allowed.
+- **Off the ramp, allowlisted with a reason:** the window corner (20, matched to macOS), the tray capsule (32), the single-line composer pill (16, a DialKit default). Shadow blur, glow and physics radii aren't corners.
+
+`RadiusLintTests` fails on a corner-radius literal in `Features/Ghostties` or the fork's `Features/Settings` files outside `RadiusRamp.swift`, and on a radius-named constant set to a number.
 
 ## 6. Depth & Elevation
 
@@ -298,7 +335,7 @@ Three shadow levels.
 
 ## 7. Shapes
 
-One radius. One style. No exceptions.
+One style, and every radius comes from the radius ramp (§5), is derived from it concentrically, or is one of its allowlisted exceptions. The card surfaces sit on its largest step:
 
 | Surface                              | Radius | Style         |
 | ------------------------------------- | ------ | ------------- |
@@ -317,7 +354,7 @@ Always pass `style: .continuous` to `RoundedRectangle` — it matches Apple's sq
 - Define all chrome color tokens in `ChromeTheme.swift` (brand and status colours in `WorkspaceLayout.swift`) — view files pull from there
 - Use chrome/canvas tokens for background layers, read through `ChromeTheme.active` so they follow the terminal theme
 - Set `shadowPath` explicitly in `layout()` before the card renders
-- Keep sidebar UI at 11pt SF Pro Text — resist upsizing for "readability"
+- Set type with a `TypeRole` from `TypeRamp.swift` — never a size literal
 - Reserve terracotta for the `waiting` indicator state only
 - Support both dark and light mode — always test both
 - Use `randomUnused(excluding:)` when assigning ghost characters to new sessions
@@ -328,7 +365,7 @@ Always pass `style: .continuous` to `RoundedRectangle` — it matches Apple's sq
 - Read a surface's own colours for chrome or canvas (`surface.derivedConfig.backgroundColor`): the theme reaches the chrome only through `ChromeThemeStore`, from the app-level config
 - Hardcode hex or pt values in view files — use `ChromeTheme` and `WorkspaceLayout` tokens
 - Use terracotta for hover, selection, or states other than `waiting`
-- Mix corner radii — 12pt continuous everywhere on the terminal card
+- Type a corner radius — the terminal card is 12pt `.continuous` (`WorkspaceLayout.terminalCornerRadius`); every other corner takes a `Radius` token or is derived concentrically (§5)
 - Add shadows outside the card, overlay, browser, floating-modal, and Witness-glow contexts listed in §1
 - Use `update_styles` in Paper MCP to change SVG attributes — use `write_html(mode: "replace")` instead
 
@@ -361,8 +398,8 @@ When generating SwiftUI or AppKit views for this project:
 - All colors from `ChromeTheme.swift` (chrome) or `WorkspaceLayout.swift` (brand, status) — never `Color(red:green:blue:)` in view files
 - Chrome and canvas are the only two background layers; both follow the terminal theme through `ChromeTheme.active`, never a surface's own config
 - Terracotta (`#C97350`) is reserved for the `waiting` indicator state only
-- Corner radius is 12pt `.continuous` on the terminal card — nowhere else unless explicitly specified
+- Corner radius is 12pt `.continuous` on the terminal card; everything else uses the radius ramp (`Radius.r4`/`r6`/`r8`/`r12`, §5) or a concentric derivation from it
 - `shadowPath` must be set in `layout()` — not left to CoreAnimation
-- SF Pro Text 11pt for sidebar UI; SF Mono for terminal content
+- Type from `TypeRamp.swift` roles only (§3); SF Pro for UI, SF Mono for mono UI and terminal content
 - Spacing from the 4pt scale only: `4, 8, 12, 16, 24, 32, 48, 64`
 - macOS only — no `horizontalSizeClass` adaptation needed

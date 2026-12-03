@@ -82,7 +82,7 @@ struct InboxZoneView: View {
             VStack(alignment: .leading, spacing: 0) {
                 composerSlot
             }
-            .padding(.vertical, 4)
+            .padding(.vertical, Space.s4)
         } else {
             // Inbox has rows — render header + optional composer at top + rows.
             VStack(alignment: .leading, spacing: 0) {
@@ -100,7 +100,7 @@ struct InboxZoneView: View {
                     }
                 }
             }
-            .padding(.vertical, 4)
+            .padding(.vertical, Space.s4)
         }
     }
 
@@ -229,29 +229,29 @@ struct InboxZoneView: View {
     /// SG-03: when ALL lanes are empty, appends a first-run hint pointing at
     /// the [+ Start] button so new users understand the entry point.
     private var emptyInboxClickTarget: some View {
-        VStack(spacing: 4) {
+        VStack(spacing: Space.s4) {
             Text("Nothing in the inbox.")
-                .font(.system(size: 11.5, weight: .medium))
+                .typeRamp(.label, .medium)
                 .foregroundStyle(Color(nsColor: .secondaryLabelColor))
                 .multilineTextAlignment(.center)
 
             Text("Click anywhere here to start a new task.")
-                .font(.system(size: 10.5))
+                .typeRamp(.label)
                 .foregroundStyle(ChromeTheme.active(colorScheme).inkSecondaryColor)
                 .multilineTextAlignment(.center)
 
             // SG-03: first-run hint — shown only when every lane is empty.
             if isAllEmpty {
                 Text("Press ⌘⇧N or click [+ Start] to begin.")
-                    .font(.system(size: 10))
-                    .foregroundStyle(Color.white.opacity(0.32))
+                    .typeRamp(.caption)
+                    .foregroundStyle(ChromeTheme.active(colorScheme).inkSecondaryColor)
                     .multilineTextAlignment(.center)
-                    .padding(.top, 6)
+                    .padding(.top, Space.s4)
             }
         }
         .frame(maxWidth: .infinity)
         .padding(.horizontal, TaskRowMetrics.horizontalPadding)
-        .padding(.vertical, 20)
+        .padding(.vertical, Space.s24)
         .contentShape(Rectangle())
         .onTapGesture {
             composerStore.open(workspaceStore: workspaceStore)
@@ -272,19 +272,18 @@ struct InboxZoneView: View {
     /// `ActiveZoneView` so the two top zones share a header rhythm.
     /// No accent colour — terracotta is reserved for the "Needs you" zone.
     private var header: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: Space.s4) {
             Text("Inbox".uppercased())
-                .font(.system(size: 10.5, weight: .semibold))
-                .tracking(0.8)
+                .typeRamp(.label, .medium)
                 .foregroundStyle(ChromeTheme.active(colorScheme).inkSecondaryColor)
 
             Text("· \(rows.count)")
-                .font(.system(size: 10.5, design: .monospaced))
+                .typeRamp(.monoLabel)
                 .foregroundStyle(ChromeTheme.active(colorScheme).inkSecondaryColor)
 
             Spacer(minLength: 0)
         }
         .padding(.horizontal, TaskRowMetrics.horizontalPadding)
-        .padding(.vertical, 6)
+        .padding(.vertical, Space.s4)
     }
 }
