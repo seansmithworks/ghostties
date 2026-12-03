@@ -290,7 +290,7 @@ enum TrayGlassStyle {
     /// (`RailTrayGeometry.iconGap`). Option D: the stacked buttons are
     /// square 48pt cells like the bar's, so icon + gap = 48 (centres 48pt
     /// apart).
-    static let railIconGap: CGFloat = Space.s32
+    static let railIconGap: CGFloat = railPillSize - verticalIconSize
     /// The rail tray's square pill side (option D `emGcV`: 48, centred on
     /// the rail). Read it through `SidebarDialTuning.railTrayPillSize()`.
     static let railPillSize: CGFloat = 48

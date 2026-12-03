@@ -233,7 +233,8 @@ final class SidebarProjectsLayoutTests: XCTestCase {
     /// from its edges, so they stay at the inset.
     func testOptionDGroupCardAndColumnGeometry() {
         withDials {
-            XCTAssertEqual(SidebarDialTuning.groupCardInset(), 6)
+            // 6 -> 4 on the spacing ramp (2026-12-03, DESIGN.md §5).
+            XCTAssertEqual(SidebarDialTuning.groupCardInset(), 4)
             XCTAssertEqual(SidebarDialTuning.rowLeadingPadding(), 4)
             XCTAssertEqual(RailProjectColumn.columnInset, 4)
             XCTAssertEqual(RailProjectColumn.chipOverhang(.sidebar), 0)
