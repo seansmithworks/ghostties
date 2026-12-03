@@ -124,8 +124,9 @@ enum SidebarProjectGroupItem: Identifiable {
     /// and before the idle ones while it is expanded.
     case idleFold(SidebarIdleFold.Row)
 
-    /// Mock B5's break between groups: the hairline's 6pt margins and 1pt
-    /// line (`.hair`). The rule itself now sits in the header.
+    /// Mock B5's break between groups, on the spacing ramp (`Space.s12`;
+    /// was 13: 6pt margins around a 1pt hairline). The rule itself now
+    /// sits in the header.
     static let spacerHeight: CGFloat = Space.s12
 
     /// Card 01's only separator between the pinned block and the
@@ -1296,7 +1297,7 @@ struct MorphTileFace: View, Animatable {
                     .frame(minWidth: 16, minHeight: 16)
                     .background(Capsule().fill(style.fill))
                     .modifier(MorphRailOnlyFade())
-                    .offset(x: 5 - cornerInset, y: -5 + cornerInset)
+                    .offset(x: Space.s4 - cornerInset, y: -Space.s4 + cornerInset)
                     // Folding is a close, but the badge arriving with it
                     // is an entrance: it pops in on the fold spring's
                     // bounce, and leaves on an unfold without one.

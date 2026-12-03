@@ -6,10 +6,11 @@ import Testing
 /// covers every file in `Features/Ghostties` and fails on:
 ///
 /// - a number in a spacing call (`.padding(`, `spacing:`,
-///   `Spacer(minLength:`, `EdgeInsets(`) other than a hairline (0, 0.5,
+///   `Spacer(minLength:`, `EdgeInsets(`, `.offset(`) other than a hairline (0, 0.5,
 ///   1). Spacing takes a token: `.padding(.horizontal, Space.s8)`.
-/// - a spacing constant (a `CGFloat` whose name says padding, inset, gap,
-///   spacing, margin, gutter or clearance) set to a number other than a
+/// - a spacing constant (a number, typed or inferred, whose name says
+///   padding, inset, gap, spacing, margin, gutter or clearance) set to a
+///   number other than a
 ///   hairline. It takes a token too: `static let gap = Space.s8`.
 /// - a literal size in `.frame(` that is off the 4pt grid. Sizes aren't
 ///   tokens (a sheet is 420 wide), but they land on multiples of 4, or a
@@ -28,10 +29,14 @@ struct SpacingLintTests {
 
     /// Named constants that read like spacing but aren't layout. Each
     /// carries its reason.
+    /// Named constants that read like spacing but aren't layout, as
+    /// `File.swift:name`. Each carries its reason.
     static let constantAllowlist: Set<String> = [
         // Extra room drawn around the ghost-text glyphs so antialiasing
         // isn't clipped; a render margin, never visible as space.
-        "glyphAntialiasMargin",
+        "ComposerGhostTextField.swift:glyphAntialiasMargin",
+        // A contrast-ratio margin (0.02 of luminance), not points.
+        "ChromeTheme.swift:margin",
     ]
 
     private static let featureRoot = URL(fileURLWithPath: #filePath)
@@ -39,13 +44,13 @@ struct SpacingLintTests {
         .appendingPathComponent("Sources/Features/Ghostties")
 
     private static let number = try! NSRegularExpression(pattern: #"(?<![\w.])\d+(?:\.\d+)?(?![\w.])"#)
-    private static let spacingCall = try! NSRegularExpression(pattern: #"\.padding\(|\bspacing:|\bSpacer\(\s*minLength:|\bN?S?EdgeInsets\("#)
+    private static let spacingCall = try! NSRegularExpression(pattern: #"\.padding\(|\.offset\(|\bspacing:|\bSpacer\(\s*minLength:|\bN?S?EdgeInsets\("#)
     private static let frameCall = try! NSRegularExpression(pattern: #"\.frame\("#)
     private static let frameArg = try! NSRegularExpression(
         pattern: #"\b(?:width|height|minWidth|maxWidth|idealWidth|minHeight|maxHeight|idealHeight):\s*(\d+(?:\.\d+)?)\s*(?=[,)]|$)"#
     )
     private static let spacingConstant = try! NSRegularExpression(
-        pattern: #"\b(?:let|var)\s+(\w*(?:[Pp]adding|[Ii]nset|[Gg]ap|[Ss]pacing|[Mm]argin|[Gg]utter|[Cc]learance)\w*)\s*:\s*CGFloat\s*=\s*(\d+(?:\.\d+)?)\s*$"#,
+        pattern: #"\b(?:let|var)\s+(\w*(?:[Pp]adding|[Ii]nset|[Gg]ap|[Ss]pacing|[Mm]argin|[Gg]utter|[Cc]learance)\w*)\s*(?::\s*(?:CGFloat|Double|Float|Int)\s*)?=\s*(\d+(?:\.\d+)?)\s*$"#,
         options: [.anchorsMatchLines]
     )
 
@@ -136,7 +141,7 @@ struct SpacingLintTests {
             let range = NSRange(location: 0, length: source.code.length)
             for match in spacingConstant.matches(in: source.code as String, range: range) {
                 let name = source.code.substring(with: match.range(at: 1))
-                guard !constantAllowlist.contains(name),
+                guard !constantAllowlist.contains("\(source.relative):\(name)"),
                       let value = Double(source.code.substring(with: match.range(at: 2))),
                       !hairlines.contains(value) else { continue }
                 found.append(source.location(match.range.location))
