@@ -165,7 +165,7 @@ Theme files live in `macos/Resources/ghostty/themes/` beside upstream's. A new p
 
 Ghostties is all SF: SF Pro for the UI, SF Mono for mono UI and anything quoting the terminal. No bundled third-party fonts. Every size and line height is even; tracking is 0 everywhere (SF applies its own optical tracking).
 
-The ramp lives in code, in `TypeRamp.swift` (`TypeRole`). It is the only place a font size lives; `FontSizeLintTests` fails on a `.system(size:)`, `ofSize:` or system text style anywhere else in `Features/Ghostties`.
+The ramp lives in code, in `TypeRamp.swift` (`TypeRole`). It is the only place a font size lives; `FontSizeLintTests` fails on a `.system(size:)`, `ofSize:` or system text style anywhere else in the fork's UI (`Features/Ghostties` and the fork's `Features/Settings` files).
 
 | Role (`TypeRole`) | Font | Size / line | Weights | Use |
 | --- | --- | --- | --- | --- |

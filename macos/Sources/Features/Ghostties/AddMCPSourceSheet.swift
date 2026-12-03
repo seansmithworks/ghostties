@@ -12,6 +12,7 @@ import GhosttiesMCPClient
 /// preserve the existing stored value.
 @MainActor
 struct AddMCPSourceSheet: View {
+    @ChromeScheme private var colorScheme
     @ObservedObject var store: MCPSourceSettingsStore
     let existing: MCPSource?
     let onClose: () -> Void
@@ -106,11 +107,11 @@ struct AddMCPSourceSheet: View {
             if isEditing {
                 Text("Rename isn't supported yet — remove and re-add to change the name.")
                     .typeRamp(.caption)
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(ChromeTheme.active(colorScheme).inkSecondaryColor)
             } else if !displayName.isEmpty {
                 Text("Slug: \(slugify(displayName))")
                     .typeRamp(.monoCaption)
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(ChromeTheme.active(colorScheme).inkSecondaryColor)
             }
         }
     }
@@ -158,7 +159,7 @@ struct AddMCPSourceSheet: View {
                 .typeRamp(.monoLabel)
             Text("Space-separated. No shell expansion.")
                 .typeRamp(.caption)
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(ChromeTheme.active(colorScheme).inkSecondaryColor)
         }
     }
 
@@ -175,7 +176,7 @@ struct AddMCPSourceSheet: View {
             .typeRamp(.monoLabel)
             Text("Stored in your macOS Keychain under \(Keychain.mcpService). Never written to disk.")
                 .typeRamp(.caption)
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(ChromeTheme.active(colorScheme).inkSecondaryColor)
         }
     }
 
@@ -213,7 +214,7 @@ struct AddMCPSourceSheet: View {
             } else if transport != .stdio {
                 Text("Test only supported for stdio in this wave.")
                     .typeRamp(.caption)
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(ChromeTheme.active(colorScheme).inkSecondaryColor)
             }
 
             Spacer()

@@ -20,12 +20,12 @@ struct SidebarSettingsPane: View {
     var body: some View {
         Form {
             Section {
-                SettingsPreviewStrip(palette: .current(colorScheme)) {
-                    SettingsPreviewSidebar(
-                        projects: SettingsPreviewProject.sample(model: projects),
-                        icons: icons,
-                        text: text
-                    )
+                let sample = SettingsPreviewProject.sample(model: projects)
+                SettingsPreviewStrip(
+                    palette: .current(colorScheme),
+                    contentHeight: SettingsPreviewSidebar.tallestHeight()
+                ) {
+                    SettingsPreviewSidebar(projects: sample, icons: icons, text: text)
                 }
                 .listRowInsets(EdgeInsets())
             }
@@ -43,7 +43,7 @@ struct SidebarSettingsPane: View {
                 Text("Rows")
             } footer: {
                 Text("Standard puts a second line under a thread only when it needs you or hit an error. Detailed puts it under every thread.")
-                    .font(.caption)
+                    .typeRamp(.caption)
                     .foregroundStyle(.secondary)
             }
 

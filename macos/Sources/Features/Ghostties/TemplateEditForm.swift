@@ -10,6 +10,7 @@ import GhosttiesCore
 /// The "Agent Configuration" section is only shown when `kind` is `.claudeCode`
 /// or `.custom`, since `.shell` sessions have no AI config.
 struct TemplateEditForm: View {
+    @ChromeScheme private var colorScheme
     let template: AgentTemplate
 
     /// True only for a template that was just created empty (name-only,
@@ -89,7 +90,7 @@ struct TemplateEditForm: View {
                             .textFieldStyle(.roundedBorder)
                         Text("Leave empty for default shell")
                             .typeRamp(.caption)
-                            .foregroundStyle(.tertiary)
+                            .foregroundStyle(ChromeTheme.active(colorScheme).inkSecondaryColor)
                     }
 
                     field("Environment") {
@@ -99,7 +100,7 @@ struct TemplateEditForm: View {
                             .border(Color(.separatorColor), width: 0.5)
                         Text("KEY=VALUE, one per line")
                             .typeRamp(.caption)
-                            .foregroundStyle(.tertiary)
+                            .foregroundStyle(ChromeTheme.active(colorScheme).inkSecondaryColor)
                     }
                 }
             }
@@ -198,7 +199,7 @@ struct TemplateEditForm: View {
                     .textFieldStyle(.roundedBorder)
                 Text("Comma-separated tool names")
                     .typeRamp(.caption)
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(ChromeTheme.active(colorScheme).inkSecondaryColor)
             }
 
             field("Additional Flags") {
@@ -206,7 +207,7 @@ struct TemplateEditForm: View {
                     .textFieldStyle(.roundedBorder)
                 Text("Space-separated CLI flags")
                     .typeRamp(.caption)
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(ChromeTheme.active(colorScheme).inkSecondaryColor)
             }
         }
     }
