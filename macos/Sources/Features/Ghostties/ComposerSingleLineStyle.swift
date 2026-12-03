@@ -116,7 +116,7 @@ enum ComposerWitnessSetting {
 enum ComposerWitnessGap {
     static let storageKey = "ghostties.composerWitnessGap"
     /// Round 15 (Sean's DialKit Copy output): Sean's Dev-tuned gap, up from 5.
-    static let defaultGap: CGFloat = 6
+    static let defaultGap: CGFloat = Space.s8
     static let range: ClosedRange<Double> = 0...12
 
     static func gap(defaults: UserDefaults = .standard) -> CGFloat {
