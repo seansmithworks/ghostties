@@ -244,7 +244,7 @@ struct InboxZoneView: View {
             if isAllEmpty {
                 Text("Press ⌘⇧N or click [+ Start] to begin.")
                     .typeRamp(.caption)
-                    .foregroundStyle(Color.white.opacity(0.32))
+                    .foregroundStyle(ChromeTheme.active(colorScheme).inkSecondaryColor)
                     .multilineTextAlignment(.center)
                     .padding(.top, 6)
             }

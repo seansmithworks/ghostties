@@ -98,6 +98,7 @@ enum TemplateManagement {
 }
 
 struct ProjectTemplatesSection: View {
+    @ChromeScheme private var colorScheme
     @EnvironmentObject private var store: WorkspaceStore
     @ObservedObject private var composerStore: SessionComposerStore
 
@@ -134,7 +135,7 @@ struct ProjectTemplatesSection: View {
 
             Text("Changes here apply immediately.")
                 .typeRamp(.label)
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(ChromeTheme.active(colorScheme).inkSecondaryColor)
                 .padding(.top, 2)
         }
         .sheet(item: $templateToEdit) { template in
