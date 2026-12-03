@@ -83,7 +83,7 @@ struct SessionRow: View {
         .padding(.horizontal, Space.s8)
         .frame(height: 28)
         .background(
-            RoundedRectangle(cornerRadius: 6)
+            RoundedRectangle(cornerRadius: Radius.r6)
                 .fill(rowBackground)
         )
         .shadow(

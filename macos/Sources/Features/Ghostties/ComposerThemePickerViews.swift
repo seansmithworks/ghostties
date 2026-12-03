@@ -745,8 +745,8 @@ struct ThemeCardMetrics {
 
     static let inset: CGFloat = Space.s8
     static let spacing: CGFloat = Space.s8
-    static let cornerRadius: CGFloat = 10
-    static let thumbnailRadius: CGFloat = 6
+    static let cornerRadius = Radius.r12
+    static let thumbnailRadius = Radius.r6
 
     var labelHeight: CGFloat { (labelSize * 1.3).rounded(.up) }
     var cardHeight: CGFloat { Self.inset + thumbnailHeight + Self.spacing + labelHeight + Self.inset }

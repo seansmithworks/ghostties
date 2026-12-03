@@ -264,7 +264,7 @@ private struct ProjectDisclosureRowContent: View, Equatable {
                 .padding(.horizontal, Space.s8)
                 .padding(.vertical, Space.s4)
                 .background(.ultraThinMaterial)
-                .clipShape(RoundedRectangle(cornerRadius: 6))
+                .clipShape(RoundedRectangle(cornerRadius: Radius.r6))
         }
         .dropDestination(for: String.self) { items, _ in
             guard let droppedString = items.first,
@@ -375,7 +375,7 @@ private struct ProjectDisclosureRowContent: View, Equatable {
             .padding(.trailing, Space.s12)
             .frame(height: 32)
             .background(
-                RoundedRectangle(cornerRadius: 6)
+                RoundedRectangle(cornerRadius: Radius.r6)
                     .fill(isHeaderHovered ? Color.primary.opacity(0.06) : Color.clear)
             )
             .contentShape(Rectangle())
@@ -393,7 +393,7 @@ private struct ProjectDisclosureRowContent: View, Equatable {
     @ViewBuilder
     private var expandedContainerBackground: some View {
         if isExpanded {
-            RoundedRectangle(cornerRadius: 8)
+            RoundedRectangle(cornerRadius: Radius.r8)
                 .fill(Color(ChromeTheme.active(colorScheme).lifted(.container)))
         }
     }

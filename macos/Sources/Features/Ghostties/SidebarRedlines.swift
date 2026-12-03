@@ -436,7 +436,7 @@ final class RedlineOverlayView: NSView {
         // A dark pill with white text reads on light and dark chrome alike.
         let tint = band.kind == .margin ? NSColor(srgbRed: 0.55, green: 0.0, blue: 0.25, alpha: 0.9) : NSColor(srgbRed: 0.0, green: 0.22, blue: 0.55, alpha: 0.9)
         tint.setFill()
-        NSBezierPath(roundedRect: pill, xRadius: 3, yRadius: 3).fill()
+        NSBezierPath(roundedRect: pill, xRadius: Radius.r4, yRadius: Radius.r4).fill()
         string.draw(at: CGPoint(x: pill.minX + 3, y: pill.minY + 1))
     }
 }

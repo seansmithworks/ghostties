@@ -302,6 +302,23 @@ An 8pt grid with 4pt fine steps. Every padding, gap and inset is a token from `S
 
 **Not on the 8pt grid yet (4pt multiples, left alone):** row and title-bar heights of 28 (`titlebarSpacerHeight`, `terminalTitleBarHeight`, the templates row, `SessionRow`), `sidebarRailWidth` 60, `HistoryBrowserView` pin slot 20, browser pill 20. Corner radii and shadow values are out of scope for this ramp (§6, §7).
 
+### Radius ramp
+
+Four steps. Every corner radius is a token from `RadiusRamp.swift`, named for its value:
+
+| Token | pt | Use |
+| --- | --- | --- |
+| `Radius.r4` | 4 | Badges, chips, keycaps, small marks |
+| `Radius.r6` | 6 | Controls and rows (the native macOS control radius), thumbnails |
+| `Radius.r8` | 8 | Cards and fields |
+| `Radius.r12` | 12 | Panels, sheets, popovers |
+
+- **Concentric nesting:** outer radius = inner radius + the padding between them. Derive it in code (`ThemeCardMetrics.cornerRadius + Space.s4`) rather than picking a new number. A derived radius may sit off the ramp (that ring is 16) because it is computed, never typed; only a radius you type has to be a step.
+- **Not radii:** `Capsule`, `Circle`, half-height pills (`height / 2`) and `style: .continuous` stay as they are. Zero (square) is allowed.
+- **Off the ramp, allowlisted with a reason:** the window corner (20, matched to macOS), the tray capsule (32), the single-line composer pill (16, a DialKit default). Shadow blur, glow and physics radii aren't corners.
+
+`RadiusLintTests` fails on a corner-radius literal in `Features/Ghostties` or the fork's `Features/Settings` files outside `RadiusRamp.swift`, and on a radius-named constant set to a number.
+
 ## 6. Depth & Elevation
 
 Three shadow levels.
@@ -318,7 +335,7 @@ Three shadow levels.
 
 ## 7. Shapes
 
-One radius. One style. No exceptions.
+One style, and every radius comes from the radius ramp (§5), is derived from it concentrically, or is one of its allowlisted exceptions. The card surfaces sit on its largest step:
 
 | Surface                              | Radius | Style         |
 | ------------------------------------- | ------ | ------------- |
@@ -348,7 +365,7 @@ Always pass `style: .continuous` to `RoundedRectangle` — it matches Apple's sq
 - Read a surface's own colours for chrome or canvas (`surface.derivedConfig.backgroundColor`): the theme reaches the chrome only through `ChromeThemeStore`, from the app-level config
 - Hardcode hex or pt values in view files — use `ChromeTheme` and `WorkspaceLayout` tokens
 - Use terracotta for hover, selection, or states other than `waiting`
-- Mix corner radii — 12pt continuous everywhere on the terminal card
+- Type a corner radius — the terminal card is 12pt `.continuous` (`WorkspaceLayout.terminalCornerRadius`); every other corner takes a `Radius` token or is derived concentrically (§5)
 - Add shadows outside the card, overlay, browser, floating-modal, and Witness-glow contexts listed in §1
 - Use `update_styles` in Paper MCP to change SVG attributes — use `write_html(mode: "replace")` instead
 
@@ -381,7 +398,7 @@ When generating SwiftUI or AppKit views for this project:
 - All colors from `ChromeTheme.swift` (chrome) or `WorkspaceLayout.swift` (brand, status) — never `Color(red:green:blue:)` in view files
 - Chrome and canvas are the only two background layers; both follow the terminal theme through `ChromeTheme.active`, never a surface's own config
 - Terracotta (`#C97350`) is reserved for the `waiting` indicator state only
-- Corner radius is 12pt `.continuous` on the terminal card — nowhere else unless explicitly specified
+- Corner radius is 12pt `.continuous` on the terminal card; everything else uses the radius ramp (`Radius.r4`/`r6`/`r8`/`r12`, §5) or a concentric derivation from it
 - `shadowPath` must be set in `layout()` — not left to CoreAnimation
 - Type from `TypeRamp.swift` roles only (§3); SF Pro for UI, SF Mono for mono UI and terminal content
 - Spacing from the 4pt scale only: `4, 8, 12, 16, 24, 32, 48, 64`

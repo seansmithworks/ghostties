@@ -420,7 +420,7 @@ struct SessionRowActionLine: View {
     /// 20pt is not), with card 01's 8pt side padding and 4pt gap.
     static let controlHeight: CGFloat = 24
     static let controlHorizontalPadding: CGFloat = Space.s8
-    static let controlCornerRadius: CGFloat = 6
+    static let controlCornerRadius = Radius.r6
     static let controlSpacing: CGFloat = Space.s4
     /// Approve/Deny once a tap has answered the prompt they show.
     static let answeredOpacity: Double = 0.4

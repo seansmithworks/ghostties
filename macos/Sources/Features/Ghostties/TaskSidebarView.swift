@@ -191,7 +191,7 @@ struct TaskSidebarView: View {
                 .padding(.vertical, Space.s4)
                 // D20: rgba(255,255,255,0.08) background — no terracotta.
                 .background(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    RoundedRectangle(cornerRadius: Radius.r6, style: .continuous)
                         .fill(Color.white.opacity(0.08))
                 )
             }

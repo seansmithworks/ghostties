@@ -9,7 +9,7 @@ import SwiftUI
 /// a placeholder causes no vertical shift.
 struct SlotPlaceholderView: View {
     var body: some View {
-        RoundedRectangle(cornerRadius: 6, style: .continuous)
+        RoundedRectangle(cornerRadius: Radius.r6, style: .continuous)
             .strokeBorder(
                 Color.primary.opacity(0.13),
                 style: StrokeStyle(lineWidth: 1, dash: [3, 3])

@@ -411,7 +411,7 @@ private struct PinMigrationNoticeBanner: View {
                     .font(.icon(8, weight: .semibold))
                     .frame(width: 16, height: 16)
                     .background(
-                        RoundedRectangle(cornerRadius: 4)
+                        RoundedRectangle(cornerRadius: Radius.r4)
                             .fill(isCloseHovered ? Color.primary.opacity(0.10) : .clear)
                     )
             }
@@ -424,11 +424,11 @@ private struct PinMigrationNoticeBanner: View {
         .padding(.trailing, Space.s8)
         .padding(.vertical, Space.s8)
         .background(
-            RoundedRectangle(cornerRadius: 8)
+            RoundedRectangle(cornerRadius: Radius.r8)
                 .fill(WorkspaceLayout.waitingTerracotta.opacity(0.10))
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 8)
+            RoundedRectangle(cornerRadius: Radius.r8)
                 .stroke(WorkspaceLayout.waitingTerracotta.opacity(0.18), lineWidth: 0.5)
         )
         .accessibilityElement(children: .combine)

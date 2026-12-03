@@ -6,7 +6,7 @@ import GhosttiesCore
 /// uses it; the rest are canvas values with no token yet, kept in one place.
 enum SessionPopoverLayout {
     static let width: CGFloat = 288
-    static let cornerRadius: CGFloat = 12
+    static let cornerRadius = Radius.r12
     /// Gap between the sidebar/rail edge and the card.
     static let edgeGap: CGFloat = Space.s8
     /// Keep the card this far inside the window when clamping.
