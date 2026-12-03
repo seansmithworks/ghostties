@@ -189,7 +189,7 @@ struct SettingsPreviewSidebar: View {
                 )
             }
             Text(project.name)
-                .font(.system(size: 13, weight: .semibold))
+                .typeRamp(.body, .semibold)
                 .foregroundStyle(Color(theme.ink))
                 .lineLimit(1)
             Spacer(minLength: 0)
@@ -210,12 +210,12 @@ struct SettingsPreviewSidebar: View {
             }
             VStack(alignment: .leading, spacing: 1) {
                 Text(thread.name)
-                    .font(.system(size: 13))
+                    .typeRamp(.body)
                     .foregroundStyle(Color(theme.ink))
                     .lineLimit(1)
                 if secondLine {
                     Text(thread.kind.spokenStatus.prefix(1).uppercased() + thread.kind.spokenStatus.dropFirst())
-                        .font(.system(size: 11))
+                        .typeRamp(.label)
                         .foregroundStyle(theme.inkSecondaryColor)
                         .lineLimit(1)
                 }
@@ -223,7 +223,7 @@ struct SettingsPreviewSidebar: View {
             Spacer(minLength: 4)
             if tiles.threadIcon > 0, let symbol = thread.kind.symbol {
                 Text(symbol)
-                    .font(.system(size: tiles.threadIcon, weight: .semibold))
+                    .font(.icon(tiles.threadIcon, weight: .semibold))
                     .foregroundStyle(theme.inkSecondaryColor)
             }
         }
