@@ -754,7 +754,7 @@ struct RecentsListView: View {
                         return NSItemProvider(object: projectId.uuidString as NSString)
                     } preview: {
                         Text(group.name.uppercased())
-                            .typeRamp(.label, .medium)
+                            .typeRamp(.caption, .medium)
                             .padding(.horizontal, 8)
                             .padding(.vertical, 4)
                             .background(.ultraThinMaterial)

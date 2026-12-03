@@ -657,7 +657,7 @@ struct IdleProjectsFoldRow: View {
                 .modifier(MorphTravel(distance: metrics.tileTravel, progress: progress))
                 .padding(.trailing, dials.sidebarLabelSpacing)
             Text(label.uppercased())
-                .typeRamp(.label, .medium)
+                .typeRamp(.caption, .medium)
                 .monospacedDigit()
                 .lineLimit(1)
                 .modifier(MorphLabelFade(element: .names, staggerIndex: staggerIndex))
@@ -953,7 +953,7 @@ struct ProjectAccordionHeader: View {
                 .padding(.trailing, dials.sidebarLabelSpacing)
             HStack(spacing: 0) {
                 Text(name.uppercased())
-                    .typeRamp(.label, .medium)
+                    .typeRamp(.caption, .medium)
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .redlineFrame(redlineID.map { $0 + ".label" })
