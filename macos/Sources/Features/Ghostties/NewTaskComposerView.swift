@@ -270,11 +270,11 @@ struct NewTaskComposerView: View {
             .accessibilityLabel("Start task")
             .accessibilityHint("Creates and starts the new task. Keyboard shortcut: Return")
 
-            // Cancel hint: small esc keychip + "cancel" at 32% white opacity (D23).
+            // Cancel hint: small esc keychip + "cancel" in inkSecondary (was 32% white, 2.88:1; D23).
             HStack(spacing: Space.s4) {
                 Text("esc")
                     .typeRamp(.monoCaption)
-                    .foregroundStyle(Color.white.opacity(0.32))
+                    .foregroundStyle(ChromeTheme.active(colorScheme).inkSecondaryColor)
                     .padding(.horizontal, Space.s4)
                     .padding(.vertical, Space.s2)
                     .background(
@@ -284,7 +284,7 @@ struct NewTaskComposerView: View {
 
                 Text("cancel")
                     .typeRamp(.label)
-                    .foregroundStyle(Color.white.opacity(0.32))
+                    .foregroundStyle(ChromeTheme.active(colorScheme).inkSecondaryColor)
             }
             .onTapGesture {
                 store.cancel()

@@ -15,7 +15,7 @@ import SwiftUI
 /// SF Symbols and drawn glyphs are not type: they size with `Font.icon(_:)`.
 ///
 /// `FontSizeLintTests` fails on a font-size literal anywhere else in
-/// `Features/Ghostties`.
+/// `Features/Ghostties` or the fork's `Features/Settings` files.
 enum TypeRole: CaseIterable {
     /// SF Pro 24/32 regular: the composer's query field.
     case title

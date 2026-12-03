@@ -33,7 +33,7 @@ struct GeneralSettingsPane: View {
                 .pickerStyle(.segmented)
             } footer: {
                 Text("Beta gets pre-release builds first. Stable gets only full releases.")
-                    .font(.caption)
+                    .typeRamp(.caption)
                     .foregroundStyle(.secondary)
             }
 
@@ -43,7 +43,7 @@ struct GeneralSettingsPane: View {
                 }
             } footer: {
                 Text("Everything else lives in a Ghostty config file (any standard path, e.g. ~/.config/ghostty/config). Edit it and reload the config.")
-                    .font(.caption)
+                    .typeRamp(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
