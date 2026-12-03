@@ -24,9 +24,8 @@ struct ColorLiteralLintTests {
         "Features/Ghostties/ComposerWitnessCast.swift": 11,  // DEBUG-only palette
         "Features/Ghostties/GraveyardRowExpansionView.swift": 6,
         "Features/Ghostties/HistoryBrowserView.swift": 2,
-        "Features/Ghostties/InboxZoneView.swift": 1,
         "Features/Ghostties/MenuBar/MenuBarIconRenderer.swift": 3,
-        "Features/Ghostties/NewTaskComposerView.swift": 7,
+        "Features/Ghostties/NewTaskComposerView.swift": 5,
         "Features/Ghostties/SessionDetailView.swift": 1,
         "Features/Ghostties/SessionPopoverCard.swift": 6,
         "Features/Ghostties/SidebarColorDialKit.swift": 2,

@@ -48,8 +48,7 @@ struct GraveyardZoneView: View {
         HStack {
             Text("No tasks in the graveyard.")
                 .typeRamp(.caption)
-                .foregroundStyle(Color.secondary)
-                .opacity(0.6)
+                .foregroundStyle(ChromeTheme.active(colorScheme).inkSecondaryColor)
             Spacer(minLength: 0)
         }
         .padding(.horizontal, TaskRowMetrics.horizontalPadding)

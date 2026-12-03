@@ -19,9 +19,24 @@ struct SettingsPreviewStrip<Sidebar: View>: View {
     }
 
     let palette: Palette
+    /// The tallest the sidebar content gets (`SettingsPreviewSidebar.tallestHeight`
+    /// or the sketch's `height`). Constant across the Icons and Text
+    /// options, so the controls below the strip never move.
+    let contentHeight: CGFloat
     @ViewBuilder let sidebar: () -> Sidebar
 
-    static var height: CGFloat { 196 }
+    /// The traffic lights' row: 12 above, 9 tall, 10 below.
+    static var headerTop: CGFloat { 12 }
+    static var lightSize: CGFloat { 9 }
+    static var headerBottom: CGFloat { 10 }
+    static var bottomPadding: CGFloat { 12 }
+
+    /// The strip's height for sidebar content `contentHeight` tall: the
+    /// header, the content whole, and the bottom padding.
+    static func height(contentHeight: CGFloat) -> CGFloat {
+        headerTop + lightSize + headerBottom + contentHeight + bottomPadding
+    }
+
     static var sidebarWidth: CGFloat { 248 }
 
     var body: some View {
@@ -29,18 +44,17 @@ struct SettingsPreviewStrip<Sidebar: View>: View {
             VStack(alignment: .leading, spacing: 0) {
                 trafficLights
                     .padding(.leading, 12)
-                    .padding(.top, 12)
-                    .padding(.bottom, 10)
+                    .padding(.top, Self.headerTop)
+                    .padding(.bottom, Self.headerBottom)
                 sidebar()
                 Spacer(minLength: 0)
             }
-            // A crop: rows past the strip's height are cut, never centred.
-            .frame(width: Self.sidebarWidth, height: Self.height, alignment: .topLeading)
-            .clipped()
+            // As tall as the tallest content, so no option cuts a row.
+            .frame(width: Self.sidebarWidth, height: Self.height(contentHeight: contentHeight), alignment: .topLeading)
             .background(palette.chrome)
             terminal
         }
-        .frame(height: Self.height)
+        .frame(height: Self.height(contentHeight: contentHeight))
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -53,7 +67,7 @@ struct SettingsPreviewStrip<Sidebar: View>: View {
     private var trafficLights: some View {
         HStack(spacing: 6) {
             ForEach(0..<3, id: \.self) { _ in
-                Circle().fill(palette.text.opacity(0.25)).frame(width: 9, height: 9)
+                Circle().fill(palette.text.opacity(0.25)).frame(width: Self.lightSize, height: Self.lightSize)
             }
         }
     }
@@ -115,6 +129,19 @@ struct SettingsPreviewProject: Identifiable {
     let isSelected: Bool
     let threads: [Thread]
 
+    /// The most `sample` ever draws: `sampleLimit` projects, the expanded one
+    /// with a thread per sample status.
+    static let sampleLimit = 3
+    static let sampleStatuses: [SessionStatusGlyphKind] = [.needsInput, .working, .done]
+    static var fullestSample: [SettingsPreviewProject] {
+        (0..<sampleLimit).map { index in
+            SettingsPreviewProject(
+                id: UUID(), name: "", monogram: "", icon: nil, isSelected: index == 0,
+                threads: index == 0 ? sampleStatuses.map { Thread(id: UUID(), name: "", kind: $0) } : []
+            )
+        }
+    }
+
     /// The sidebar's first `limit` projects in its order, `selected` (or
     /// the first) expanded with up to three of its threads. Thread statuses
     /// are a fixed needs-you / working / done sample, so the Text setting
@@ -123,7 +150,7 @@ struct SettingsPreviewProject: Identifiable {
     static func sample(
         model: ProjectsSettingsModel,
         selected: UUID? = nil,
-        limit: Int = 3
+        limit: Int = SettingsPreviewProject.sampleLimit
     ) -> [SettingsPreviewProject] {
         let all = model.projects
         let monograms = ProjectMonogram.monograms(for: all.map(\.name))
@@ -133,7 +160,7 @@ struct SettingsPreviewProject: Identifiable {
             shown = Array(shown.prefix(limit - 1)) + [(all[index], monograms[index])]
         }
         let expanded = selected ?? shown.first?.0.id
-        let kinds: [SessionStatusGlyphKind] = [.needsInput, .working, .done]
+        let kinds = sampleStatuses
         return shown.map { project, monogram in
             let threads = project.id == expanded
                 ? zip(model.store.sessions(for: project.id).prefix(kinds.count), kinds).map {
@@ -161,10 +188,44 @@ struct SettingsPreviewSidebar: View {
 
     @ChromeScheme private var colorScheme
 
+    // Row metrics, shared by the layout below and `height(...)`.
+    private static let stackSpacing: CGFloat = 2
+    private static let headerPadding: CGFloat = 8
+    private static let minHeaderContent: CGFloat = 20
+    private static let rowVerticalPadding: CGFloat = 3
+    private static let lineSpacing: CGFloat = 1
+
+    /// The content's height for one `icons` x `text` option: headers and
+    /// rows at their line boxes.
+    static func height(projects: [SettingsPreviewProject], icons: SidebarRowIcons, text: SidebarRowText) -> CGFloat {
+        let tiles = icons.sidebarTiles()
+        var heights: [CGFloat] = []
+        for project in projects {
+            heights.append(max(tiles.projectTile, minHeaderContent) + headerPadding)
+            for thread in project.threads {
+                var line = TypeRole.body.lineHeight
+                if SessionRowSecondLine.isShown(thread.kind, text: text) {
+                    line += lineSpacing + TypeRole.label.lineHeight
+                }
+                heights.append(line + 2 * rowVerticalPadding)
+            }
+        }
+        return heights.reduce(0, +) + stackSpacing * CGFloat(max(heights.count - 1, 0))
+    }
+
+    /// The tallest `height` over every Icons x Text option for the fullest
+    /// sample (`SettingsPreviewProject.fullestSample`): one constant for
+    /// every pane that hosts the strip.
+    static func tallestHeight(projects: [SettingsPreviewProject] = SettingsPreviewProject.fullestSample) -> CGFloat {
+        SidebarRowIcons.allCases.flatMap { icons in
+            SidebarRowText.allCases.map { height(projects: projects, icons: icons, text: $0) }
+        }.max() ?? 0
+    }
+
     var body: some View {
         let theme = ChromeThemeStore.shared.current ?? ChromeTheme.active(colorScheme)
         let tiles = icons.sidebarTiles()
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: Self.stackSpacing) {
             ForEach(projects) { project in
                 header(project, tiles: tiles, theme: theme)
                 ForEach(project.threads) { thread in
@@ -189,13 +250,13 @@ struct SettingsPreviewSidebar: View {
                 )
             }
             Text(project.name)
-                .font(.system(size: 13, weight: .semibold))
+                .typeRamp(.body, .semibold)
                 .foregroundStyle(Color(theme.ink))
                 .lineLimit(1)
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 6)
-        .frame(height: max(tiles.projectTile, 20) + 8)
+        .frame(height: max(tiles.projectTile, Self.minHeaderContent) + Self.headerPadding)
         .background(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .fill(project.isSelected ? Color(theme.lifted(.container)) : .clear)
@@ -208,14 +269,14 @@ struct SettingsPreviewSidebar: View {
             if tiles.projectTile > 0 {
                 Color.clear.frame(width: tiles.projectTile, height: 1)
             }
-            VStack(alignment: .leading, spacing: 1) {
+            VStack(alignment: .leading, spacing: Self.lineSpacing) {
                 Text(thread.name)
-                    .font(.system(size: 13))
+                    .typeRamp(.body)
                     .foregroundStyle(Color(theme.ink))
                     .lineLimit(1)
                 if secondLine {
                     Text(thread.kind.spokenStatus.prefix(1).uppercased() + thread.kind.spokenStatus.dropFirst())
-                        .font(.system(size: 11))
+                        .typeRamp(.label)
                         .foregroundStyle(theme.inkSecondaryColor)
                         .lineLimit(1)
                 }
@@ -223,12 +284,12 @@ struct SettingsPreviewSidebar: View {
             Spacer(minLength: 4)
             if tiles.threadIcon > 0, let symbol = thread.kind.symbol {
                 Text(symbol)
-                    .font(.system(size: tiles.threadIcon, weight: .semibold))
+                    .font(.icon(tiles.threadIcon, weight: .semibold))
                     .foregroundStyle(theme.inkSecondaryColor)
             }
         }
         .padding(.horizontal, 6)
-        .padding(.vertical, 3)
+        .padding(.vertical, Self.rowVerticalPadding)
     }
 }
 
@@ -238,14 +299,24 @@ struct SettingsPreviewSidebarSketch: View {
     let ink: Color
     let inkSecondary: Color
 
+    private static let rowSpacing: CGFloat = 12
+    private static let rowHeight: CGFloat = 18
+    private static let topPadding: CGFloat = 4
+    private static let rowWidths: [(indent: Bool, width: CGFloat)] = [(false, 96), (true, 120), (true, 84), (false, 72), (false, 108)]
+
+    /// The sketch's content height.
+    static var height: CGFloat {
+        topPadding + rowHeight * CGFloat(rowWidths.count) + rowSpacing * CGFloat(rowWidths.count - 1)
+    }
+
     var body: some View {
-        let rows: [(indent: Bool, width: CGFloat)] = [(false, 96), (true, 120), (true, 84), (false, 72), (false, 108)]
-        VStack(alignment: .leading, spacing: 12) {
+        let rows = Self.rowWidths
+        VStack(alignment: .leading, spacing: Self.rowSpacing) {
             ForEach(rows.indices, id: \.self) { index in
                 HStack(spacing: 8) {
                     RoundedRectangle(cornerRadius: 4, style: .continuous)
                         .fill(rows[index].indent ? .clear : inkSecondary.opacity(0.5))
-                        .frame(width: 18, height: 18)
+                        .frame(width: Self.rowHeight, height: Self.rowHeight)
                     Capsule()
                         .fill(rows[index].indent ? inkSecondary : ink)
                         .frame(width: rows[index].width, height: 7)
@@ -253,6 +324,6 @@ struct SettingsPreviewSidebarSketch: View {
             }
         }
         .padding(.horizontal, 14)
-        .padding(.top, 4)
+        .padding(.top, Self.topPadding)
     }
 }
