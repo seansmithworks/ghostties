@@ -1473,7 +1473,7 @@ struct ComposerSingleLineStyleTests {
     /// (allowlisted in `SpacingLintTests`). The dial still tunes it.
     @Test func composerWitnessGapDefaultsToSix() {
         let suite = UserDefaults(suiteName: "ghostties.witnessGap.default.test.\(UUID().uuidString)")!
-        #expect(ComposerWitnessGap.gap(defaults: suite) == 8)
+        #expect(ComposerWitnessGap.gap(defaults: suite) == 6)
     }
 
     @Test func composerWitnessGapReadsStoredValue() {
