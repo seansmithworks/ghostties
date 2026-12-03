@@ -166,6 +166,12 @@ final class HoverApprovalsInlineGateTests: PrivateDefaultsTestCase {
         return text(in: render(list, size: CGSize(width: width, height: 420)))
     }
 
+    /// `shown` without the project header's count ("1 needs you", "2 need
+    /// you"), so a probe for the row subtitle "needs you" reads the row only.
+    private func withoutHeaderCount(_ shown: String) -> String {
+        shown.replacingOccurrences(of: #"\d+ needs? you"#, with: "", options: .regularExpression)
+    }
+
     /// Control: the reader sees the rows at all, so a red below is the
     /// feature missing, not the reader blind. Green on the base.
     func testHarnessReadsTheRows() {
@@ -181,7 +187,7 @@ final class HoverApprovalsInlineGateTests: PrivateDefaultsTestCase {
     func testBoundedRowSubtitleIsTheQuestion() {
         let shown = listText([bash])
         XCTAssertTrue(shown.contains("run npm test?"), "bounded row subtitle must be \"Run npm test?\"; list shows \(shown.debugDescription)")
-        XCTAssertFalse(shown.contains("needs you"), "the question replaces \"needs you\" as the subtitle; list shows \(shown.debugDescription)")
+        XCTAssertFalse(withoutHeaderCount(shown).contains("needs you"), "the question replaces \"needs you\" as the subtitle; list shows \(shown.debugDescription)")
     }
 
     // MARK: - (h) a freeform row's subtitle is its question; no text falls back
@@ -189,13 +195,13 @@ final class HoverApprovalsInlineGateTests: PrivateDefaultsTestCase {
     func testFreeformRowSubtitleIsTheQuestion() {
         let shown = listText([ask])
         XCTAssertTrue(shown.contains("which env name?"), "freeform row subtitle must be \"Which env name?\"; list shows \(shown.debugDescription)")
-        XCTAssertFalse(shown.contains("needs you"), "the question replaces \"needs you\"; list shows \(shown.debugDescription)")
+        XCTAssertFalse(withoutHeaderCount(shown).contains("needs you"), "the question replaces \"needs you\"; list shows \(shown.debugDescription)")
     }
 
     func testNeedsYouRowWithNoQuestionTextFallsBackToNeedsYou() {
         let shown = listText([noQ])
         XCTAssertTrue(shown.contains("release notes"), "control: the row renders; list shows \(shown.debugDescription)")
-        XCTAssertTrue(shown.contains("needs you"), "no question text: subtitle falls back to \"needs you\"; list shows \(shown.debugDescription)")
+        XCTAssertTrue(withoutHeaderCount(shown).contains("needs you"), "no question text: subtitle falls back to \"needs you\"; list shows \(shown.debugDescription)")
         XCTAssertTrue(shown.contains("answer in terminal"), "a needs-you row with no question still gets the inline \"Answer in terminal\"; list shows \(shown.debugDescription)")
         XCTAssertFalse(shown.contains("approve"), "never an Approve without a bounded prompt; list shows \(shown.debugDescription)")
     }

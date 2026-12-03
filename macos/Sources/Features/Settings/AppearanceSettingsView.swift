@@ -48,7 +48,7 @@ struct AppearanceSettingsView: View {
                 .pickerStyle(.segmented)
                 .disabled(model.modeLockedByConfig)
                 if let note = model.modeLockedNote {
-                    Text(note).font(.caption).foregroundStyle(.secondary)
+                    Text(note).typeRamp(.caption).foregroundStyle(.secondary)
                 }
             }
 
@@ -434,9 +434,9 @@ private struct SetByConfigBanner: View {
             Image(systemName: "gearshape")
                 .foregroundStyle(.secondary)
             VStack(alignment: .leading, spacing: 4) {
-                Text("Set by your config").font(.headline)
+                Text("Set by your config").typeRamp(.body, .medium)
                 Text("Your config sets background, foreground or palette directly. Those lines win over any theme, so the choices below are off until you remove them.")
-                    .font(.callout)
+                    .typeRamp(.label)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }

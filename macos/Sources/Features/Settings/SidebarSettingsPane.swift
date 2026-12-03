@@ -43,7 +43,7 @@ struct SidebarSettingsPane: View {
                 Text("Rows")
             } footer: {
                 Text("Standard puts a second line under a thread only when it needs you or hit an error. Detailed puts it under every thread.")
-                    .font(.caption)
+                    .typeRamp(.caption)
                     .foregroundStyle(.secondary)
             }
 

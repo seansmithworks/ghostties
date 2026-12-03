@@ -7,22 +7,21 @@ import Foundation
 /// loaded after it (the user's config, CLI args, `config-file` includes)
 /// still overrides any key set here.
 enum GhosttiesConfigDefaults {
-    /// Terminal text padding inside the floating card (round 6, Flow 07:
-    /// `flow07.html` layer `r2Ds7p`/"Terminal Card", `padding: 20px` on all
-    /// sides). This is the text inset within the terminal surface —
-    /// separate from `terminalInset`, the 8pt outer card margin (unchanged
-    /// by this round; see `WorkspaceLayout.terminalInset`).
+    /// Terminal look (picked in DialKit's Terminal Type panel, 2026-12):
+    /// SF Mono 14pt, +22% cell height (a 20pt line, even), -2% cell width,
+    /// 24pt text padding on every side, balanced, faint text at 0.7, and
+    /// thickened strokes at strength 10. `calt`/`liga` stay on (Ghostty's
+    /// defaults). The padding is the text inset within the terminal
+    /// surface, separate from `terminalInset`, the 8pt outer card margin
+    /// (`WorkspaceLayout.terminalInset`).
     ///
     /// Terminal theme: the Ghostties pair bundled in
     /// `macos/Resources/ghostty/themes/` (Apple System Colors with the
     /// background set to the card's canvas fill — DESIGN.md "Terminal
     /// theme"). A user `theme =` line loads later and wins.
     ///
-    /// Terminal look (picked in DialKit's Terminal Type panel, 2026-12):
-    /// SF Mono 14pt, +22% cell height (20pt line, even), -2% cell width, 24pt balanced
-    /// padding, faint text at 0.7, thickened strokes at strength 10.
-    /// `calt`/`liga` stay on (Ghostty's defaults). Upstream's Zig defaults
-    /// are untouched; these load under the user's config.
+    /// Upstream's Zig defaults are untouched; these load under the user's
+    /// config.
     static let contents = fontLine + "\n" + rest
 
     /// `font-family` is a list: a user's own `font-family` would APPEND

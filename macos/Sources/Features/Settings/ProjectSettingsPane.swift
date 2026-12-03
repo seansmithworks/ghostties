@@ -63,7 +63,7 @@ struct ProjectSettingsPane: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(caption.title)
                     Text(caption.detail)
-                        .font(.system(size: 11))
+                        .typeRamp(.label)
                         .foregroundStyle(.secondary)
                 }
             }
@@ -74,7 +74,7 @@ struct ProjectSettingsPane: View {
             }
             if let error = model.iconError {
                 Text(error)
-                    .font(.system(size: 11))
+                    .typeRamp(.label)
                     .foregroundStyle(.secondary)
             }
         }

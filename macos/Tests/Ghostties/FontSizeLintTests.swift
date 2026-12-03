@@ -4,7 +4,8 @@ import Testing
 
 /// Font sizes live in one place: `TypeRamp.swift` (DESIGN.md §3). A
 /// `.system(size:)`, `ofSize:` or system text style (`.font(.caption)`)
-/// anywhere else in `Features/Ghostties` fails here. Text takes a role
+/// anywhere else in the fork's UI (`Features/Ghostties`, and the fork's
+/// files in `Features/Settings`) fails here. Text takes a role
 /// (`.typeRamp(.label)`, `Font.ramp`, `TypeRole.nsFont`); an SF Symbol or
 /// drawn glyph sizes with `Font.icon(_:)`.
 ///
@@ -17,12 +18,23 @@ import Testing
 ///
 /// No legacy allowlist: every hit was moved onto the ramp.
 struct FontSizeLintTests {
-    /// The one file allowed to build fonts from sizes.
-    static let exempt: Set<String> = ["TypeRamp.swift"]
+    /// Files the scan skips, relative to `Sources/Features`: the one file
+    /// allowed to build fonts from sizes, and upstream Ghostty's own
+    /// Settings files, which the fork doesn't restyle.
+    static let exempt: Set<String> = [
+        "Ghostties/TypeRamp.swift",
+        "Settings/ConfigurationErrorsView.swift",
+        "Settings/ConfigurationErrorsController.swift",
+    ]
 
-    private static let featureRoot = URL(fileURLWithPath: #filePath)
+    private static let featuresRoot = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        .appendingPathComponent("Sources/Features/Ghostties")
+        .appendingPathComponent("Sources/Features")
+
+    /// The fork's UI directories the scan covers, under `featuresRoot`.
+    static let scannedDirectories = ["Ghostties", "Settings"]
+
+    private static var featureRoot: URL { featuresRoot.appendingPathComponent("Ghostties") }
 
     /// `.system(size:`, `systemFont(ofSize:` and friends, SwiftUI's fixed
     /// text styles used as a font, and `.icon(` with an odd literal. `\s`
@@ -32,19 +44,21 @@ struct FontSizeLintTests {
     )
 
     private static func hits() throws -> [String] {
-        let root = featureRoot
-        let enumerator = try #require(FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil))
+        let root = featuresRoot
         var found: [String] = []
-        for case let url as URL in enumerator where url.pathExtension == "swift" {
-            let relative = String(url.path.dropFirst(root.path.count + 1))
-            guard !exempt.contains(relative) else { continue }
-            let code = withoutComments(try String(contentsOf: url, encoding: .utf8))
-            let lines = code.components(separatedBy: "\n")
-            let ns = code as NSString
-            for match in pattern.matches(in: code, range: NSRange(location: 0, length: ns.length)) {
-                let lineIndex = ns.substring(to: match.range.location).filter { $0 == "\n" }.count
-                let line = lines[lineIndex].trimmingCharacters(in: .whitespaces)
-                found.append("\(relative):\(lineIndex + 1): \(line)")
+        for directory in scannedDirectories {
+            let enumerator = try #require(FileManager.default.enumerator(at: root.appendingPathComponent(directory), includingPropertiesForKeys: nil))
+            for case let url as URL in enumerator where url.pathExtension == "swift" {
+                let relative = String(url.path.dropFirst(root.path.count + 1))
+                guard !exempt.contains(relative) else { continue }
+                let code = withoutComments(try String(contentsOf: url, encoding: .utf8))
+                let lines = code.components(separatedBy: "\n")
+                let ns = code as NSString
+                for match in pattern.matches(in: code, range: NSRange(location: 0, length: ns.length)) {
+                    let lineIndex = ns.substring(to: match.range.location).filter { $0 == "\n" }.count
+                    let line = lines[lineIndex].trimmingCharacters(in: .whitespaces)
+                    found.append("\(relative):\(lineIndex + 1): \(line)")
+                }
             }
         }
         return found.sorted()
