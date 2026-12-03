@@ -1294,8 +1294,10 @@ struct MorphTileFace: View, Animatable {
         .overlay(alignment: .topTrailing) {
             if let badgeCount {
                 let style = RailCountBadge.style(selected: isSelectedProject, colorScheme: colorScheme)
+                // The capsule is the box: the role's font without its 16pt
+                // line box, which would stretch a one-digit badge to 15×16.
                 Text("\(badgeCount)")
-                    .typeRamp(.caption, .medium)
+                    .font(.ramp(.caption, .medium))
                     .monospacedDigit()
                     .foregroundStyle(style.text)
                     .padding(.horizontal, 3)
