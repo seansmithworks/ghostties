@@ -302,6 +302,23 @@ An 8pt grid with 4pt fine steps. Every padding, gap and inset is a token from `S
 
 **Not on the 8pt grid yet (4pt multiples, left alone):** row and title-bar heights of 28 (`titlebarSpacerHeight`, `terminalTitleBarHeight`, the templates row, `SessionRow`), `sidebarRailWidth` 60, `HistoryBrowserView` pin slot 20, browser pill 20. Corner radii and shadow values are out of scope for this ramp (§6, §7).
 
+### Radius ramp
+
+Four steps. Every corner radius is a token from `RadiusRamp.swift`, named for its value:
+
+| Token | pt | Use |
+| --- | --- | --- |
+| `Radius.r4` | 4 | Badges, chips, keycaps, small marks |
+| `Radius.r6` | 6 | Controls and rows (the native macOS control radius), thumbnails |
+| `Radius.r8` | 8 | Cards and fields |
+| `Radius.r12` | 12 | Panels, sheets, popovers |
+
+- **Concentric nesting:** outer radius = inner radius + the padding between them. Derive it (`ThemeCardMetrics.cornerRadius + Space.s4`) rather than picking a new number; round to the nearest step when it lands between.
+- **Not radii:** `Capsule`, `Circle`, half-height pills (`height / 2`) and `style: .continuous` stay as they are. Zero (square) is allowed.
+- **Off the ramp, allowlisted with a reason:** the window corner (20, matched to macOS), the tray capsule (32), the single-line composer pill (16, a DialKit default). Shadow blur, glow and physics radii aren't corners.
+
+`RadiusLintTests` fails on a corner-radius literal in `Features/Ghostties` or the fork's `Features/Settings` files outside `RadiusRamp.swift`, and on a radius-named constant set to a number.
+
 ## 6. Depth & Elevation
 
 Three shadow levels.
