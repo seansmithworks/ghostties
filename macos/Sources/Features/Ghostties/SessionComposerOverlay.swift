@@ -93,7 +93,7 @@ struct SessionComposerOverlay: View {
                     defaults: composerDefaultsForTesting ?? AppDefaults.store,
                     onChange: { composerStore.focusSearchFieldTrigger = true }
                 )
-                .padding(12)
+                .padding(Space.s12)
             }
         }
         #endif
@@ -182,7 +182,7 @@ struct ComposerContainerFit: Equatable {
 /// state, so the clamp is testable without rendering.
 enum ComposerVerticalAnchor {
     /// Room left under a full Resume list when the window is short.
-    static let defaultBottomMargin: CGFloat = 24
+    static let defaultBottomMargin: CGFloat = Space.s24
 
     /// The most height the list under the field may take: from its top
     /// edge (`listTopY`, from the container's top) down to `bottomMargin`

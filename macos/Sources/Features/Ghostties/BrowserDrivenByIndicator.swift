@@ -9,8 +9,8 @@ enum BrowserDrivenBy {
     static let ringWidth: CGFloat = 3
     static let pillStrokeWidth: CGFloat = 1.25
     static let pillFillOpacity: CGFloat = 0.12
-    static let pillHorizontalPadding: CGFloat = 8
-    static let pillHeight: CGFloat = 18
+    static let pillHorizontalPadding: CGFloat = Space.s8
+    static let pillHeight: CGFloat = 20
     static let pillMaxWidth: CGFloat = 200
 
     static func label(for name: String) -> String { "Driven by \(name)" }

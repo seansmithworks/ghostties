@@ -116,7 +116,7 @@ struct ProjectTemplatesSection: View {
     private static let rowHeight: CGFloat = 28
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: Space.s4) {
             Text("Templates \u{00B7} shared across projects")
                 .typeRamp(.label, .medium)
                 .foregroundStyle(.secondary)
@@ -136,7 +136,7 @@ struct ProjectTemplatesSection: View {
             Text("Changes here apply immediately.")
                 .typeRamp(.label)
                 .foregroundStyle(ChromeTheme.active(colorScheme).inkSecondaryColor)
-                .padding(.top, 2)
+                .padding(.top, Space.s2)
         }
         .sheet(item: $templateToEdit) { template in
             TemplateEditForm(template: template, isNewlyCreated: templateToEditIsFresh)
@@ -187,7 +187,7 @@ struct ProjectTemplatesSection: View {
     private func row(for template: AgentTemplate) -> some View {
         let isPinned = composerStore.pinnedTemplateIds.contains(template.id)
         let actions = TemplateManagement.actions(for: template, isPinned: isPinned)
-        return HStack(spacing: 6) {
+        return HStack(spacing: Space.s8) {
             Text(template.name)
                 .typeRamp(.body)
                 .lineLimit(1)
@@ -262,7 +262,7 @@ struct ProjectTemplatesSection: View {
             newTemplateName = ""
             isAddingTemplate = true
         } label: {
-            HStack(spacing: 6) {
+            HStack(spacing: Space.s8) {
                 Image(systemName: "plus")
                     .font(.icon(10, weight: .medium))
                 Text("New template")
@@ -277,7 +277,7 @@ struct ProjectTemplatesSection: View {
     }
 
     private var newTemplateField: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: Space.s8) {
             Image(systemName: "plus")
                 .font(.icon(10, weight: .medium))
                 .foregroundStyle(.secondary)

@@ -755,8 +755,8 @@ struct RecentsListView: View {
                     } preview: {
                         Text(group.name.uppercased())
                             .typeRamp(.caption, .medium)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
+                            .padding(.horizontal, Space.s8)
+                            .padding(.vertical, Space.s4)
                             .background(.ultraThinMaterial)
                             .clipShape(RoundedRectangle(cornerRadius: 6))
                     }
@@ -1264,7 +1264,7 @@ struct RecentsListView: View {
     // MARK: - Empty State
 
     private var emptyState: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: Space.s12) {
             GhostCharacterView(character: .blinky, color: Color(.tertiaryLabelColor))
                 .frame(width: 48, height: 48)
 

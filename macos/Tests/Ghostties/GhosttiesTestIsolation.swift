@@ -145,8 +145,10 @@ struct SidebarLockedDefaultsTests {
         #expect(SidebarDialTuning.rowSubtitleSize(defaults: d) == 12)
         #expect(SidebarDialTuning.rowGhostSize(defaults: d) == 16)
         #expect(SidebarDialTuning.rowLeadingPadding(defaults: d) == 4)
-        #expect(SidebarDialTuning.rowTrailingPadding(defaults: d) == 20)
-        #expect(SidebarDialTuning.groupCardInset(defaults: d) == 6)
+        // Spacing ramp (2026-12-03): the tuned 20 / 6 moved onto the 8pt
+        // grid (SpaceRamp.swift, DESIGN.md §5); the dials still tune them.
+        #expect(SidebarDialTuning.rowTrailingPadding(defaults: d) == 16)
+        #expect(SidebarDialTuning.groupCardInset(defaults: d) == 4)
         // Tiles on the 8pt grid (Sean, 2026-10-10): sidebar 32 / glyph 16,
         // rail 40 / glyph 16, text 14 in both (the even ramp, 2026-12-02).
         #expect(SidebarDialTuning.sidebarProjectTileSize(defaults: d) == 32)

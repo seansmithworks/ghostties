@@ -31,7 +31,7 @@ struct SidebarMorphMetricsTests {
         #expect(card.maxX == 260, "list x 256, card 4pt past it")
         #expect(card.verticalInset == 4, "4pt below the last row's frame, the plate's box")
         #expect(card.chipTrim == 0, "the plate is the whole row: the bottom is unionMaxY + 4")
-        #expect(card.topInset == 6, "the top edge is unchanged")
+        #expect(card.topInset == 4, "the top edge is the card inset (6 -> 4 on the spacing ramp, 2026-12-03)")
         #expect(card.cornerRadius == 12)
     }
 

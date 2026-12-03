@@ -57,12 +57,12 @@ struct TemplateEditForm: View {
     @State private var agentAdditionalFlags: String = ""
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: Space.s12) {
             Text("Edit Template")
                 .typeRamp(.body, .medium)
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: Space.s8) {
                     field("Name") {
                         TextField("Template name", text: $name)
                             .textFieldStyle(.roundedBorder)
@@ -115,7 +115,7 @@ struct TemplateEditForm: View {
                     .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
             }
         }
-        .padding(20)
+        .padding(Space.s24)
         .frame(width: 340)
         .onAppear {
             name = template.name
@@ -145,7 +145,7 @@ struct TemplateEditForm: View {
     // MARK: - Agent Configuration Section
 
     private var agentConfigSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: Space.s8) {
             sectionHeader("Agent Configuration")
 
             field("Model") {
@@ -160,7 +160,7 @@ struct TemplateEditForm: View {
             }
 
             field("System Prompt") {
-                HStack(spacing: 4) {
+                HStack(spacing: Space.s4) {
                     TextField("Path to .md file", text: $agentSystemPromptFile)
                         .textFieldStyle(.roundedBorder)
                     Button("Browse") {
@@ -219,11 +219,11 @@ struct TemplateEditForm: View {
             .typeRamp(.caption, .medium)
             .foregroundStyle(.secondary)
             .textCase(.uppercase)
-            .padding(.top, 4)
+            .padding(.top, Space.s4)
     }
 
     private func field<Content: View>(_ label: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: Space.s4) {
             Text(label)
                 .typeRamp(.label, .medium)
                 .foregroundStyle(.secondary)

@@ -38,7 +38,7 @@ struct OnboardingSheet: View {
             Divider()
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: Space.s12) {
                     Text("Use the sidebar to manage multiple repos, agent threads, and terminals, all in one window.")
                         .typeRamp(.body)
                         .foregroundStyle(.primary)
@@ -51,8 +51,8 @@ struct OnboardingSheet: View {
                         .typeRamp(.label)
                         .foregroundStyle(.secondary)
 
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack(spacing: 4) {
+                    VStack(alignment: .leading, spacing: Space.s4) {
+                        HStack(spacing: Space.s4) {
                             Text("Feedback:")
                                 .typeRamp(.label)
                                 .foregroundStyle(.secondary)
@@ -60,7 +60,7 @@ struct OnboardingSheet: View {
                                 .typeRamp(.label)
                         }
 
-                        HStack(spacing: 4) {
+                        HStack(spacing: Space.s4) {
                             Text("GitHub:")
                                 .typeRamp(.label)
                                 .foregroundStyle(.secondary)
@@ -73,7 +73,7 @@ struct OnboardingSheet: View {
                         .typeRamp(.caption)
                         .foregroundStyle(ChromeTheme.active(colorScheme).inkSecondaryColor)
                 }
-                .padding(20)
+                .padding(Space.s24)
             }
 
             Divider()
@@ -84,7 +84,7 @@ struct OnboardingSheet: View {
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: Space.s4) {
             Text("Welcome to Ghostties")
                 .typeRamp(.heading, .semibold)
 
@@ -92,8 +92,8 @@ struct OnboardingSheet: View {
                 .typeRamp(.label)
                 .foregroundStyle(.secondary)
         }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 14)
+        .padding(.horizontal, Space.s24)
+        .padding(.vertical, Space.s12)
     }
 
     private var footer: some View {
@@ -104,8 +104,8 @@ struct OnboardingSheet: View {
             }
             .keyboardShortcut(.defaultAction)
         }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 12)
+        .padding(.horizontal, Space.s24)
+        .padding(.vertical, Space.s12)
     }
 }
 

@@ -18,7 +18,7 @@ struct NeedsYouZoneView: View {
 
     /// Reserved minimum height when the zone is empty. Keeps the divider
     /// below from walking up the sidebar when the list clears out.
-    private let emptyHeight: CGFloat = 30
+    private let emptyHeight: CGFloat = 32
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -41,7 +41,7 @@ struct NeedsYouZoneView: View {
                 }
             }
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, Space.s4)
     }
 
     // MARK: - Header
@@ -50,7 +50,7 @@ struct NeedsYouZoneView: View {
     /// tinted terracotta per the mock — reads as `————— NEEDS YOU —————`.
     /// The far right carries a monospaced count so scanning is quick.
     private var header: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Space.s8) {
             Rectangle()
                 .fill(WorkspaceLayout.waitingTerracotta.opacity(0.22))
                 .frame(maxWidth: .infinity, maxHeight: 1)
@@ -70,17 +70,17 @@ struct NeedsYouZoneView: View {
                 .fixedSize()
         }
         .padding(.horizontal, TaskRowMetrics.horizontalPadding)
-        .padding(.vertical, 6)
+        .padding(.vertical, Space.s4)
     }
 
     // MARK: - Empty state
 
     private var emptyState: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: Space.s8) {
             ZStack {
                 Circle()
                     .fill(Color.primary.opacity(0.05))
-                    .frame(width: 14, height: 14)
+                    .frame(width: 16, height: 16)
                 Image(systemName: "checkmark")
                     .font(.icon(8, weight: .semibold))
                     .foregroundStyle(Color(nsColor: .tertiaryLabelColor))

@@ -39,7 +39,7 @@ struct GraveyardZoneView: View {
                 graveyardDoneLane(tasks: taskStore.done)
             }
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, Space.s4)
     }
 
     // MARK: - Empty state
@@ -52,13 +52,13 @@ struct GraveyardZoneView: View {
             Spacer(minLength: 0)
         }
         .padding(.horizontal, TaskRowMetrics.horizontalPadding)
-        .padding(.vertical, 8)
+        .padding(.vertical, Space.s8)
     }
 
     // MARK: - Zone header
 
     private var header: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: Space.s4) {
             Text("Graveyard".uppercased())
                 .typeRamp(.label, .medium)
                 .foregroundStyle(ChromeTheme.active(colorScheme).inkSecondaryColor)
@@ -66,7 +66,7 @@ struct GraveyardZoneView: View {
             Spacer(minLength: 0)
         }
         .padding(.horizontal, TaskRowMetrics.horizontalPadding)
-        .padding(.vertical, 6)
+        .padding(.vertical, Space.s4)
     }
 
     private func toggle(_ status: TaskStatus) {
@@ -87,11 +87,11 @@ struct GraveyardZoneView: View {
         return VStack(alignment: .leading, spacing: 0) {
             // Lane header — same treatment as other lanes
             Button(action: { toggle(.done) }, label: {
-                HStack(spacing: 8) {
+                HStack(spacing: Space.s8) {
                     Text(isLaneExpanded ? "▾" : "▸")
                         .typeRamp(.monoCaption)
                         .foregroundStyle(Color.primary.opacity(0.28))
-                        .frame(width: 10)
+                        .frame(width: 8)
 
                     Text("Done")
                         .typeRamp(.label, .medium)

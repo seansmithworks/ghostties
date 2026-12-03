@@ -31,7 +31,7 @@ struct SidebarCalloutCard: View {
             Button(action: onDismiss) {
                 Image(systemName: "xmark")
                     .font(.icon(8, weight: .semibold))
-                    .frame(width: 18, height: 18)
+                    .frame(width: 16, height: 16)
                     .background(
                         RoundedRectangle(cornerRadius: 4)
                             .fill(isCloseHovered ? Color.primary.opacity(0.10) : .clear)
@@ -43,8 +43,8 @@ struct SidebarCalloutCard: View {
             .accessibilityLabel("Dismiss notice")
         }
         .padding(.leading, WorkspaceLayout.sidebarRowLeadingPadding)
-        .padding(.trailing, 8)
-        .padding(.vertical, 8)
+        .padding(.trailing, Space.s8)
+        .padding(.vertical, Space.s8)
         .background(
             RoundedRectangle(cornerRadius: 8)
                 .fill(WorkspaceLayout.waitingTerracotta.opacity(0.10))

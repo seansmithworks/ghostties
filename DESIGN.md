@@ -278,11 +278,29 @@ terminalInset:          8pt  (all sides, pinned mode)
 overlayTriggerWidth:    10pt
 ```
 
-### Spacing scale (4pt base)
+### Spacing ramp (8pt grid)
 
-Valid values only: `4, 8, 12, 16, 24, 32, 48, 64`
+An 8pt grid with 4pt fine steps. Every padding, gap and inset is a token from `SpaceRamp.swift`, named for its value:
 
-Never use arbitrary values (13pt, 22pt, 7pt, etc.).
+| Token | pt | Use |
+| --- | --- | --- |
+| `Space.s2` | 2 | Micro: inside chips and badges only |
+| `Space.s4` | 4 | Fine: tight stacks, text runs on one line, inside rows and fields |
+| `Space.s8` | 8 | Icon to label, row insets, between blocks |
+| `Space.s12` | 12 | Fine: bar padding (sheet headers and footers), card padding |
+| `Space.s16` | 16 | Section gaps, list insets, row indents |
+| `Space.s24` | 24 | Sheet, popover and empty-state padding |
+| `Space.s32` / `s40` / `s48` / `s64` | 32–64 | Large layout gaps and margins |
+
+- **Hairlines stay numbers:** 0, 0.5 and 1 (strokes, dividers, optical 1pt nudges).
+- **Sizes aren't tokens** (a sheet is 420 wide) but land on multiples of 4, preferring 8. A 2pt bar is allowed.
+- **Type is separate:** sizes and line heights live in `TypeRamp.swift` (§3). Text line heights (16, 20, 24) plus ramp padding keep control heights on the grid: a 16pt label with `s4` above and below is 24.
+- **Picking between two tokens** (the old 6, 10, 14, 20): padding inside rows, chips and bars rounds down; an icon-to-label gap and a gap between blocks is `s8`; sheet, card and empty-state padding rounds up.
+- **DialKit dials** keep their ranges; their defaults are tokens.
+
+`SpacingLintTests` fails on a spacing literal anywhere in `Features/Ghostties` outside `SpaceRamp.swift`, on a spacing-named constant set to a number, and on a literal frame size off the 4pt grid.
+
+**Not on the 8pt grid yet (4pt multiples, left alone):** row and title-bar heights of 28 (`titlebarSpacerHeight`, `terminalTitleBarHeight`, the templates row, `SessionRow`), `sidebarRailWidth` 60, `HistoryBrowserView` pin slot 20, browser pill 20. Corner radii and shadow values are out of scope for this ramp (§6, §7).
 
 ## 6. Depth & Elevation
 

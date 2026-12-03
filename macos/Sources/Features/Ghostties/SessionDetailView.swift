@@ -25,7 +25,7 @@ struct SessionRow: View {
     @State private var isHovered = false
 
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: Space.s4) {
             if isEditing {
                 TextField("Session name", text: $editingName)
                     .typeRamp(.body)
@@ -80,7 +80,7 @@ struct SessionRow: View {
             SessionStatusGlyph(kind: indicatorState.statusGlyphKind, size: SidebarDialTuning.rowGhostSize())
                 .frame(width: SidebarDialTuning.rowGhostSize(), height: SidebarDialTuning.rowGhostSize())
         }
-        .padding(.horizontal, 8)
+        .padding(.horizontal, Space.s8)
         .frame(height: 28)
         .background(
             RoundedRectangle(cornerRadius: 6)
