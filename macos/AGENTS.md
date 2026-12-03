@@ -8,7 +8,7 @@ What it overrides in the upstream section below:
 
 - Build with Xcode, **not** `macos/build.nu` and **not** `zig build` — see the
   root AGENTS.md § Commands. Default `zig` 0.15.2 fails on this machine; it covers
-  building the xcframework with zig 0.16.
+  building the xcframework with zig 0.17.1.
 - The scheme and the built bundle are `Ghostties`, not `Ghostty`, so every
   `Ghostty.app` path below is `Ghostties.app` here.
 
