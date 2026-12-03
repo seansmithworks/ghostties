@@ -1645,9 +1645,13 @@ enum SidebarDialInspector {
     private static var trayShadowCoordinator: FocusedDialKitCoordinator<TrayShadowDialPanel>?
     private static var colorsCoordinator: FocusedDialKitCoordinator<SidebarColorsDialPanel>?
     private static var canvasCoordinator: FocusedDialKitCoordinator<CanvasDialPanel>?
+    private static var terminalTypeCoordinator: FocusedDialKitCoordinator<TerminalTypeDialPanel>?
+
+    private static var started = false
 
     static func start() {
-        guard coordinator == nil else { return }
+        guard !started else { return }
+        started = true
         // A row's `.equatable()` gate can't see a tuning change on its
         // own; poking the store re-renders the sidebar and tray. AppKit
         // geometry (the card's inset constraints) listens for
@@ -1656,12 +1660,22 @@ enum SidebarDialInspector {
             WorkspaceStore.shared.objectWillChange.send()
             NotificationCenter.default.post(name: SidebarDialTuning.didChangeNotification, object: nil)
         }
-        coordinator = SidebarDialKitCoordinator(defaults: SidebarDialTuning.store, onChange: onChange)
-        sidebarListCoordinator = FocusedDialKitCoordinator(defaults: SidebarDialTuning.store, onChange: onChange)
-        railCoordinator = FocusedDialKitCoordinator(defaults: SidebarDialTuning.store, onChange: onChange)
-        trayShadowCoordinator = FocusedDialKitCoordinator(defaults: SidebarDialTuning.store, onChange: onChange)
-        colorsCoordinator = FocusedDialKitCoordinator(defaults: SidebarDialTuning.store, onChange: onChange)
-        canvasCoordinator = FocusedDialKitCoordinator(defaults: SidebarDialTuning.store, onChange: onChange)
+        // Parked panels: only Terminal Type registers by default. Glass &
+        // Layout, Sidebar list, Rail, Tray shadow, Colors and Canvas come
+        // back with GHOSTTIES_DIALKIT_PANELS=all set at launch. Their
+        // tuned values still apply either way (readers use
+        // `SidebarDialTuning.store`, not the coordinators).
+        if ProcessInfo.processInfo.environment["GHOSTTIES_DIALKIT_PANELS"] == "all" {
+            coordinator = SidebarDialKitCoordinator(defaults: SidebarDialTuning.store, onChange: onChange)
+            sidebarListCoordinator = FocusedDialKitCoordinator(defaults: SidebarDialTuning.store, onChange: onChange)
+            railCoordinator = FocusedDialKitCoordinator(defaults: SidebarDialTuning.store, onChange: onChange)
+            trayShadowCoordinator = FocusedDialKitCoordinator(defaults: SidebarDialTuning.store, onChange: onChange)
+            colorsCoordinator = FocusedDialKitCoordinator(defaults: SidebarDialTuning.store, onChange: onChange)
+            canvasCoordinator = FocusedDialKitCoordinator(defaults: SidebarDialTuning.store, onChange: onChange)
+        }
+        // The terminal's look is Ghostty config, so a change reloads it.
+        terminalTypeCoordinator = FocusedDialKitCoordinator(defaults: SidebarDialTuning.store, onChange: { TerminalTypeTuning.scheduleReload() })
+        TerminalTypeTuning.runCaptureSequence()
         DialKitAgent.shared.start(appName: "Ghostties")
     }
 }

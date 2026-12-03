@@ -541,11 +541,7 @@ pub fn init(
             x_dpi,
             y_dpi,
         );
-        if (derived_config.window_padding_balance != .false) {
-            size.balancePadding(explicit, derived_config.window_padding_balance);
-        } else {
-            size.padding = explicit;
-        }
+        size.applyPadding(explicit, derived_config.window_padding_balance);
 
         break :size size;
     };
@@ -2427,7 +2423,7 @@ fn setSelectionAndCopy(self: *Surface, sel: terminal.Selection) !void {
 fn setCellSize(self: *Surface, size: rendererpkg.CellSize) !void {
     // Update our cell size within our size struct
     self.size.cell = size;
-    self.balancePaddingIfNeeded();
+    self.updatePadding();
 
     // Notify the terminal
     self.queueIo(.{ .resize = self.size }, .unlocked);
@@ -2535,7 +2531,7 @@ pub fn sizeCallback(self: *Surface, size: apprt.SurfaceSize) !void {
 fn resize(self: *Surface, size: rendererpkg.ScreenSize) !void {
     // Save our screen size
     self.size.screen = size;
-    self.balancePaddingIfNeeded();
+    self.updatePadding();
 
     // Recalculate our grid size. Because Ghostty supports fluid resizing,
     // its possible the grid doesn't change at all even if the screen size changes.
@@ -2565,13 +2561,14 @@ fn resize(self: *Surface, size: rendererpkg.ScreenSize) !void {
     };
 }
 
-/// Recalculate the balanced padding if needed.
-fn balancePaddingIfNeeded(self: *Surface) void {
-    if (self.config.window_padding_balance == .false) return;
+/// Recalculate the padding from the current config, DPI and balance mode.
+/// Runs on every cell-size change (including config reload) and resize, so
+/// a reloaded `window-padding-x/y` applies whether or not balancing is on.
+fn updatePadding(self: *Surface) void {
     const content_scale = try self.rt_surface.getContentScale();
     const x_dpi = content_scale.x * font.face.default_dpi;
     const y_dpi = content_scale.y * font.face.default_dpi;
-    self.size.balancePadding(self.config.scaledPadding(x_dpi, y_dpi), self.config.window_padding_balance);
+    self.size.applyPadding(self.config.scaledPadding(x_dpi, y_dpi), self.config.window_padding_balance);
 }
 
 /// Called to set the preedit state for character input. Preedit is used

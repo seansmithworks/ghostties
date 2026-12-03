@@ -526,3 +526,43 @@ private struct Oklab {
         return mix(from, to, lo)
     }
 }
+
+/// Ghostty config lines for the terminal-type DialKit's ink cards. Colour
+/// values live here, the one file the colour lint exempts, so the DialKit
+/// writes the same lines without carrying hex literals of its own.
+enum TerminalInkPalette {
+    static let warmCanvas: [String] = [
+        "background = #faf7f3",
+        "foreground = #1a1a1a",
+        "cursor-color = #1a1a1a",
+        "cursor-text = #faf7f3",
+        "selection-background = #f0e9e6",
+        "selection-foreground = #1a1a1a",
+        "palette = 0=#1a1a1a",
+        "palette = 1=#b92d3b",
+        "palette = 2=#2d7d46",
+        "palette = 3=#c97350",
+        "palette = 4=#3f5f94",
+        "palette = 5=#7f5584",
+        "palette = 6=#2c7273",
+        "palette = 7=#7d7873",
+        "palette = 8=#636363",
+        "palette = 9=#dc3545",
+        "palette = 10=#3d8f58",
+        "palette = 11=#9a6c1f",
+        "palette = 12=#5b8def",
+        "palette = 13=#9a6aa0",
+        "palette = 14=#3a8a8b",
+        "palette = 15=#a39d98",
+    ]
+
+    static let weightOfInk: [String] = [
+        "foreground = #4a4643",
+        "background = #faf7f3",
+        "bold-color = #1a1a1a",
+        "cursor-color = #1a1a1a",
+        "palette = 8=#948c86",
+        "palette = 4=#c97350",
+        "minimum-contrast = 1",
+    ]
+}
