@@ -27,7 +27,7 @@ struct AppearanceSettingsView: View {
         Form {
             Section {
                 let preview = model.preview(model.previewThemeName(systemScheme: colorScheme))
-                SettingsPreviewStrip(palette: .theme(preview)) {
+                SettingsPreviewStrip(palette: .theme(preview), contentHeight: SettingsPreviewSidebar.tallestHeight()) {
                     SettingsPreviewSidebarSketch(ink: preview.text, inkSecondary: preview.inkSecondary)
                 }
                 .listRowInsets(EdgeInsets())

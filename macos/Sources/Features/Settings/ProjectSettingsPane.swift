@@ -35,7 +35,10 @@ struct ProjectSettingsPane: View {
         let monogram = sample.first(where: { $0.id == project.id })?.monogram ?? "?"
         return Form {
             Section {
-                SettingsPreviewStrip(palette: .current(colorScheme)) {
+                SettingsPreviewStrip(
+                    palette: .current(colorScheme),
+                    contentHeight: SettingsPreviewSidebar.tallestHeight()
+                ) {
                     SettingsPreviewSidebar(projects: sample, icons: icons, text: text)
                 }
                 .listRowInsets(EdgeInsets())
