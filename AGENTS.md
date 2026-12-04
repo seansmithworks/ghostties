@@ -14,13 +14,14 @@ shipped, or tested here.
 
 ## Commands
 
-> **Default `zig` (0.15.2) fails to link on macOS 26+.** Zig 0.16 works:
-> `/opt/homebrew/opt/zig@0.16` (not on `PATH` by default). Xcode needs
-> `macos/GhosttyKit.xcframework` (gitignored). A fresh worktree lacks it; build it
-> with 0.16 first (about 2 minutes), then run `xcodebuild`:
+> **The build needs Zig 0.17.1** (`build.zig.zon` enforces it; upstream moved
+> to 0.17 in the 2026-12-03 sync). It lives at `~/.local/zig-0.17.1` (not on
+> `PATH`; the default `zig` is 0.15.2 and Homebrew's is 0.16, both too old).
+> Xcode needs `macos/GhosttyKit.xcframework` (gitignored). A fresh worktree
+> lacks it; build it first (about 4 minutes), then run `xcodebuild`:
 >
 > ```sh
-> PATH=/opt/homebrew/opt/zig@0.16/bin:$PATH zig build -Doptimize=Debug -Demit-macos-app=false -Demit-xcframework=true -Dxcframework-target=native
+> PATH=$HOME/.local/zig-0.17.1:$PATH zig build -Doptimize=Debug -Demit-macos-app=false -Demit-xcframework=true -Dxcframework-target=native
 > ```
 >
 > Keep `-Dxcframework-target=native`. The default `universal` writes
@@ -45,7 +46,7 @@ shipped, or tested here.
   the embedded browser
 - **Formatting**: `zig fmt .` · `swiftlint lint --strict --fix` · `prettier -w .`
 
-Zig-only commands, not verified here; they need zig 0.16 on `PATH`:
+Zig-only commands, not verified here; they need zig 0.17.1 on `PATH`:
 `zig build run -Doptimize=ReleaseFast` (build + launch),
 `zig build -Demit-macos-app=false` (Zig only, skips the app bundle),
 `zig build test` (slow; prefer `-Dtest-filter=<name>`).

@@ -8,6 +8,7 @@ pub const ZigTerminal = @import("../Terminal.zig");
 const Action = @import("../stream.zig").Action;
 const osc = @import("../osc.zig");
 const Stream = @import("../stream_terminal.zig").Stream;
+const StreamBoundary = @import("../stream.zig").Boundary;
 const Screen = @import("../Screen.zig");
 const ScreenSet = @import("../ScreenSet.zig");
 const PageList = @import("../PageList.zig");
@@ -15,6 +16,7 @@ const apc = @import("../apc.zig");
 const kitty = @import("../kitty/key.zig");
 const kitty_gfx_c = @import("kitty_graphics.zig");
 const modes = @import("../modes.zig");
+const mouse = @import("../mouse.zig");
 const point = @import("../point.zig");
 const size = @import("../size.zig");
 const device_attributes = @import("../device_attributes.zig");
@@ -27,17 +29,19 @@ const grid_ref_tracked_c = @import("grid_ref_tracked.zig");
 const search_c = @import("search.zig");
 const selection_c = @import("selection.zig");
 const style_c = @import("style.zig");
+const CursorStyle = @import("types.zig").CursorStyle;
 const color = @import("../color.zig");
 const clipboard = @import("../clipboard.zig");
 const kitty_clipboard = @import("../kitty/clipboard.zig");
 const c_io = @import("io.zig");
 const snapshot_core = @import("../snapshot/main.zig");
+const terminal_mem = @import("../mem.zig");
 const Result = @import("result.zig").Result;
 const assert = @import("../../quirks.zig").inlineAssert;
 
 const Handler = @import("../stream_terminal.zig").Handler;
 
-const max_path_bytes = if (builtin.os.tag == .freestanding) 4096 else std.fs.max_path_bytes;
+const max_path_bytes = if (builtin.target.os.tag == .freestanding) 4096 else std.Io.Dir.max_path_bytes;
 
 const log = std.log.scoped(.terminal_c);
 
@@ -107,7 +111,6 @@ pub const ClipboardContent = extern struct {
 ///
 /// C: GhosttyClipboardWrite
 pub const ClipboardWrite = extern struct {
-    size: usize,
     location: clipboard.Location,
     contents: ?[*]const ClipboardContent,
     contents_len: usize,
@@ -126,6 +129,8 @@ pub const ClipboardWriteReply = extern struct {
     size: usize,
     result: clipboard.Write.Status,
     remember: bool,
+
+    pub const sized_base = "remember";
 };
 
 /// C function pointer type for replying to a clipboard write.
@@ -144,6 +149,8 @@ pub const ClipboardReadReply = extern struct {
     available: ?[*]const lib.String,
     available_len: usize,
     remember: bool,
+
+    pub const sized_base = "remember";
 };
 
 /// A synchronous request to read clipboard contents. The embedder answers
@@ -151,7 +158,6 @@ pub const ClipboardReadReply = extern struct {
 ///
 /// C: GhosttyClipboardRead
 pub const ClipboardRead = extern struct {
-    size: usize,
     location: clipboard.Location,
     mimes: ?[*]const lib.String,
     mimes_len: usize,
@@ -173,7 +179,6 @@ pub const ClipboardReadReplyFn = *const fn (*const ClipboardRead, *const Clipboa
 ///
 /// C: GhosttyTerminalDesktopNotification
 pub const DesktopNotification = extern struct {
-    size: usize,
     title: lib.String,
     body: lib.String,
 };
@@ -185,9 +190,86 @@ pub const ProgressState = osc.Command.ProgressReport.State;
 ///
 /// C: GhosttyTerminalProgressReport
 pub const ProgressReport = extern struct {
-    size: usize,
     state: ProgressState,
     progress: i8,
+};
+
+/// C: GhosttyProgramStatusState
+pub const ProgramStatusState = osc.Command.ProgramStatus.State;
+
+/// What a blocked program needs from the user. This matches
+/// `osc.Command.ProgramStatus.Kind` but adds `none` first, because C has
+/// no optional enums and a zeroed value must mean "no kind".
+///
+/// C: GhosttyProgramStatusKind
+pub const ProgramStatusKind = lib.Enum(lib.target, &.{
+    "none",
+    "permission",
+    "question",
+    "auth",
+});
+
+/// A program status report (OSC 7501). Absent text is an empty string,
+/// an absent kind is `none`, and absent progress is -1. See the header
+/// for the meaning of each field.
+///
+/// C: GhosttyTerminalProgramStatus
+pub const ProgramStatus = extern struct {
+    state: ProgramStatusState,
+    kind: ProgramStatusKind,
+    progress: i8,
+    id: lib.String,
+    app: lib.String,
+    title: lib.String,
+    message: lib.String,
+};
+
+/// C: GhosttySemanticPromptKind
+pub const SemanticPromptKind = Handler.SemanticPrompt.Kind;
+
+/// C: GhosttySemanticPromptPromptKind
+pub const SemanticPromptPromptKind = Handler.SemanticPrompt.PromptKind;
+
+/// A shell integration event. See `Handler.SemanticPrompt`.
+///
+/// C: GhosttyTerminalSemanticPrompt
+pub const SemanticPrompt = extern struct {
+    kind: SemanticPromptKind,
+    prompt_kind: SemanticPromptPromptKind,
+    has_exit_code: bool,
+    exit_code: i32,
+    command: lib.String,
+    @"error": lib.String,
+};
+
+/// A request to resize the window's text area to a size in rows and columns.
+///
+/// C: GhosttyTerminalResizeWindowGrid
+pub const ResizeWindowGrid = extern struct {
+    rows: u16,
+    columns: u16,
+};
+
+/// A request from the running program to resize the window.
+///
+/// C: GhosttyTerminalResizeWindow
+pub const ResizeWindow = union(Tag) {
+    grid: ResizeWindowGrid,
+
+    /// C: GhosttyTerminalResizeWindowTag
+    pub const Tag = lib.Enum(lib.target, &.{"grid"});
+
+    const c_union = lib.TaggedUnion(
+        lib.target,
+        @This(),
+        // Padding: the largest variant is 4 bytes. Use [2]u64 (16 bytes)
+        // so that other kinds of resize requests can be added without an
+        // ABI break.
+        .{ .padding = [2]u64 },
+    );
+    pub const C = c_union.C;
+    pub const CValue = c_union.CValue;
+    pub const cval = c_union.cval;
 };
 
 /// A borrowed unsupported string sequence.
@@ -198,14 +280,20 @@ pub const UnknownStringSequence = extern struct {
     content: lib.String,
 };
 
+/// An OSC sequence whose number is not implemented.
+///
+/// C: GhosttyTerminalUnknownOscSequence
+pub const UnknownOscSequence = osc.Command.Unknown.C;
+
 /// An unsupported terminal sequence reported to the C callback.
 ///
 /// C: GhosttyTerminalUnknownSequence
 pub const UnknownSequence = union(Tag) {
     apc: UnknownStringSequence,
+    osc: UnknownOscSequence,
 
     /// C: GhosttyTerminalUnknownSequenceTag
-    pub const Tag = lib.Enum(lib.target, &.{"apc"});
+    pub const Tag = lib.Enum(lib.target, &.{ "apc", "osc" });
 
     const c_union = lib.TaggedUnion(
         lib.target,
@@ -233,15 +321,23 @@ pub const ModeConfig = extern struct {
     }
 };
 
-/// C callback state for terminal effects. Most trampolines are always
-/// installed on the stream handler; they check these fields and no-op when
-/// the corresponding callback is null. The unknown-sequence and
-/// clipboard trampolines are installed dynamically to preserve their
-/// null fast paths (for clipboard_write, a null Zig-level effect makes
-/// Kitty clipboard writes fail up front instead of spooling a
-/// transaction that can never commit; for clipboard_read it keeps
-/// reads denied).
-const Effects = struct {
+/// C callback state for terminal effects.
+///
+/// Most trampolines are always installed on the stream handler. They check
+/// these fields and do nothing when the C callback is null.
+///
+/// A few trampolines are only installed while their C callback is set,
+/// because the stream handler behaves differently when the Zig effect is
+/// null:
+///
+/// - `unknown_sequence`: unknown sequences are skipped without being
+///   captured.
+/// - `clipboard_write`: Kitty clipboard writes fail up front instead of
+///   collecting data for a write that can never finish.
+/// - `clipboard_read`: clipboard reads are denied.
+/// - `program_status`: the OSC 7501 support query gets no reply, so
+///   programs know not to send reports.
+pub const Effects = struct {
     userdata: ?*anyopaque = null,
     write_pty: ?WritePtyFn = null,
     bell: ?BellFn = null,
@@ -253,11 +349,15 @@ const Effects = struct {
     title_changed: ?TitleChangedFn = null,
     pwd_changed: ?PwdChangedFn = null,
     progress_report: ?ProgressReportFn = null,
+    program_status: ?ProgramStatusFn = null,
+    semantic_prompt: ?SemanticPromptFn = null,
+    reset: ?ResetFn = null,
     size_cb: ?SizeFn = null,
     clipboard_write: ?ClipboardWriteFn = null,
     clipboard_read: ?ClipboardReadFn = null,
     unknown_sequence: ?UnknownSequenceFn = null,
     render_hold: ?RenderHoldFn = null,
+    resize_window: ?ResizeWindowFn = null,
 
     /// Scratch buffer for DA1 feature codes. The device attributes
     /// trampoline converts C feature codes into this buffer and returns
@@ -308,11 +408,25 @@ const Effects = struct {
     /// C function pointer type for the render_hold callback.
     pub const RenderHoldFn = *const fn (Terminal, ?*anyopaque, bool) callconv(lib.calling_conv) void;
 
+    /// C function pointer type for the resize_window callback.
+    pub const ResizeWindowFn = *const fn (Terminal, ?*anyopaque, *const ResizeWindow.C) callconv(lib.calling_conv) void;
+
     /// C function pointer type for the pwd_changed callback.
     pub const PwdChangedFn = *const fn (Terminal, ?*anyopaque) callconv(lib.calling_conv) void;
 
     /// C function pointer type for the progress_report callback.
     pub const ProgressReportFn = *const fn (Terminal, ?*anyopaque, *const ProgressReport) callconv(lib.calling_conv) void;
+
+    /// C function pointer type for the program_status callback. The report
+    /// and its strings are borrowed for the callback duration.
+    pub const ProgramStatusFn = *const fn (Terminal, ?*anyopaque, *const ProgramStatus) callconv(lib.calling_conv) void;
+
+    /// C function pointer type for the semantic_prompt callback. The event
+    /// and its strings are borrowed for the callback duration.
+    pub const SemanticPromptFn = *const fn (Terminal, ?*anyopaque, *const SemanticPrompt) callconv(lib.calling_conv) void;
+
+    /// C function pointer type for the reset callback.
+    pub const ResetFn = *const fn (Terminal, ?*anyopaque) callconv(lib.calling_conv) void;
 
     /// C function pointer type for the unknown_sequence callback. The request
     /// and its content are borrowed for the callback duration.
@@ -321,15 +435,18 @@ const Effects = struct {
     /// C function pointer type for the size callback. Used by XTWINOPS queries
     /// and VT-driven mode 2048 enable reports. Returns true and fills out_size
     /// if size is available, or false to suppress the XTWINOPS response or
-    /// mode 2048 report.
+    /// mode 2048 report. The library zeroes out_size before the call.
     pub const SizeFn = *const fn (Terminal, ?*anyopaque, *size_report.Size) callconv(lib.calling_conv) bool;
 
     /// C function pointer type for the device_attributes callback.
     /// Returns true and fills out_attrs if attributes are available,
-    /// or returns false to silently ignore the query.
+    /// or returns false to silently ignore the query. The library zeroes
+    /// out_attrs before the call.
     pub const DeviceAttributesFn = *const fn (Terminal, ?*anyopaque, *CDeviceAttributes) callconv(lib.calling_conv) bool;
 
-    /// C-compatible device attributes struct.
+    /// C-compatible device attributes struct. This struct is frozen. A
+    /// later version that needs more fields adds a new callback and
+    /// struct instead of changing this one.
     /// C: GhosttyDeviceAttributes
     pub const CDeviceAttributes = extern struct {
         primary: Primary,
@@ -395,7 +512,6 @@ const Effects = struct {
 
         const ctx: ClipboardWriteCtx = .{ .write = write };
         const request: ClipboardWrite = .{
-            .size = @sizeOf(ClipboardWrite),
             .location = write.location,
             .contents = if (contents.len > 0) contents.ptr else null,
             .contents_len = contents.len,
@@ -414,6 +530,7 @@ const Effects = struct {
     ) callconv(lib.calling_conv) void {
         const ctx: *const ClipboardWriteCtx = @ptrCast(@alignCast(request.ctx));
         const write = ctx.write;
+        if (!lib.sizedCheck(.input, reply)) return write.reply(.unsupported);
         switch (reply.result) {
             .success => write.reply(.{ .success = .{ .remember = reply.remember } }),
             .denied => write.reply(.denied),
@@ -437,8 +554,9 @@ const Effects = struct {
         // Requests carry a handful of MIME types, so keep the common case
         // allocation-free. On OOM the request goes unanswered and the
         // handler replies with an empty clipboard.
-        var sfa = std.heap.stackFallback(128, wrapper.terminal.gpa());
-        const alloc = sfa.get();
+        var sfa_buf: [128]u8 = undefined;
+        var sfa: std.heap.BufferFirstAllocator = .init(&sfa_buf, wrapper.terminal.gpa());
+        const alloc = sfa.allocator();
         const mimes = alloc.alloc(lib.String, read.mimes.len) catch {
             log.warn("out of memory converting clipboard read request", .{});
             return;
@@ -448,7 +566,6 @@ const Effects = struct {
 
         const ctx: ClipboardReadCtx = .{ .read = read, .wrapper = wrapper };
         const request: ClipboardRead = .{
-            .size = @sizeOf(ClipboardRead),
             .location = read.location,
             .mimes = if (mimes.len > 0) mimes.ptr else null,
             .mimes_len = mimes.len,
@@ -468,6 +585,7 @@ const Effects = struct {
     ) callconv(lib.calling_conv) void {
         const ctx: *const ClipboardReadCtx = @ptrCast(@alignCast(request.ctx));
         const read = ctx.read;
+        if (!lib.sizedCheck(.input, reply)) return read.reply(.unsupported);
         switch (reply.result) {
             .success => {},
             .denied => return read.reply(.denied),
@@ -489,8 +607,9 @@ const Effects = struct {
         // allocation-free while supporting arbitrary multi-MIME replies.
         // On OOM we don't reply and the handler answers with an empty
         // clipboard.
-        var sfa = std.heap.stackFallback(256, ctx.wrapper.terminal.gpa());
-        const alloc = sfa.get();
+        var sfa_buf: [256]u8 = undefined;
+        var sfa: std.heap.BufferFirstAllocator = .init(&sfa_buf, ctx.wrapper.terminal.gpa());
+        const alloc = sfa.allocator();
         const contents = alloc.alloc(clipboard.Content, c_contents.len) catch {
             log.warn("out of memory converting clipboard read reply", .{});
             return;
@@ -525,7 +644,6 @@ const Effects = struct {
         const wrapper = TerminalWrapper.fromHandler(handler);
         const func = wrapper.effects.desktop_notification orelse return;
         const request: DesktopNotification = .{
-            .size = @sizeOf(DesktopNotification),
             .title = .init(notification.title),
             .body = .init(notification.body),
         };
@@ -535,32 +653,36 @@ const Effects = struct {
     fn colorSchemeTrampoline(handler: *Handler) ?device_status.ColorScheme {
         const wrapper = TerminalWrapper.fromHandler(handler);
         const func = wrapper.effects.color_scheme orelse return null;
-        var scheme: device_status.ColorScheme = undefined;
-        if (func(@ptrCast(wrapper), wrapper.effects.userdata, &scheme)) return scheme;
-        return null;
+        // Start from zero so a callback that returns true without writing
+        // reports light instead of garbage. The callback may still write
+        // a value that isn't a ColorScheme, which we treat as no answer.
+        var scheme: device_status.ColorScheme = std.mem.zeroes(device_status.ColorScheme);
+        if (!func(@ptrCast(wrapper), wrapper.effects.userdata, &scheme)) return null;
+        return lib.enumFromPtr(device_status.ColorScheme, &scheme);
     }
 
     fn deviceAttributesTrampoline(handler: *Handler) device_attributes.Attributes {
         const wrapper = TerminalWrapper.fromHandler(handler);
         const func = wrapper.effects.device_attributes_cb orelse return .{};
 
-        // Get our attributes from the callback.
-        var c_attrs: CDeviceAttributes = undefined;
+        // Get our attributes from the callback. Start from zero so any
+        // field the callback doesn't write reads as zero, not garbage.
+        var c_attrs: CDeviceAttributes = std.mem.zeroes(CDeviceAttributes);
         if (!func(@ptrCast(wrapper), wrapper.effects.userdata, &c_attrs)) return .{};
 
         // Note below we use a lot of enumFromInt but its always safe
         // because all our types are non-exhaustive enums.
 
         const n: usize = @min(c_attrs.primary.num_features, 64);
-        for (0..n) |i| wrapper.effects.da_features_buf[i] = @enumFromInt(c_attrs.primary.features[i]);
+        for (0..n) |i| wrapper.effects.da_features_buf[i] = @fromBackingInt(c_attrs.primary.features[i]);
 
         return .{
             .primary = .{
-                .conformance_level = @enumFromInt(c_attrs.primary.conformance_level),
+                .conformance_level = @fromBackingInt(c_attrs.primary.conformance_level),
                 .features = wrapper.effects.da_features_buf[0..n],
             },
             .secondary = .{
-                .device_type = @enumFromInt(c_attrs.secondary.device_type),
+                .device_type = @fromBackingInt(c_attrs.secondary.device_type),
                 .firmware_version = c_attrs.secondary.firmware_version,
                 .rom_cartridge = c_attrs.secondary.rom_cartridge,
             },
@@ -611,11 +733,78 @@ const Effects = struct {
         const wrapper = TerminalWrapper.fromHandler(handler);
         const func = wrapper.effects.progress_report orelse return;
         const c_report: ProgressReport = .{
-            .size = @sizeOf(ProgressReport),
-            .state = @enumFromInt(@intFromEnum(report.state)),
+            .state = @fromBackingInt(@backingInt(report.state)),
             .progress = if (report.progress) |value| @intCast(value) else -1,
         };
         func(@ptrCast(wrapper), wrapper.effects.userdata, &c_report);
+    }
+
+    fn programStatusTrampoline(
+        handler: *Handler,
+        report: osc.Command.ProgramStatus.Report,
+    ) void {
+        const wrapper = TerminalWrapper.fromHandler(handler);
+        const func = wrapper.effects.program_status orelse return;
+
+        // Both buffers hold the longest text the parser accepts, so
+        // writing to them can't fail.
+        var title_buf: [osc.program_status.max_title_bytes]u8 = undefined;
+        var title: std.Io.Writer = .fixed(&title_buf);
+        report.writeText(.title, &title) catch unreachable;
+        var message_buf: [osc.program_status.max_msg_bytes]u8 = undefined;
+        var message: std.Io.Writer = .fixed(&message_buf);
+        report.writeText(.msg, &message) catch unreachable;
+
+        const c_report: ProgramStatus = .{
+            .state = report.state,
+            .kind = if (report.readOption(.kind)) |kind| switch (kind) {
+                inline else => |tag| @field(ProgramStatusKind, @tagName(tag)),
+            } else .none,
+            .progress = if (report.readOption(.progress)) |value| @intCast(value) else -1,
+            .id = .init(report.readOption(.id) orelse ""),
+            .app = .init(report.readOption(.app) orelse ""),
+            .title = .init(title.buffered()),
+            .message = .init(message.buffered()),
+        };
+        func(@ptrCast(wrapper), wrapper.effects.userdata, &c_report);
+    }
+
+    fn semanticPromptTrampoline(
+        handler: *Handler,
+        event: Handler.SemanticPrompt,
+    ) void {
+        const wrapper = TerminalWrapper.fromHandler(handler);
+        const func = wrapper.effects.semantic_prompt orelse return;
+        const c_event: SemanticPrompt = .{
+            .kind = event.kind,
+            .prompt_kind = event.prompt_kind,
+            .has_exit_code = event.exit_code != null,
+            .exit_code = event.exit_code orelse 0,
+            .command = .init(event.command),
+            .@"error" = .init(event.err),
+        };
+        func(@ptrCast(wrapper), wrapper.effects.userdata, &c_event);
+    }
+
+    fn resetTrampoline(handler: *Handler) void {
+        const wrapper = TerminalWrapper.fromHandler(handler);
+        const func = wrapper.effects.reset orelse return;
+        func(@ptrCast(wrapper), wrapper.effects.userdata);
+    }
+
+    fn resizeWindowTrampoline(
+        handler: *Handler,
+        request: Handler.ResizeWindow,
+    ) void {
+        const wrapper = TerminalWrapper.fromHandler(handler);
+        const func = wrapper.effects.resize_window orelse return;
+        const value = ResizeWindow.cval(switch (request) {
+            .grid => |grid| .{ .grid = .{
+                .rows = grid.rows,
+                .columns = grid.columns,
+            } },
+        });
+        func(@ptrCast(wrapper), wrapper.effects.userdata, &value);
     }
 
     fn unknownSequenceTrampoline(
@@ -631,6 +820,7 @@ const Effects = struct {
                     .content = .init(apc_value.content),
                 },
             },
+            .osc => |osc_value| .{ .osc = osc_value.cval() },
         });
         func(@ptrCast(wrapper), wrapper.effects.userdata, &value);
     }
@@ -638,7 +828,9 @@ const Effects = struct {
     fn sizeTrampoline(handler: *Handler) ?size_report.Size {
         const wrapper = TerminalWrapper.fromHandler(handler);
         const func = wrapper.effects.size_cb orelse return null;
-        var s: size_report.Size = undefined;
+        // Start from zero so any field the callback doesn't write reads
+        // as zero, not garbage.
+        var s: size_report.Size = std.mem.zeroes(size_report.Size);
         if (func(@ptrCast(wrapper), wrapper.effects.userdata, &s)) return s;
         return null;
     }
@@ -676,20 +868,29 @@ fn wrap(
         .bell = &Effects.bellTrampoline,
         .color_scheme = &Effects.colorSchemeTrampoline,
         .desktop_notification = &Effects.desktopNotificationTrampoline,
-        .drag_and_drop = null,
+        .drop = null,
+        .drag = null,
         .device_attributes = &Effects.deviceAttributesTrampoline,
         .enquiry = &Effects.enquiryTrampoline,
         .xtversion = &Effects.xtversionTrampoline,
         .title_changed = &Effects.titleChangedTrampoline,
         .pwd_changed = &Effects.pwdChangedTrampoline,
         .progress_report = &Effects.progressReportTrampoline,
+        .semantic_prompt = &Effects.semanticPromptTrampoline,
+        .reset = &Effects.resetTrampoline,
         .size = &Effects.sizeTrampoline,
         .render_hold = &Effects.renderHoldTrampoline,
+        .resize_window = &Effects.resizeWindowTrampoline,
 
         // Installed dynamically when the callback is set; see Effects.
         .clipboard_write = null,
         .clipboard_read = null,
+        .program_status = null,
     };
+
+    // The C API leaves Glyph Protocol off until the embedder opts in. The
+    // core default stays on for the Ghostty app.
+    handler.apc_handler.enable(.glyph, false);
 
     wrapper.* = .{
         .terminal = t,
@@ -809,10 +1010,11 @@ const NewError = error{
 
 pub fn new(
     alloc_: ?*const CAllocator,
-    result: *Terminal,
+    result_: ?*Terminal,
     cols: size.CellCountInt,
     rows: size.CellCountInt,
 ) callconv(lib.calling_conv) Result {
+    const result = result_ orelse return .invalid_value;
     result.* = new_(alloc_, cols, rows) catch |err| {
         result.* = null;
         return switch (err) {
@@ -864,21 +1066,108 @@ fn new_(
 
 pub fn vt_write(
     terminal_: Terminal,
-    ptr: [*]const u8,
+    ptr_: ?[*]const u8,
     len: usize,
 ) callconv(lib.calling_conv) void {
     const wrapper = terminal_ orelse return;
+    const ptr = ptr_ orelse return;
     wrapper.stream.nextSlice(ptr[0..len]);
 }
 
-pub fn vt_write_until_ground(
+/// A boundary as a C bit flag. The C API takes and reports boundaries as a
+/// bitmask, so each value is the bit for the stream boundary of the same
+/// name.
+///
+/// C: GhosttyTerminalBoundary
+pub const Boundary = enum(c_int) {
+    ground = 1 << 0,
+    apc_start = 1 << 1,
+    apc_end = 1 << 2,
+    dcs_start = 1 << 3,
+    dcs_end = 1 << 4,
+    osc_start = 1 << 5,
+    osc_end = 1 << 6,
+    _,
+
+    comptime {
+        // Each bit must match the stream boundary's position in the enum,
+        // so the conversions below can shift instead of switching.
+        for (@typeInfo(StreamBoundary).@"enum".field_names) |name| {
+            const zig = @field(StreamBoundary, name);
+            assert(@backingInt(@field(Boundary, name)) == 1 << @backingInt(zig));
+        }
+    }
+
+    const all: u32 = (1 << @typeInfo(StreamBoundary).@"enum".field_names.len) - 1;
+
+    /// Convert a bitmask from C to a set. Returns null if the mask is
+    /// empty or has bits that aren't boundaries.
+    fn setFromBits(bits: u32) ?StreamBoundary.Set {
+        if (bits == 0 or bits & ~all != 0) return null;
+        var result: StreamBoundary.Set = .empty;
+        for (std.enums.values(StreamBoundary)) |b| {
+            if (bits & bit(b) != 0) result.insert(b);
+        }
+        return result;
+    }
+
+    /// Convert a set to a bitmask for C.
+    fn bitsFromSet(set_: StreamBoundary.Set) u32 {
+        var bits: u32 = 0;
+        var it = set_.iterator();
+        while (it.next()) |b| bits |= bit(b);
+        return bits;
+    }
+
+    fn bit(b: StreamBoundary) u32 {
+        return @as(u32, 1) << @intCast(@backingInt(b));
+    }
+};
+
+/// C: GhosttyTerminalStringKind
+pub const StringKind = StreamBoundary.StringKind;
+
+/// C: GhosttyTerminalStringIntroducer
+pub const StringIntroducer = StreamBoundary.Introducer;
+
+/// C: GhosttyTerminalStringEnd
+pub const StringEnd = StreamBoundary.EndReason;
+
+/// Where `vt_write_until` stopped. This flattens `StreamBoundary.Stop`
+/// for C. Fields that don't apply to a stop are zero, and `reached` tells
+/// the caller which fields apply.
+///
+/// A stop can be both a string end and a string start, when an 8-bit
+/// introducer of another kind arrives inside an APC or a DCS header. The
+/// Zig stop carries a kind for each. This struct has one `kind` field, so
+/// it holds the kind of the string that ended, and the start flag in
+/// `reached` names the kind that started.
+///
+/// C: GhosttyTerminalWriteStop
+pub const WriteStop = extern struct {
+    size: usize = @sizeOf(WriteStop),
+    consumed: usize = 0,
+    reached: u32 = 0,
+    kind: StringKind = .apc,
+    introducer: StringIntroducer = .esc,
+    end: StringEnd = .st_esc,
+    byte: u8 = 0,
+
+    pub const sized_base = "byte";
+};
+
+pub fn vt_write_until(
     terminal_: Terminal,
     ptr_: ?[*]const u8,
     len: usize,
-    out_consumed_: ?*usize,
+    boundaries: u32,
+    out_: ?*WriteStop,
 ) callconv(lib.calling_conv) Result {
-    const out_consumed = out_consumed_ orelse return .invalid_value;
-    out_consumed.* = 0;
+    const out = out_ orelse return .invalid_value;
+    if (!lib.sizedCheck(.output, out)) return .invalid_value;
+
+    // Reset every field so a reused struct never carries a previous stop.
+    lib.sizedWrite(out, .{});
 
     const wrapper = terminal_ orelse return .invalid_value;
     const input: []const u8 = if (ptr_) |ptr|
@@ -887,14 +1176,33 @@ pub fn vt_write_until_ground(
         ""
     else
         return .invalid_value;
+    const requested = Boundary.setFromBits(boundaries) orelse
+        return .invalid_value;
 
-    if (wrapper.stream.nextSliceUntilGround(input)) |consumed| {
-        out_consumed.* = consumed;
-        return .success;
+    const stop = wrapper.stream.nextSliceUntil(input, requested) orelse {
+        lib.sizedSet(out, "consumed", len);
+        return .no_value;
+    };
+
+    var result: WriteStop = .{
+        .consumed = stop.consumed,
+        .reached = Boundary.bitsFromSet(stop.reached),
+    };
+    if (stop.start) |start| {
+        result.kind = start.kind;
+        result.introducer = start.introducer;
+        result.byte = start.byte;
     }
+    // When a byte both ends and starts a string, the end's kind wins;
+    // see WriteStop.
+    if (stop.end) |end| {
+        result.kind = end.kind;
+        result.end = end.reason;
+        result.byte = end.byte;
+    }
+    lib.sizedWrite(out, result);
 
-    out_consumed.* = len;
-    return .no_value;
+    return .success;
 }
 
 pub const ContinuationWriteError = error{
@@ -1014,12 +1322,14 @@ pub fn continuation_buf(
     if (out_ == null) {
         // A null/zero destination is the explicit size-query form. Discarding
         // runs the real exporter, so disabled or unavailable tracking is still
-        // detected before a required length is reported.
+        // detected before a required length is reported. An empty
+        // continuation fits in zero bytes, so it succeeds like every other
+        // buffer function.
         var discarding: std.Io.Writer.Discarding = .init(&.{});
         continuationWriteIo(terminal_, &discarding.writer) catch |err|
             return continuationErrorResult(err);
         out_written.* = @intCast(discarding.count);
-        return .out_of_space;
+        return if (discarding.count == 0) .success else .out_of_space;
     }
 
     // Fixed writers report WriteFailed when capacity is exhausted. The stream
@@ -1145,48 +1455,57 @@ pub fn compress(
 
 /// C: GhosttyTerminalOption
 pub const Option = enum(c_int) {
-    userdata = 0,
-    write_pty = 1,
-    bell = 2,
-    enquiry = 3,
-    xtversion = 4,
-    title_changed = 5,
-    size_cb = 6,
-    color_scheme = 7,
-    device_attributes = 8,
-    title = 9,
-    pwd = 10,
-    color_foreground = 11,
-    color_background = 12,
-    color_cursor = 13,
-    color_palette = 14,
-    kitty_image_storage_limit = 15,
-    kitty_image_medium_file = 16,
-    kitty_image_medium_temp_file = 17,
-    kitty_image_medium_shared_mem = 18,
-    apc_max_bytes = 19,
-    apc_max_bytes_kitty = 20,
-    selection = 21,
-    default_cursor_style = 22,
-    default_cursor_blink = 23,
-    glyph_protocol = 24,
-    pwd_changed = 25,
-    clipboard_write = 26,
-    scrollback_max_bytes = 27,
-    scrollback_max_lines = 28,
-    desktop_notification = 29,
-    progress_report = 30,
-    continuation_max_bytes = 31,
-    title_report = 32,
-    mode_default = 33,
-    mode = 34,
-    unknown_sequence = 35,
-    unknown_max_bytes = 36,
-    terminfo_name = 37,
-    clipboard_read = 38,
-    clipboard_write_max_bytes = 39,
-    resize_pull_scrollback = 40,
-    render_hold = 41,
+    invalid = 0,
+    userdata = 1,
+    write_pty = 2,
+    bell = 3,
+    enquiry = 4,
+    xtversion = 5,
+    title_changed = 6,
+    size_cb = 7,
+    color_scheme = 8,
+    device_attributes = 9,
+    title = 10,
+    pwd = 11,
+    color_foreground = 12,
+    color_background = 13,
+    color_cursor = 14,
+    color_palette = 15,
+    kitty_image_storage_limit = 16,
+    kitty_image_medium_file = 17,
+    kitty_image_medium_temp_file = 18,
+    kitty_image_medium_shared_mem = 19,
+    apc_max_bytes = 20,
+    apc_max_bytes_kitty = 21,
+    selection = 22,
+    default_cursor_style = 23,
+    default_cursor_blink = 24,
+    glyph_protocol = 25,
+    pwd_changed = 26,
+    clipboard_write = 27,
+    scrollback_max_bytes = 28,
+    scrollback_max_lines = 29,
+    desktop_notification = 30,
+    progress_report = 31,
+    continuation_max_bytes = 32,
+    title_report = 33,
+    mode_default = 34,
+    mode = 35,
+    unknown_sequence = 36,
+    unknown_max_bytes = 37,
+    terminfo_name = 38,
+    clipboard_read = 39,
+    clipboard_write_max_bytes = 40,
+    resize_pull_scrollback = 41,
+    render_hold = 42,
+    semantic_prompt = 43,
+    reset = 44,
+    xt_checksum_report = 45,
+    xt_checksum_extension = 46,
+    program_status = 47,
+    resize_window = 48,
+
+    _,
 
     /// Input type expected for setting the option.
     pub fn InType(comptime self: Option) type {
@@ -1202,19 +1521,25 @@ pub const Option = enum(c_int) {
             .title_changed => ?Effects.TitleChangedFn,
             .pwd_changed => ?Effects.PwdChangedFn,
             .progress_report => ?Effects.ProgressReportFn,
+            .program_status => ?Effects.ProgramStatusFn,
             .size_cb => ?Effects.SizeFn,
             .clipboard_write => ?Effects.ClipboardWriteFn,
             .clipboard_read => ?Effects.ClipboardReadFn,
             .unknown_sequence => ?Effects.UnknownSequenceFn,
             .render_hold => ?Effects.RenderHoldFn,
+            .semantic_prompt => ?Effects.SemanticPromptFn,
+            .reset => ?Effects.ResetFn,
+            .resize_window => ?Effects.ResizeWindowFn,
             .title, .pwd, .terminfo_name => ?*const lib.String,
             .color_foreground, .color_background, .color_cursor => ?*const color.RGB.C,
             .color_palette => ?*const color.PaletteC,
             .kitty_image_storage_limit => ?*const u64,
+            .xt_checksum_extension => ?*const u8,
             .kitty_image_medium_file,
             .kitty_image_medium_shared_mem,
             .glyph_protocol,
             .title_report,
+            .xt_checksum_report,
             .resize_pull_scrollback,
             => ?*const bool,
             .kitty_image_medium_temp_file => ?*const lib.String,
@@ -1227,30 +1552,28 @@ pub const Option = enum(c_int) {
             .clipboard_write_max_bytes,
             => ?*const usize,
             .selection => ?*const selection_c.CSelection,
-            .default_cursor_style => ?*const TerminalCursorStyle,
+            .default_cursor_style => ?*const CursorStyle,
             .default_cursor_blink => ?*const bool,
             .mode, .mode_default => ?*const ModeConfig,
+            .invalid, _ => void,
         };
     }
 };
+
+/// The option defaults `new` creates a terminal with, so a NULL value can
+/// restore them. The size fields are placeholders that are never read.
+const default_options: ZigTerminal.Options = .{ .cols = 1, .rows = 1 };
 
 pub fn set(
     terminal_: Terminal,
     option: Option,
     value: ?*const anyopaque,
 ) callconv(lib.calling_conv) Result {
-    if (comptime std.debug.runtime_safety) {
-        _ = std.enums.fromInt(Option, @intFromEnum(option)) orelse {
-            log.warn("terminal_set invalid option value={d}", .{@intFromEnum(option)});
-            return .invalid_value;
-        };
-    }
-
-    const wrapper = terminal_ orelse return .invalid_value;
-
     return switch (option) {
+        .invalid => .invalid_value,
+        _ => .unsupported,
         inline else => |comptime_option| setTyped(
-            wrapper,
+            terminal_ orelse return .invalid_value,
             comptime_option,
             @ptrCast(@alignCast(value)),
         ),
@@ -1274,8 +1597,11 @@ fn setTyped(
         .title_changed => wrapper.effects.title_changed = value,
         .pwd_changed => wrapper.effects.pwd_changed = value,
         .progress_report => wrapper.effects.progress_report = value,
+        .resize_window => wrapper.effects.resize_window = value,
         .size_cb => wrapper.effects.size_cb = value,
         .render_hold => wrapper.effects.render_hold = value,
+        .semantic_prompt => wrapper.effects.semantic_prompt = value,
+        .reset => wrapper.effects.reset = value,
         .clipboard_write => {
             wrapper.effects.clipboard_write = value;
             wrapper.stream.handler.effects.clipboard_write = if (value != null)
@@ -1290,6 +1616,15 @@ fn setTyped(
             else
                 null;
         },
+        .program_status => {
+            // Installed dynamically because the terminal only answers the
+            // OSC 7501 support query when something consumes reports.
+            wrapper.effects.program_status = value;
+            wrapper.stream.handler.effects.program_status = if (value != null)
+                &Effects.programStatusTrampoline
+            else
+                null;
+        },
         .unknown_sequence => {
             wrapper.effects.unknown_sequence = value;
             wrapper.stream.handler.unknown_sequence = if (value != null)
@@ -1298,6 +1633,10 @@ fn setTyped(
                 null;
         },
         .title_report => wrapper.stream.handler.title_report = if (value) |ptr|
+            ptr.*
+        else
+            false,
+        .xt_checksum_report => wrapper.stream.handler.xt_checksum_report = if (value) |ptr|
             ptr.*
         else
             false,
@@ -1338,8 +1677,11 @@ fn setTyped(
             wrapper.terminal.flags.dirty.palette = true;
         },
         .kitty_image_storage_limit => {
-            if (comptime !build_options.kitty_graphics) return .success;
-            const limit: usize = if (value) |v| @intCast(v.*) else 0;
+            if (comptime !lib.feature(.kitty_graphics)) return .unsupported;
+            const limit: usize = if (value) |v|
+                std.math.cast(usize, v.*) orelse std.math.maxInt(usize)
+            else
+                default_options.kitty_image_storage_limit;
             var it = wrapper.terminal.screens.all.iterator();
             while (it.next()) |entry| {
                 const screen = entry.value.*;
@@ -1349,8 +1691,12 @@ fn setTyped(
         .kitty_image_medium_file,
         .kitty_image_medium_shared_mem,
         => {
-            if (comptime !build_options.kitty_graphics) return .success;
-            const val = (value orelse return .success).*;
+            if (comptime !lib.feature(.kitty_graphics)) return .unsupported;
+            const val = if (value) |v| v.* else switch (option) {
+                .kitty_image_medium_file => default_options.kitty_image_loading_limits.file,
+                .kitty_image_medium_shared_mem => default_options.kitty_image_loading_limits.shared_memory,
+                else => comptime unreachable,
+            };
             var it = wrapper.terminal.screens.all.iterator();
             while (it.next()) |entry| {
                 const screen = entry.value.*;
@@ -1362,7 +1708,7 @@ fn setTyped(
             }
         },
         .kitty_image_medium_temp_file => {
-            if (comptime !build_options.kitty_graphics) return .success;
+            if (comptime !lib.feature(.kitty_graphics)) return .unsupported;
             const alloc = wrapper.terminal.gpa();
             if (value) |v| {
                 if (v.len > max_path_bytes) return .out_of_memory;
@@ -1404,7 +1750,7 @@ fn setTyped(
             }
         },
         .glyph_protocol => {
-            const enabled = (value orelse return .success).*;
+            const enabled = if (value) |v| v.* else false;
             wrapper.stream.handler.apc_handler.enable(.glyph, enabled);
             if (!enabled) wrapper.terminal.glyph_glossary.clearAndFree(wrapper.terminal.gpa());
         },
@@ -1417,7 +1763,7 @@ fn setTyped(
             }
         },
         .default_cursor_style => {
-            const style = (if (value) |ptr| ptr.* else TerminalCursorStyle.block).toZig() orelse return .invalid_value;
+            const style = (if (value) |ptr| ptr.* else CursorStyle.block).toZig() orelse return .invalid_value;
             wrapper.terminal.setDefaultCursorStyle(style);
         },
         .default_cursor_blink => {
@@ -1425,21 +1771,30 @@ fn setTyped(
             wrapper.terminal.setDefaultCursorBlink(blink);
         },
         .scrollback_max_bytes => wrapper.terminal.setScrollbackMaxBytes(
-            if (value) |ptr| ptr.* else null,
+            if (value) |ptr| ptr.* else default_options.max_scrollback_bytes,
         ),
         .scrollback_max_lines => wrapper.terminal.setScrollbackMaxLines(
-            if (value) |ptr| ptr.* else null,
+            if (value) |ptr| ptr.* else default_options.max_scrollback_lines,
         ),
         .continuation_max_bytes => setContinuationMaxBytes(
             wrapper,
             if (value) |ptr| ptr.* else default_continuation_max_bytes,
         ),
-        .unknown_max_bytes => wrapper.stream.handler.apc_handler.unknown_max_bytes =
-            if (value) |ptr| ptr.* else 0,
+        .unknown_max_bytes => {
+            // One limit applies to every unknown sequence type.
+            const max_bytes = if (value) |ptr| ptr.* else 0;
+            wrapper.stream.handler.apc_handler.unknown_max_bytes = max_bytes;
+            wrapper.stream.parser.osc_parser.unknown_max_bytes = max_bytes;
+        },
         .clipboard_write_max_bytes => wrapper.stream.handler.kitty_clipboard_write_max_bytes =
             if (value) |ptr| ptr.* else kitty_clipboard.max_write_size,
         .resize_pull_scrollback => wrapper.terminal.flags.resize_pull_scrollback =
             if (value) |ptr| ptr.* else true,
+        .xt_checksum_extension => {
+            const bits = if (value) |ptr| ptr.* else 0;
+            const flags = std.math.cast(u5, bits) orelse return .invalid_value;
+            wrapper.terminal.setDefaultXtChecksum(@bitCast(flags));
+        },
         .mode, .mode_default => {
             const config = (value orelse return .invalid_value).*;
             const mode = config.toMode() orelse return .invalid_value;
@@ -1452,28 +1807,10 @@ fn setTyped(
                 else => unreachable,
             }
         },
+        .invalid, _ => comptime unreachable,
     }
     return .success;
 }
-
-/// C: GhosttyTerminalCursorStyle
-pub const TerminalCursorStyle = enum(c_int) {
-    bar = 0,
-    block = 1,
-    underline = 2,
-    block_hollow = 3,
-    _,
-
-    fn toZig(self: TerminalCursorStyle) ?Screen.CursorStyle {
-        return switch (self) {
-            .bar => .bar,
-            .block => .block,
-            .underline => .underline,
-            .block_hollow => .block_hollow,
-            _ => null,
-        };
-    }
-};
 
 /// C: GhosttyDeviceAttributes
 pub const DeviceAttributes = Effects.CDeviceAttributes;
@@ -1484,14 +1821,22 @@ pub const ScrollViewport = ZigTerminal.ScrollViewport.C;
 pub fn scroll_viewport(
     terminal_: Terminal,
     behavior: ScrollViewport,
-) callconv(lib.calling_conv) void {
-    const t: *ZigTerminal = (terminal_ orelse return).terminal;
-    t.scrollViewport(switch (behavior.tag) {
+) callconv(lib.calling_conv) Result {
+    // The tag arrives inside a by-value struct from C, so read it as an
+    // integer before switching on it.
+    const tag = lib.enumFromPtr(
+        ZigTerminal.ScrollViewport.Tag,
+        &behavior.tag,
+    ) orelse return .invalid_value;
+    const t: *ZigTerminal = (terminal_ orelse return .invalid_value).terminal;
+    t.scrollViewport(switch (tag) {
         .top => .top,
         .bottom => .bottom,
         .delta => .{ .delta = behavior.value.delta },
         .row => .{ .row = behavior.value.row },
+        .delta_prompt => .{ .delta_prompt = behavior.value.delta_prompt },
     });
+    return .success;
 }
 
 pub fn resize(
@@ -1536,6 +1881,60 @@ pub const TerminalScreen = ScreenSet.Key;
 /// C: GhosttyTerminalScrollbar
 pub const TerminalScrollbar = PageList.Scrollbar.C;
 
+/// C: GhosttyTerminalMemoryUsage
+///
+/// This is a sized struct, so new fields may only be added to the end.
+/// The figures for each screen are separate fields rather than a nested
+/// struct per screen, because only the outermost struct can grow. Add a
+/// new per-screen field as a primary and alternate pair.
+pub const TerminalMemoryUsage = extern struct {
+    size: usize = @sizeOf(TerminalMemoryUsage),
+    compression_supported: bool = false,
+    primary_pages: u64 = 0,
+    primary_virtual_bytes: u64 = 0,
+    primary_resident_bytes: u64 = 0,
+    primary_compressed_pages: u64 = 0,
+    primary_compressed_bytes: u64 = 0,
+    primary_image_bytes: u64 = 0,
+    alternate_pages: u64 = 0,
+    alternate_virtual_bytes: u64 = 0,
+    alternate_resident_bytes: u64 = 0,
+    alternate_compressed_pages: u64 = 0,
+    alternate_compressed_bytes: u64 = 0,
+    alternate_image_bytes: u64 = 0,
+
+    pub const sized_base = "alternate_image_bytes";
+
+    /// Gather the memory usage of `t`.
+    fn init(t: *const ZigTerminal) TerminalMemoryUsage {
+        var result: TerminalMemoryUsage = .{
+            .compression_supported = terminal_mem.canReclaim(.strict),
+        };
+
+        const primary = t.screens.get(.primary).?.memoryUsage();
+        result.primary_pages = primary.pages.pages;
+        result.primary_virtual_bytes = primary.pages.virtual_bytes;
+        result.primary_resident_bytes = primary.pages.resident_bytes;
+        result.primary_compressed_pages = primary.pages.compressed_pages;
+        result.primary_compressed_bytes = primary.pages.compressed_bytes;
+        result.primary_image_bytes = primary.image_bytes;
+
+        // The alternate screen is created on first use. Until then its
+        // fields stay zero.
+        if (t.screens.get(.alternate)) |screen| {
+            const alternate = screen.memoryUsage();
+            result.alternate_pages = alternate.pages.pages;
+            result.alternate_virtual_bytes = alternate.pages.virtual_bytes;
+            result.alternate_resident_bytes = alternate.pages.resident_bytes;
+            result.alternate_compressed_pages = alternate.pages.compressed_pages;
+            result.alternate_compressed_bytes = alternate.pages.compressed_bytes;
+            result.alternate_image_bytes = alternate.image_bytes;
+        }
+
+        return result;
+    }
+};
+
 /// C: GhosttyTerminalData
 pub const TerminalData = enum(c_int) {
     invalid = 0,
@@ -1548,7 +1947,7 @@ pub const TerminalData = enum(c_int) {
     cursor_visible = 7,
     kitty_keyboard_flags = 8,
     scrollbar = 9,
-    cursor_style = 10,
+    cursor_sgr_style = 10,
     mouse_tracking = 11,
     title = 12,
     pwd = 13,
@@ -1579,6 +1978,10 @@ pub const TerminalData = enum(c_int) {
     vt_ground = 38,
     cursor_at_prompt = 39,
     clipboard_write_max_bytes = 40,
+    mouse_shape = 41,
+    memory_usage = 42,
+
+    _,
 
     /// Output type expected for querying the data of the given kind.
     pub fn OutType(comptime self: TerminalData) type {
@@ -1593,10 +1996,11 @@ pub const TerminalData = enum(c_int) {
             .vt_ground,
             .cursor_at_prompt,
             => bool,
+            .mouse_shape => mouse.Shape,
             .active_screen => TerminalScreen,
             .kitty_keyboard_flags => u8,
             .scrollbar => TerminalScrollbar,
-            .cursor_style => style_c.Style,
+            .cursor_sgr_style => style_c.Style,
             .title, .pwd => lib.String,
             .total_rows,
             .scrollback_rows,
@@ -1622,6 +2026,8 @@ pub const TerminalData = enum(c_int) {
             .kitty_graphics => KittyGraphics,
             .selection => selection_c.CSelection,
             .mode => ModeConfig,
+            .memory_usage => TerminalMemoryUsage,
+            _ => void,
         };
     }
 };
@@ -1631,16 +2037,10 @@ pub fn get(
     data: TerminalData,
     out: ?*anyopaque,
 ) callconv(lib.calling_conv) Result {
-    if (comptime std.debug.runtime_safety) {
-        _ = std.enums.fromInt(TerminalData, @intFromEnum(data)) orelse {
-            log.warn("terminal_get invalid data value={d}", .{@intFromEnum(data)});
-            return .invalid_value;
-        };
-    }
-
     const out_ptr = out orelse return .invalid_value;
 
     return switch (data) {
+        _ => .unsupported,
         .invalid => .invalid_value,
         inline else => |comptime_data| getTyped(
             terminal_,
@@ -1689,11 +2089,12 @@ fn getTyped(
         .cursor_visible => out.* = t.modes.get(.cursor_visible),
         .kitty_keyboard_flags => out.* = @as(u8, t.screens.active.kitty_keyboard.current().int()),
         .scrollbar => out.* = t.screens.active.pages.scrollbar().cval(),
-        .cursor_style => out.* = .fromStyle(t.screens.active.cursor.style),
+        .cursor_sgr_style => out.* = .fromStyle(t.screens.active.cursor.style),
         .mouse_tracking => out.* = t.modes.get(.mouse_event_x10) or
             t.modes.get(.mouse_event_normal) or
             t.modes.get(.mouse_event_button) or
             t.modes.get(.mouse_event_any),
+        .mouse_shape => out.* = t.mouse_shape,
         .title => {
             const title = t.getTitle() orelse "";
             out.* = .{ .ptr = title.ptr, .len = title.len };
@@ -1715,15 +2116,15 @@ fn getTyped(
         .color_palette => out.* = color.paletteCval(&t.colors.palette.current),
         .color_palette_default => out.* = color.paletteCval(t.colors.palette.original),
         .kitty_image_storage_limit => {
-            if (comptime !build_options.kitty_graphics) return .no_value;
+            if (comptime !lib.feature(.kitty_graphics)) return .unsupported;
             out.* = @intCast(t.screens.active.kitty_images.total_limit);
         },
         .kitty_image_medium_file => {
-            if (comptime !build_options.kitty_graphics) return .no_value;
+            if (comptime !lib.feature(.kitty_graphics)) return .unsupported;
             out.* = t.screens.active.kitty_images.image_limits.file;
         },
         .kitty_image_medium_temp_file => {
-            if (comptime !build_options.kitty_graphics) return .no_value;
+            if (comptime !lib.feature(.kitty_graphics)) return .unsupported;
             const dir = switch (t.screens.active.kitty_images.image_limits.temporary_file) {
                 .enabled => |d| d.directory,
                 .disabled => "",
@@ -1731,11 +2132,11 @@ fn getTyped(
             out.* = .init(dir);
         },
         .kitty_image_medium_shared_mem => {
-            if (comptime !build_options.kitty_graphics) return .no_value;
+            if (comptime !lib.feature(.kitty_graphics)) return .unsupported;
             out.* = t.screens.active.kitty_images.image_limits.shared_memory;
         },
         .kitty_graphics => {
-            if (comptime !build_options.kitty_graphics) return .no_value;
+            if (comptime !lib.feature(.kitty_graphics)) return .unsupported;
             out.* = &t.screens.active.kitty_images;
         },
         .selection => out.* = selection_c.CSelection.fromZig(
@@ -1761,6 +2162,11 @@ fn getTyped(
             out.value = t.modes.get(mode);
         },
         .cursor_at_prompt => out.* = t.cursorIsAtPrompt(),
+        .memory_usage => {
+            if (!lib.sizedCheck(.output, out)) return .invalid_value;
+            lib.sizedWrite(out, .init(t));
+        },
+        _ => comptime unreachable,
     }
 
     return .success;
@@ -1771,8 +2177,9 @@ pub fn grid_ref(
     pt: point.Point.C,
     out_ref: ?*grid_ref_c.CGridRef,
 ) callconv(lib.calling_conv) Result {
+    if (comptime !(lib.feature(.grid_introspection) or lib.feature(.selection))) return .unsupported;
     const t: *ZigTerminal = (terminal_ orelse return .invalid_value).terminal;
-    const zig_pt: point.Point = .fromC(pt);
+    const zig_pt = point.Point.fromC(pt) orelse return .invalid_value;
     const p = t.screens.active.pages.pin(zig_pt) orelse
         return .invalid_value;
     if (out_ref) |out| out.* = grid_ref_c.CGridRef.fromPin(p);
@@ -1784,13 +2191,18 @@ pub fn grid_ref_track(
     pt: point.Point.C,
     out_ref: ?*grid_ref_tracked_c.CTrackedGridRef,
 ) callconv(lib.calling_conv) Result {
+    if (comptime !lib.feature(.grid_introspection)) {
+        if (out_ref) |o| o.* = null;
+        return .unsupported;
+    }
     const wrapper = terminal_ orelse return .invalid_value;
     const out = out_ref orelse return .invalid_value;
     out.* = null;
 
     const t: *ZigTerminal = wrapper.terminal;
     const list = &t.screens.active.pages;
-    const p = list.pin(.fromC(pt)) orelse return .invalid_value;
+    const p = list.pin(point.Point.fromC(pt) orelse return .invalid_value) orelse
+        return .invalid_value;
     const tracked_pin = list.trackPin(p) catch return .out_of_memory;
 
     const alloc = t.gpa();
@@ -1824,11 +2236,14 @@ pub fn grid_ref_track(
 
 pub fn point_from_grid_ref(
     terminal_: Terminal,
-    ref: *const grid_ref_c.CGridRef,
-    tag: point.Tag,
+    ref_: ?*const grid_ref_c.CGridRef,
+    tag_: lib.CEnum(point.Tag),
     out: ?*point.Coordinate,
 ) callconv(lib.calling_conv) Result {
+    if (comptime !(lib.feature(.grid_introspection) or lib.feature(.selection))) return .unsupported;
     const t: *ZigTerminal = (terminal_ orelse return .invalid_value).terminal;
+    const ref = ref_ orelse return .invalid_value;
+    const tag = lib.enumFromC(point.Tag, tag_) orelse return .invalid_value;
     const p = ref.toPin() orelse return .invalid_value;
     const pt = t.screens.active.pages.pointFromPin(tag, p) orelse
         return .no_value;
@@ -1961,9 +2376,24 @@ test "continuation buffer and allocator export exact suffix" {
     defer free(t);
     try testEnableContinuation(t);
 
+    // At ground the continuation is empty. It needs no space, so a size
+    // query succeeds with 0, and so does a real buffer.
+    var required: usize = 99;
+    try testing.expectEqual(
+        Result.success,
+        continuation_buf(t, null, 0, &required),
+    );
+    try testing.expectEqual(@as(usize, 0), required);
+    var ground_buf: [4]u8 = undefined;
+    required = 99;
+    try testing.expectEqual(
+        Result.success,
+        continuation_buf(t, &ground_buf, ground_buf.len, &required),
+    );
+    try testing.expectEqual(@as(usize, 0), required);
+
     vt_write(t, "A\x1b[31", 5);
 
-    var required: usize = 0;
     try testing.expectEqual(
         Result.out_of_space,
         continuation_buf(t, null, 0, &required),
@@ -1999,7 +2429,7 @@ test "continuation buffer and allocator export exact suffix" {
 
     vt_write(t, "m", 1);
     try testing.expectEqual(
-        Result.out_of_space,
+        Result.success,
         continuation_buf(t, null, 0, &required),
     );
     try testing.expectEqual(@as(usize, 0), required);
@@ -2037,7 +2467,7 @@ test "continuation export tracks split UTF-8" {
     const suffix = [_]u8{ 0x98, 0x80 };
     vt_write(t, &suffix, suffix.len);
     try testing.expectEqual(
-        Result.out_of_space,
+        Result.success,
         continuation_buf(t, null, 0, &written),
     );
     try testing.expectEqual(@as(usize, 0), written);
@@ -2159,7 +2589,7 @@ test "continuation runtime reconfiguration recovers safely" {
     // Completing the sequence reaches ground and resets the broken marker.
     vt_write(t, "m", 1);
     try testing.expectEqual(
-        Result.out_of_space,
+        Result.success,
         continuation_buf(t, null, 0, &written),
     );
     try testing.expectEqual(@as(usize, 0), written);
@@ -2212,6 +2642,84 @@ test "continuation internal allocation and restoration" {
     );
 }
 
+test "set null restores the defaults new starts with" {
+    var t: Terminal = null;
+    try testing.expectEqual(Result.success, new(
+        &lib.alloc.test_allocator,
+        &t,
+        80,
+        3,
+    ));
+    defer free(t);
+    const zt = t.?.terminal;
+    const primary = zt.screens.get(.primary).?;
+
+    // Options read back through get.
+    inline for (.{
+        .{ Option.kitty_image_storage_limit, TerminalData.kitty_image_storage_limit, @as(u64, 1234) },
+        .{ Option.kitty_image_medium_file, TerminalData.kitty_image_medium_file, true },
+        .{ Option.kitty_image_medium_shared_mem, TerminalData.kitty_image_medium_shared_mem, true },
+        .{ Option.continuation_max_bytes, TerminalData.continuation_max_bytes, @as(usize, 4096) },
+        .{ Option.clipboard_write_max_bytes, TerminalData.clipboard_write_max_bytes, @as(usize, 1) },
+    }) |case| {
+        const kitty_option = switch (case[0]) {
+            .kitty_image_storage_limit,
+            .kitty_image_medium_file,
+            .kitty_image_medium_shared_mem,
+            => true,
+            else => false,
+        };
+        const T = @TypeOf(case[2]);
+
+        // Kitty options are unsupported when the feature is compiled out.
+        if (comptime kitty_option and !lib.feature(.kitty_graphics)) {
+            var got: T = undefined;
+            const value: T = case[2];
+            try testing.expectEqual(Result.unsupported, get(t, case[1], @ptrCast(&got)));
+            try testing.expectEqual(Result.unsupported, set(t, case[0], @ptrCast(&value)));
+            try testing.expectEqual(Result.unsupported, set(t, case[0], null));
+            continue;
+        }
+
+        var default: T = undefined;
+        try testing.expectEqual(Result.success, get(t, case[1], @ptrCast(&default)));
+        try testing.expect(default != case[2]);
+
+        const value: T = case[2];
+        try testing.expectEqual(Result.success, set(t, case[0], @ptrCast(&value)));
+        var got: T = undefined;
+        try testing.expectEqual(Result.success, get(t, case[1], @ptrCast(&got)));
+        try testing.expectEqual(case[2], got);
+
+        try testing.expectEqual(Result.success, set(t, case[0], null));
+        try testing.expectEqual(Result.success, get(t, case[1], @ptrCast(&got)));
+        try testing.expectEqual(default, got);
+    }
+
+    // Options without a getter.
+    const bytes_default = primary.pages.limits.bytes.explicit;
+    const lines_default = primary.pages.limits.lines.explicit;
+    const limit: usize = 0;
+    try testing.expectEqual(Result.success, set(t, .scrollback_max_bytes, &limit));
+    try testing.expectEqual(Result.success, set(t, .scrollback_max_lines, &limit));
+    try testing.expectEqual(Result.success, set(t, .scrollback_max_bytes, null));
+    try testing.expectEqual(Result.success, set(t, .scrollback_max_lines, null));
+    try testing.expectEqual(bytes_default, primary.pages.limits.bytes.explicit);
+    try testing.expectEqual(lines_default, primary.pages.limits.lines.explicit);
+
+    const apc_handler = &t.?.stream.handler.apc_handler;
+    try testing.expect(!apc_handler.enabled.contains(.glyph));
+    const on = true;
+    try testing.expectEqual(Result.success, set(t, .glyph_protocol, @ptrCast(&on)));
+    try testing.expect(apc_handler.enabled.contains(.glyph));
+    try testing.expectEqual(Result.success, set(t, .glyph_protocol, null));
+    try testing.expect(!apc_handler.enabled.contains(.glyph));
+
+    // The mode options have no default to restore.
+    try testing.expectEqual(Result.invalid_value, set(t, .mode, null));
+    try testing.expectEqual(Result.invalid_value, set(t, .mode_default, null));
+}
+
 test "set scrollback limits" {
     var t: Terminal = null;
     try testing.expectEqual(Result.success, new(
@@ -2240,10 +2748,20 @@ test "set scrollback limits" {
         set(t, .scrollback_max_bytes, null),
     );
     try testing.expectEqual(
-        std.math.maxInt(usize),
+        @as(usize, 10_000),
         primary.pages.limits.bytes.explicit,
     );
     try testing.expect(!primary.no_scrollback);
+
+    const unlimited: usize = std.math.maxInt(usize);
+    try testing.expectEqual(
+        Result.success,
+        set(t, .scrollback_max_bytes, &unlimited),
+    );
+    try testing.expectEqual(
+        std.math.maxInt(usize),
+        primary.pages.limits.bytes.explicit,
+    );
 
     const max_lines: usize = 12;
     try testing.expectEqual(
@@ -2298,7 +2816,7 @@ test "scroll_viewport" {
     }
 
     // Scroll to top: "hello" should be visible again
-    scroll_viewport(t, .{ .tag = .top, .value = undefined });
+    try testing.expectEqual(Result.success, scroll_viewport(t, .{ .tag = .top, .value = undefined }));
     try testing.expectEqual(Result.success, get(t, .viewport_active, @ptrCast(&viewport_active)));
     try testing.expect(!viewport_active);
     {
@@ -2308,7 +2826,7 @@ test "scroll_viewport" {
     }
 
     // Scroll to bottom: viewport should be empty again
-    scroll_viewport(t, .{ .tag = .bottom, .value = undefined });
+    try testing.expectEqual(Result.success, scroll_viewport(t, .{ .tag = .bottom, .value = undefined }));
     try testing.expectEqual(Result.success, get(t, .viewport_active, @ptrCast(&viewport_active)));
     try testing.expect(viewport_active);
     {
@@ -2318,7 +2836,7 @@ test "scroll_viewport" {
     }
 
     // Scroll up by delta to bring "hello" back into view
-    scroll_viewport(t, .{ .tag = .delta, .value = .{ .delta = -3 } });
+    try testing.expectEqual(Result.success, scroll_viewport(t, .{ .tag = .delta, .value = .{ .delta = -3 } }));
     try testing.expectEqual(Result.success, get(t, .viewport_active, @ptrCast(&viewport_active)));
     try testing.expect(!viewport_active);
     {
@@ -2349,7 +2867,7 @@ test "scroll_viewport row" {
     try testing.expect(viewport_active);
 
     // Row 0 is the top of the scrollback.
-    scroll_viewport(t, .{ .tag = .row, .value = .{ .row = 0 } });
+    try testing.expectEqual(Result.success, scroll_viewport(t, .{ .tag = .row, .value = .{ .row = 0 } }));
     try testing.expectEqual(Result.success, get(t, .viewport_active, @ptrCast(&viewport_active)));
     try testing.expect(!viewport_active);
     {
@@ -2360,7 +2878,7 @@ test "scroll_viewport row" {
 
     // An absolute row within the scrollback becomes the first visible
     // row and round-trips through the scrollbar offset.
-    scroll_viewport(t, .{ .tag = .row, .value = .{ .row = 1 } });
+    try testing.expectEqual(Result.success, scroll_viewport(t, .{ .tag = .row, .value = .{ .row = 1 } }));
     {
         const str = try zt.plainString(testing.allocator);
         defer testing.allocator.free(str);
@@ -2373,7 +2891,7 @@ test "scroll_viewport row" {
     try testing.expectEqual(@as(u64, 2), scrollbar_data.len);
 
     // A row past the end clamps to the active area.
-    scroll_viewport(t, .{ .tag = .row, .value = .{ .row = 9999 } });
+    try testing.expectEqual(Result.success, scroll_viewport(t, .{ .tag = .row, .value = .{ .row = 9999 } }));
     try testing.expectEqual(Result.success, get(t, .viewport_active, @ptrCast(&viewport_active)));
     try testing.expect(viewport_active);
     {
@@ -2403,10 +2921,10 @@ test "scroll_viewport row alt screen" {
 
     // Scrolling to any row keeps the viewport on the active area.
     var viewport_active: bool = false;
-    scroll_viewport(t, .{ .tag = .row, .value = .{ .row = 0 } });
+    try testing.expectEqual(Result.success, scroll_viewport(t, .{ .tag = .row, .value = .{ .row = 0 } }));
     try testing.expectEqual(Result.success, get(t, .viewport_active, @ptrCast(&viewport_active)));
     try testing.expect(viewport_active);
-    scroll_viewport(t, .{ .tag = .row, .value = .{ .row = 9999 } });
+    try testing.expectEqual(Result.success, scroll_viewport(t, .{ .tag = .row, .value = .{ .row = 9999 } }));
     try testing.expectEqual(Result.success, get(t, .viewport_active, @ptrCast(&viewport_active)));
     try testing.expect(viewport_active);
 
@@ -2418,9 +2936,293 @@ test "scroll_viewport row alt screen" {
     try testing.expectEqual(@as(u64, 2), scrollbar_data.len);
 }
 
-test "scroll_viewport null" {
-    scroll_viewport(null, .{ .tag = .top, .value = undefined });
-    scroll_viewport(null, .{ .tag = .row, .value = .{ .row = 1 } });
+test "scroll_viewport delta_prompt" {
+    var t: Terminal = null;
+    try testing.expectEqual(Result.success, new(
+        &lib.alloc.test_allocator,
+        &t,
+        80,
+        2,
+    ));
+    defer free(t);
+
+    const transcript =
+        "\x1b]133;P;k=i\x07p1\r\n" ++
+        "\x1b]133;B\x07cmd1\r\n" ++
+        "\x1b]133;C\x07out1\r\n" ++
+        "\x1b]133;P;k=i\x07p2\r\n" ++
+        "\x1b]133;B\x07cmd2\r\n" ++
+        "\x1b]133;C\x07out2\r\n" ++
+        "\x1b]133;P;k=i\x07p3\r\n" ++
+        "\x1b]133;B\x07cmd3\r\n" ++
+        "\x1b]133;C\x07out3\r\n" ++
+        "\x1b]133;P;k=i\x07p4";
+    vt_write(t, transcript, transcript.len);
+
+    var scrollbar_data: TerminalScrollbar = undefined;
+
+    // A negative count goes to the previous prompt, and a positive count
+    // returns to the next prompt relative to the current viewport top.
+    try testing.expectEqual(Result.success, scroll_viewport(t, .{ .tag = .delta_prompt, .value = .{ .delta_prompt = -1 } }));
+    try testing.expectEqual(Result.success, get(t, .scrollbar, @ptrCast(&scrollbar_data)));
+    try testing.expectEqual(@as(u64, 6), scrollbar_data.offset);
+    try testing.expectEqual(Result.success, scroll_viewport(t, .{ .tag = .delta_prompt, .value = .{ .delta_prompt = -1 } }));
+    try testing.expectEqual(Result.success, get(t, .scrollbar, @ptrCast(&scrollbar_data)));
+    try testing.expectEqual(@as(u64, 3), scrollbar_data.offset);
+    try testing.expectEqual(Result.success, scroll_viewport(t, .{ .tag = .delta_prompt, .value = .{ .delta_prompt = 1 } }));
+    try testing.expectEqual(Result.success, get(t, .scrollbar, @ptrCast(&scrollbar_data)));
+    try testing.expectEqual(@as(u64, 6), scrollbar_data.offset);
+
+    // Counts beyond the retained prompt history clamp to the oldest or
+    // newest matching prompt, including the signed minimum boundary.
+    try testing.expectEqual(Result.success, scroll_viewport(t, .{ .tag = .delta_prompt, .value = .{ .delta_prompt = std.math.minInt(isize) } }));
+    try testing.expectEqual(Result.success, get(t, .scrollbar, @ptrCast(&scrollbar_data)));
+    try testing.expectEqual(@as(u64, 0), scrollbar_data.offset);
+    try testing.expectEqual(Result.success, scroll_viewport(t, .{ .tag = .delta_prompt, .value = .{ .delta_prompt = std.math.maxInt(isize) } }));
+    try testing.expectEqual(Result.success, get(t, .scrollbar, @ptrCast(&scrollbar_data)));
+    try testing.expectEqual(@as(u64, 8), scrollbar_data.offset);
+
+    // A zero count leaves the selected prompt unchanged.
+    try testing.expectEqual(Result.success, scroll_viewport(t, .{ .tag = .delta_prompt, .value = .{ .delta_prompt = 0 } }));
+    try testing.expectEqual(Result.success, get(t, .scrollbar, @ptrCast(&scrollbar_data)));
+    try testing.expectEqual(@as(u64, 8), scrollbar_data.offset);
+}
+
+test "scroll_viewport delta_prompt continuation" {
+    var t: Terminal = null;
+    try testing.expectEqual(Result.success, new(
+        &lib.alloc.test_allocator,
+        &t,
+        80,
+        2,
+    ));
+    defer free(t);
+
+    const transcript =
+        "\x1b]133;P;k=i\x07p1\r\n" ++
+        "\x1b]133;P;k=c\x07p1-continued\r\n" ++
+        "\x1b]133;B\x07cmd1\r\n" ++
+        "\x1b]133;C\x07out1\r\n" ++
+        "\x1b]133;P;k=i\x07p2\r\n" ++
+        "\x1b]133;B\x07cmd2\r\n" ++
+        "\x1b]133;C\x07out2";
+    vt_write(t, transcript, transcript.len);
+
+    // The continuation row belongs to the first prompt group. Moving
+    // forward from that group lands on the second prompt.
+    try testing.expectEqual(Result.success, scroll_viewport(t, .{ .tag = .row, .value = .{ .row = 0 } }));
+    try testing.expectEqual(Result.success, scroll_viewport(t, .{ .tag = .delta_prompt, .value = .{ .delta_prompt = 1 } }));
+
+    var scrollbar_data: TerminalScrollbar = undefined;
+    try testing.expectEqual(Result.success, get(t, .scrollbar, @ptrCast(&scrollbar_data)));
+    try testing.expectEqual(@as(u64, 4), scrollbar_data.offset);
+}
+
+test "scroll_viewport delta_prompt final continuation snaps to active" {
+    var t: Terminal = null;
+    try testing.expectEqual(Result.success, new(
+        &lib.alloc.test_allocator,
+        &t,
+        80,
+        3,
+    ));
+    defer free(t);
+
+    const transcript =
+        "\x1b]133;P;k=i\x07prompt\r\n" ++
+        "\x1b]133;P;k=c\x07continued\r\n" ++
+        "continued\r\ncontinued\r\ncontinued\r\ncontinued\r\ncontinued";
+    vt_write(t, transcript, transcript.len);
+    try testing.expectEqual(Result.success, scroll_viewport(t, .{ .tag = .row, .value = .{ .row = 1 } }));
+
+    var scrollbar_data: TerminalScrollbar = undefined;
+    try testing.expectEqual(Result.success, get(t, .scrollbar, @ptrCast(&scrollbar_data)));
+    try testing.expectEqual(@as(u64, 1), scrollbar_data.offset);
+
+    try testing.expectEqual(Result.success, scroll_viewport(t, .{ .tag = .delta_prompt, .value = .{ .delta_prompt = 1 } }));
+    try testing.expectEqual(Result.success, get(t, .scrollbar, @ptrCast(&scrollbar_data)));
+    try testing.expectEqual(@as(u64, 4), scrollbar_data.offset);
+}
+
+test "scroll_viewport delta_prompt no markers and alternate screen" {
+    var t: Terminal = null;
+    try testing.expectEqual(Result.success, new(
+        &lib.alloc.test_allocator,
+        &t,
+        80,
+        2,
+    ));
+    defer free(t);
+
+    const history = "one\r\ntwo\r\nthree\r\nfour";
+    vt_write(t, history, history.len);
+    try testing.expectEqual(Result.success, scroll_viewport(t, .{ .tag = .row, .value = .{ .row = 0 } }));
+
+    // Without OSC 133 prompt markers, a request leaves the viewport alone.
+    try testing.expectEqual(Result.success, scroll_viewport(t, .{ .tag = .delta_prompt, .value = .{ .delta_prompt = 1 } }));
+    var scrollbar_data: TerminalScrollbar = undefined;
+    try testing.expectEqual(Result.success, get(t, .scrollbar, @ptrCast(&scrollbar_data)));
+    try testing.expectEqual(@as(u64, 0), scrollbar_data.offset);
+
+    const alternate_screen = "\x1b[?1049h";
+    vt_write(t, alternate_screen, alternate_screen.len);
+    try testing.expectEqual(Result.success, scroll_viewport(t, .{ .tag = .delta_prompt, .value = .{ .delta_prompt = -1 } }));
+    try testing.expectEqual(Result.success, get(t, .scrollbar, @ptrCast(&scrollbar_data)));
+    try testing.expectEqual(@as(u64, 0), scrollbar_data.offset);
+    try testing.expectEqual(@as(u64, 2), scrollbar_data.total);
+}
+
+test "get memory_usage" {
+    var t: Terminal = null;
+    try testing.expectEqual(Result.success, new(
+        &lib.alloc.test_allocator,
+        &t,
+        80,
+        24,
+    ));
+    defer free(t);
+
+    var fresh: TerminalMemoryUsage = .{};
+    try testing.expectEqual(Result.success, get(t, .memory_usage, @ptrCast(&fresh)));
+    try testing.expectEqual(@sizeOf(TerminalMemoryUsage), fresh.size);
+    try testing.expectEqual(terminal_mem.canReclaim(.strict), fresh.compression_supported);
+    try testing.expect(fresh.primary_pages > 0);
+    try testing.expect(fresh.primary_virtual_bytes > 0);
+    try testing.expect(fresh.primary_resident_bytes <= fresh.primary_virtual_bytes);
+    try testing.expectEqual(@as(u64, 0), fresh.primary_compressed_pages);
+    try testing.expectEqual(@as(u64, 0), fresh.primary_compressed_bytes);
+    try testing.expectEqual(@as(u64, 0), fresh.primary_image_bytes);
+
+    // The alternate screen doesn't exist yet.
+    try testing.expectEqual(@as(u64, 0), fresh.alternate_pages);
+    try testing.expectEqual(@as(u64, 0), fresh.alternate_virtual_bytes);
+    try testing.expectEqual(@as(u64, 0), fresh.alternate_resident_bytes);
+    try testing.expectEqual(@as(u64, 0), fresh.alternate_compressed_pages);
+    try testing.expectEqual(@as(u64, 0), fresh.alternate_compressed_bytes);
+    try testing.expectEqual(@as(u64, 0), fresh.alternate_image_bytes);
+
+    // Write compressible history.
+    const line = "repeated and compressible terminal history\r\n";
+    const repeat = 4_000;
+    const input = try testing.allocator.alloc(u8, line.len * repeat);
+    defer testing.allocator.free(input);
+    for (0..repeat) |i|
+        @memcpy(input[i * line.len ..][0..line.len], line);
+    vt_write(t, input.ptr, input.len);
+
+    var history: TerminalMemoryUsage = .{};
+    try testing.expectEqual(Result.success, get(t, .memory_usage, @ptrCast(&history)));
+    try testing.expect(history.primary_pages > fresh.primary_pages);
+    try testing.expect(history.primary_resident_bytes > fresh.primary_resident_bytes);
+
+    var compression_result: CompressionResult = undefined;
+    try testing.expectEqual(
+        Result.success,
+        compress(t, @backingInt(CompressionMode.full), &compression_result),
+    );
+    try testing.expectEqual(
+        history.compression_supported,
+        compression_result == .complete,
+    );
+
+    var compressed: TerminalMemoryUsage = .{};
+    try testing.expectEqual(Result.success, get(t, .memory_usage, @ptrCast(&compressed)));
+    try testing.expectEqual(history.primary_pages, compressed.primary_pages);
+    try testing.expectEqual(history.primary_virtual_bytes, compressed.primary_virtual_bytes);
+    if (compressed.compression_supported) {
+        try testing.expect(compressed.primary_compressed_pages > 0);
+        try testing.expect(compressed.primary_compressed_bytes > 0);
+        try testing.expect(compressed.primary_resident_bytes < history.primary_resident_bytes);
+    } else {
+        try testing.expectEqual(@as(u64, 0), compressed.primary_compressed_pages);
+    }
+
+    // The query never restores a compressed page.
+    var again: TerminalMemoryUsage = .{};
+    try testing.expectEqual(Result.success, get(t, .memory_usage, @ptrCast(&again)));
+    try testing.expectEqual(compressed, again);
+
+    // Kitty images are counted separately from pages.
+    if (comptime build_options.kitty_graphics) {
+        // 1x2 RGB image, 6 bytes of pixel data.
+        const transmit = "\x1b_Ga=t,t=d,f=24,i=1,s=1,v=2;////////\x1b\\";
+        vt_write(t, transmit.ptr, transmit.len);
+        var images: TerminalMemoryUsage = .{};
+        try testing.expectEqual(Result.success, get(t, .memory_usage, @ptrCast(&images)));
+        try testing.expect(images.primary_image_bytes > 0);
+
+        const delete = "\x1b_Ga=d,d=I,i=1\x1b\\";
+        vt_write(t, delete.ptr, delete.len);
+        try testing.expectEqual(Result.success, get(t, .memory_usage, @ptrCast(&images)));
+        try testing.expectEqual(@as(u64, 0), images.primary_image_bytes);
+    }
+
+    // Entering the alternate screen creates it.
+    vt_write(t, "\x1b[?1049h", 8);
+    var alternate: TerminalMemoryUsage = .{};
+    try testing.expectEqual(Result.success, get(t, .memory_usage, @ptrCast(&alternate)));
+    try testing.expect(alternate.alternate_pages > 0);
+    try testing.expect(alternate.alternate_virtual_bytes > 0);
+    try testing.expect(alternate.alternate_resident_bytes > 0);
+    try testing.expect(alternate.alternate_resident_bytes <= alternate.alternate_virtual_bytes);
+    try testing.expectEqual(compressed.primary_pages, alternate.primary_pages);
+}
+
+test "get memory_usage size rule" {
+    var t: Terminal = null;
+    try testing.expectEqual(Result.success, new(
+        &lib.alloc.test_allocator,
+        &t,
+        80,
+        24,
+    ));
+    defer free(t);
+
+    // A size smaller than the first layout is rejected and nothing is
+    // written.
+    var small: TerminalMemoryUsage = .{
+        .size = @sizeOf(TerminalMemoryUsage) - 1,
+        .primary_pages = 1234,
+    };
+    try testing.expectEqual(Result.invalid_value, get(t, .memory_usage, @ptrCast(&small)));
+    try testing.expectEqual(@sizeOf(TerminalMemoryUsage) - 1, small.size);
+    try testing.expectEqual(@as(u64, 1234), small.primary_pages);
+
+    // A size larger than ours, from a caller built against a newer
+    // layout, gets the known prefix and the rest is left untouched.
+    const Larger = extern struct {
+        usage: TerminalMemoryUsage,
+        extra: u64,
+    };
+    var large: Larger = .{
+        .usage = .{ .size = @sizeOf(Larger) },
+        .extra = 0xDEADBEEF,
+    };
+    try testing.expectEqual(Result.success, get(t, .memory_usage, @ptrCast(&large)));
+    try testing.expectEqual(@sizeOf(Larger), large.usage.size);
+    try testing.expect(large.usage.primary_pages > 0);
+    try testing.expectEqual(@as(u64, 0xDEADBEEF), large.extra);
+}
+
+test "scroll_viewport invalid arguments" {
+    try testing.expectEqual(Result.invalid_value, scroll_viewport(null, .{ .tag = .top, .value = undefined }));
+    try testing.expectEqual(Result.invalid_value, scroll_viewport(null, .{ .tag = .row, .value = .{ .row = 1 } }));
+
+    var t: Terminal = null;
+    try testing.expectEqual(Result.success, new(
+        &lib.alloc.test_allocator,
+        &t,
+        5,
+        2,
+    ));
+    defer free(t);
+
+    // An unknown tag from C is rejected without touching the viewport.
+    var behavior: ScrollViewport = .{ .tag = .top, .value = .{ .delta = 0 } };
+    const raw: *c_int = @ptrCast(&behavior.tag);
+    raw.* = std.math.maxInt(c_int) - 1;
+    try testing.expectEqual(Result.invalid_value, scroll_viewport(t, behavior));
+    try testing.expectEqual(Result.invalid_value, scroll_viewport(null, behavior));
 }
 
 test "compression invalid arguments" {
@@ -2433,7 +3235,7 @@ test "compression invalid arguments" {
     );
     try testing.expectEqual(
         Result.invalid_value,
-        compress(null, @intFromEnum(CompressionMode.incremental), &compression_result),
+        compress(null, @backingInt(CompressionMode.incremental), &compression_result),
     );
 
     var t: Terminal = null;
@@ -2451,7 +3253,7 @@ test "compression invalid arguments" {
     );
     try testing.expectEqual(
         Result.invalid_value,
-        compress(t, @intFromEnum(CompressionMode.incremental), null),
+        compress(t, @backingInt(CompressionMode.incremental), null),
     );
     try testing.expectEqual(
         Result.invalid_value,
@@ -2496,7 +3298,7 @@ test "compression activity and incremental scheduling" {
             Result.success,
             compress(
                 t,
-                @intFromEnum(CompressionMode.incremental),
+                @backingInt(CompressionMode.incremental),
                 &compression_result,
             ),
         );
@@ -2518,7 +3320,7 @@ test "compression activity and incremental scheduling" {
 
     try testing.expectEqual(
         Result.success,
-        compress(t, @intFromEnum(CompressionMode.full), &compression_result),
+        compress(t, @backingInt(CompressionMode.full), &compression_result),
     );
     try testing.expectEqual(CompressionResult.complete, compression_result);
 }
@@ -2764,7 +3566,7 @@ test "vt_write" {
     try testing.expectEqualStrings("Hello", str);
 }
 
-test "vt_write_until_ground result contract" {
+test "vt_write_until ground stops at the first ground byte" {
     var t: Terminal = null;
     try testing.expectEqual(Result.success, new(
         &lib.alloc.test_allocator,
@@ -2774,23 +3576,25 @@ test "vt_write_until_ground result contract" {
     ));
     defer free(t);
 
+    const ground: u32 = @backingInt(Boundary.ground);
+
     // Input remains untouched when the stream is already at ground.
-    var consumed: usize = 99;
+    var stop: WriteStop = .{};
     const untouched = "unprocessed";
     try testing.expectEqual(
         Result.success,
-        vt_write_until_ground(t, untouched, untouched.len, &consumed),
+        vt_write_until(t, untouched, untouched.len, ground, &stop),
     );
-    try testing.expectEqual(@as(usize, 0), consumed);
+    try testing.expectEqual(@as(usize, 0), stop.consumed);
 
     // Complete a split CSI and stop before inspecting the printable suffix.
     vt_write(t, "\x1b[31", 4);
     const input = "mABC\x1b[";
     try testing.expectEqual(
         Result.success,
-        vt_write_until_ground(t, input, input.len, &consumed),
+        vt_write_until(t, input, input.len, ground, &stop),
     );
-    try testing.expectEqual(@as(usize, 1), consumed);
+    try testing.expectEqual(@as(usize, 1), stop.consumed);
     try testing.expect(t.?.stream.ground());
 
     var str = try t.?.terminal.plainString(testing.allocator);
@@ -2798,7 +3602,7 @@ test "vt_write_until_ground result contract" {
     testing.allocator.free(str);
 
     // The untouched suffix can be processed after work at the boundary.
-    vt_write(t, input.ptr + consumed, input.len - consumed);
+    vt_write(t, input.ptr + stop.consumed, input.len - stop.consumed);
     str = try t.?.terminal.plainString(testing.allocator);
     defer testing.allocator.free(str);
     try testing.expectEqualStrings("ABC", str);
@@ -2808,20 +3612,20 @@ test "vt_write_until_ground result contract" {
     // the final byte, even though both consume the entire input.
     try testing.expectEqual(
         Result.no_value,
-        vt_write_until_ground(t, "123", 3, &consumed),
+        vt_write_until(t, "123", 3, ground, &stop),
     );
-    try testing.expectEqual(@as(usize, 3), consumed);
+    try testing.expectEqual(@as(usize, 3), stop.consumed);
     try testing.expect(!t.?.stream.ground());
 
     try testing.expectEqual(
         Result.success,
-        vt_write_until_ground(t, "m", 1, &consumed),
+        vt_write_until(t, "m", 1, ground, &stop),
     );
-    try testing.expectEqual(@as(usize, 1), consumed);
+    try testing.expectEqual(@as(usize, 1), stop.consumed);
     try testing.expect(t.?.stream.ground());
 }
 
-test "vt_write_until_ground handles UTF-8 and abort boundaries" {
+test "vt_write_until ground handles UTF-8 and abort boundaries" {
     var t: Terminal = null;
     try testing.expectEqual(Result.success, new(
         &lib.alloc.test_allocator,
@@ -2831,27 +3635,29 @@ test "vt_write_until_ground handles UTF-8 and abort boundaries" {
     ));
     defer free(t);
 
-    var ground: bool = false;
+    const ground: u32 = @backingInt(Boundary.ground);
+
+    var at_ground: bool = false;
     try testing.expectEqual(
         Result.success,
-        get(t, .vt_ground, @ptrCast(&ground)),
+        get(t, .vt_ground, @ptrCast(&at_ground)),
     );
-    try testing.expect(ground);
+    try testing.expect(at_ground);
 
     vt_write(t, &.{0xF0}, 1);
     try testing.expectEqual(
         Result.success,
-        get(t, .vt_ground, @ptrCast(&ground)),
+        get(t, .vt_ground, @ptrCast(&at_ground)),
     );
-    try testing.expect(!ground);
+    try testing.expect(!at_ground);
 
     const utf8_suffix = [_]u8{ 0x9F, 0x98, 0x84 };
-    var consumed: usize = 99;
+    var stop: WriteStop = .{};
     try testing.expectEqual(
         Result.success,
-        vt_write_until_ground(t, &utf8_suffix, utf8_suffix.len, &consumed),
+        vt_write_until(t, &utf8_suffix, utf8_suffix.len, ground, &stop),
     );
-    try testing.expectEqual(utf8_suffix.len, consumed);
+    try testing.expectEqual(utf8_suffix.len, stop.consumed);
     try testing.expect(t.?.stream.ground());
 
     // A malformed continuation resets the decoder and reaches ground after
@@ -2859,21 +3665,21 @@ test "vt_write_until_ground handles UTF-8 and abort boundaries" {
     vt_write(t, &.{ 0xE0, 0xA0 }, 2);
     try testing.expectEqual(
         Result.success,
-        vt_write_until_ground(t, "A", 1, &consumed),
+        vt_write_until(t, "A", 1, ground, &stop),
     );
-    try testing.expectEqual(@as(usize, 1), consumed);
+    try testing.expectEqual(@as(usize, 1), stop.consumed);
     try testing.expect(t.?.stream.ground());
 
     vt_write(t, "\x1b[123", 5);
     try testing.expectEqual(
         Result.success,
-        vt_write_until_ground(t, &.{0x18}, 1, &consumed),
+        vt_write_until(t, &.{0x18}, 1, ground, &stop),
     );
-    try testing.expectEqual(@as(usize, 1), consumed);
+    try testing.expectEqual(@as(usize, 1), stop.consumed);
     try testing.expect(t.?.stream.ground());
 }
 
-test "vt_write_until_ground invokes effects only for consumed input" {
+test "vt_write_until invokes effects only for consumed input" {
     var t: Terminal = null;
     try testing.expectEqual(Result.success, new(
         &lib.alloc.test_allocator,
@@ -2882,6 +3688,8 @@ test "vt_write_until_ground invokes effects only for consumed input" {
         24,
     ));
     defer free(t);
+
+    const ground: u32 = @backingInt(Boundary.ground);
 
     const S = struct {
         var bell_count: usize = 0;
@@ -2895,19 +3703,19 @@ test "vt_write_until_ground invokes effects only for consumed input" {
 
     vt_write(t, "\x1b[31", 4);
     const input = "m\x07";
-    var consumed: usize = 99;
+    var stop: WriteStop = .{};
     try testing.expectEqual(
         Result.success,
-        vt_write_until_ground(t, input, input.len, &consumed),
+        vt_write_until(t, input, input.len, ground, &stop),
     );
-    try testing.expectEqual(@as(usize, 1), consumed);
+    try testing.expectEqual(@as(usize, 1), stop.consumed);
     try testing.expectEqual(@as(usize, 0), S.bell_count);
 
-    vt_write(t, input.ptr + consumed, input.len - consumed);
+    vt_write(t, input.ptr + stop.consumed, input.len - stop.consumed);
     try testing.expectEqual(@as(usize, 1), S.bell_count);
 }
 
-test "vt_write_until_ground validates arguments" {
+test "vt_write_until result contract" {
     var t: Terminal = null;
     try testing.expectEqual(Result.success, new(
         &lib.alloc.test_allocator,
@@ -2917,34 +3725,444 @@ test "vt_write_until_ground validates arguments" {
     ));
     defer free(t);
 
-    var consumed: usize = 99;
+    const ground: u32 = @backingInt(Boundary.ground);
+    const apc_start: u32 = @backingInt(Boundary.apc_start);
+    const apc_end: u32 = @backingInt(Boundary.apc_end);
+
+    // Fill every field so each invalid call below must reset them.
+    const stale: WriteStop = .{
+        .consumed = 99,
+        .reached = 99,
+        .kind = .osc,
+        .introducer = .c1,
+        .end = .aborted,
+        .byte = 99,
+    };
+
+    var stop: WriteStop = stale;
     try testing.expectEqual(
         Result.invalid_value,
-        vt_write_until_ground(null, "x", 1, &consumed),
+        vt_write_until(null, "x", 1, ground, &stop),
     );
-    try testing.expectEqual(@as(usize, 0), consumed);
+    try testing.expectEqual(WriteStop{}, stop);
 
-    consumed = 99;
+    stop = stale;
     try testing.expectEqual(
         Result.invalid_value,
-        vt_write_until_ground(t, null, 1, &consumed),
+        vt_write_until(t, null, 1, ground, &stop),
     );
-    try testing.expectEqual(@as(usize, 0), consumed);
+    try testing.expectEqual(WriteStop{}, stop);
+
+    for ([_]u32{ 0, 1 << 7, 1 << 31, ground | 1 << 7 }) |bits| {
+        stop = stale;
+        try testing.expectEqual(
+            Result.invalid_value,
+            vt_write_until(t, "x", 1, bits, &stop),
+        );
+        try testing.expectEqual(WriteStop{}, stop);
+    }
 
     try testing.expectEqual(
         Result.invalid_value,
-        vt_write_until_ground(t, "", 0, null),
+        vt_write_until(t, "x", 1, ground, null),
     );
 
-    // NULL represents a valid empty slice. While unfinished it consumes zero
-    // bytes and reports that no ground boundary was found.
-    vt_write(t, "\x1b[", 2);
-    consumed = 99;
+    // A struct one byte short of the base layout is rejected and left
+    // untouched.
+    stop = stale;
+    stop.size = lib.sizedBaseEnd(WriteStop) - 1;
+    try testing.expectEqual(
+        Result.invalid_value,
+        vt_write_until(t, "x", 1, ground, &stop),
+    );
+    try testing.expectEqual(@as(usize, 99), stop.consumed);
+
+    // Exactly the base layout is enough.
+    stop = stale;
+    stop.size = lib.sizedBaseEnd(WriteStop);
+    try testing.expectEqual(
+        Result.success,
+        vt_write_until(t, "x", 1, ground | apc_end, &stop),
+    );
+    try testing.expectEqual(WriteStop{ .size = lib.sizedBaseEnd(WriteStop), .reached = ground }, stop);
+
+    // A newer caller's tail is left untouched, on success and on no_value.
+    {
+        const Larger = extern struct { stop: WriteStop, extra: [8]u8 };
+        var large: Larger = .{ .stop = stale, .extra = @splat(0xaa) };
+        large.stop.size = @sizeOf(Larger);
+        try testing.expectEqual(
+            Result.success,
+            vt_write_until(t, "x", 1, ground | apc_end, &large.stop),
+        );
+        try testing.expectEqual(WriteStop{ .size = @sizeOf(Larger), .reached = ground }, large.stop);
+        try testing.expectEqual(@as([8]u8, @splat(0xaa)), large.extra);
+
+        try testing.expectEqual(
+            Result.no_value,
+            vt_write_until(t, "x", 1, apc_end, &large.stop),
+        );
+        try testing.expectEqual(@as(usize, 1), large.stop.consumed);
+        try testing.expectEqual(@as([8]u8, @splat(0xaa)), large.extra);
+    }
+
+    // Already at ground with ground requested consumes nothing.
+    stop = stale;
+    try testing.expectEqual(
+        Result.success,
+        vt_write_until(t, "x", 1, ground | apc_end, &stop),
+    );
+    try testing.expectEqual(WriteStop{ .reached = ground }, stop);
+
+    // No boundary in the whole slice fills consumed and zeroes reached.
+    stop = stale;
+    const text = "hello";
     try testing.expectEqual(
         Result.no_value,
-        vt_write_until_ground(t, null, 0, &consumed),
+        vt_write_until(t, text, text.len, apc_start | apc_end, &stop),
     );
-    try testing.expectEqual(@as(usize, 0), consumed);
+    try testing.expectEqual(WriteStop{ .consumed = text.len }, stop);
+
+    // NULL with len 0 is an empty slice.
+    try testing.expectEqual(
+        Result.no_value,
+        vt_write_until(t, null, 0, apc_start, &stop),
+    );
+    try testing.expectEqual(WriteStop{}, stop);
+}
+
+test "vt_write_until kitty apc start and end" {
+    const apc_start: u32 = @backingInt(Boundary.apc_start);
+    const apc_end: u32 = @backingInt(Boundary.apc_end);
+    const ground: u32 = @backingInt(Boundary.ground);
+    const input = "\x1b_Gf=100,s=1,v=1;AAAA\x1b\\";
+    const content = "Gf=100,s=1,v=1;AAAA";
+
+    for ([_]bool{ false, true }) |with_ground| {
+        var t: Terminal = null;
+        try testing.expectEqual(Result.success, new(
+            &lib.alloc.test_allocator,
+            &t,
+            80,
+            24,
+        ));
+        defer free(t);
+
+        // The start stop covers ESC and '_'.
+        var stop: WriteStop = .{};
+        try testing.expectEqual(
+            Result.success,
+            vt_write_until(t, input, input.len, apc_start | apc_end, &stop),
+        );
+        try testing.expectEqual(WriteStop{
+            .consumed = 2,
+            .reached = apc_start,
+            .kind = .apc,
+            .introducer = .esc,
+            .byte = '_',
+        }, stop);
+        var off: usize = stop.consumed;
+        try testing.expectEqual(@as(u8, 'G'), input[off]);
+
+        // The end stop consumes the ESC of ESC \ but not the backslash.
+        try testing.expectEqual(
+            Result.success,
+            vt_write_until(t, input[off..].ptr, input.len - off, apc_start | apc_end, &stop),
+        );
+        try testing.expectEqual(WriteStop{
+            .consumed = content.len + 1,
+            .reached = apc_end,
+            .kind = .apc,
+            .end = .st_esc,
+            .byte = 0x1B,
+        }, stop);
+        try testing.expectEqualStrings(content, input[off..][0..content.len]);
+        off += stop.consumed;
+        try testing.expectEqual(@as(usize, input.len - 1), off);
+
+        // The backslash completes the escape, reaching ground only.
+        if (with_ground) {
+            try testing.expectEqual(
+                Result.success,
+                vt_write_until(t, "\\", 1, ground | apc_start | apc_end, &stop),
+            );
+            try testing.expectEqual(WriteStop{ .consumed = 1, .reached = ground }, stop);
+        } else {
+            try testing.expectEqual(
+                Result.no_value,
+                vt_write_until(t, "\\", 1, apc_start | apc_end, &stop),
+            );
+            try testing.expectEqual(WriteStop{ .consumed = 1 }, stop);
+        }
+        try testing.expect(t.?.stream.ground());
+    }
+}
+
+test "vt_write_until split introducer" {
+    var t: Terminal = null;
+    try testing.expectEqual(Result.success, new(
+        &lib.alloc.test_allocator,
+        &t,
+        80,
+        24,
+    ));
+    defer free(t);
+
+    const apc_start: u32 = @backingInt(Boundary.apc_start);
+    var stop: WriteStop = .{};
+    try testing.expectEqual(
+        Result.no_value,
+        vt_write_until(t, "\x1b", 1, apc_start, &stop),
+    );
+    try testing.expectEqual(WriteStop{ .consumed = 1 }, stop);
+
+    try testing.expectEqual(
+        Result.success,
+        vt_write_until(t, "_G", 2, apc_start, &stop),
+    );
+    try testing.expectEqual(WriteStop{
+        .consumed = 1,
+        .reached = apc_start,
+        .kind = .apc,
+        .introducer = .esc,
+        .byte = '_',
+    }, stop);
+}
+
+test "vt_write_until c1 introducer" {
+    var t: Terminal = null;
+    try testing.expectEqual(Result.success, new(
+        &lib.alloc.test_allocator,
+        &t,
+        80,
+        24,
+    ));
+    defer free(t);
+
+    // At ground a raw C1 byte goes through the UTF-8 decoder, so the
+    // introducer is only recognized from inside another sequence.
+    vt_write(t, "\x1b[1", 3);
+
+    const apc_start: u32 = @backingInt(Boundary.apc_start);
+    var stop: WriteStop = .{};
+    try testing.expectEqual(
+        Result.success,
+        vt_write_until(t, &.{ 0x9F, 'G' }, 2, apc_start, &stop),
+    );
+    try testing.expectEqual(WriteStop{
+        .consumed = 1,
+        .reached = apc_start,
+        .kind = .apc,
+        .introducer = .c1,
+        .byte = 0x9F,
+    }, stop);
+}
+
+test "vt_write_until string end that reaches ground" {
+    const ground: u32 = @backingInt(Boundary.ground);
+    const apc_end: u32 = @backingInt(Boundary.apc_end);
+
+    for ([_]struct { byte: u8, end: StringEnd }{
+        .{ .byte = 0x18, .end = .cancelled },
+        .{ .byte = 0x9C, .end = .st_c1 },
+    }) |case| {
+        var t: Terminal = null;
+        try testing.expectEqual(Result.success, new(
+            &lib.alloc.test_allocator,
+            &t,
+            80,
+            24,
+        ));
+        defer free(t);
+
+        vt_write(t, "\x1b_Gab", 5);
+        const input = [_]u8{ case.byte, 'x' };
+        var stop: WriteStop = .{};
+        try testing.expectEqual(
+            Result.success,
+            vt_write_until(t, &input, input.len, ground | apc_end, &stop),
+        );
+        try testing.expectEqual(WriteStop{
+            .consumed = 1,
+            .reached = ground | apc_end,
+            .kind = .apc,
+            .end = case.end,
+            .byte = case.byte,
+        }, stop);
+    }
+}
+
+test "vt_write_until sos and pm report as apc" {
+    const apc_start: u32 = @backingInt(Boundary.apc_start);
+
+    for ("X^") |final| {
+        var t: Terminal = null;
+        try testing.expectEqual(Result.success, new(
+            &lib.alloc.test_allocator,
+            &t,
+            80,
+            24,
+        ));
+        defer free(t);
+
+        const input = [_]u8{ 0x1B, final, 'a' };
+        var stop: WriteStop = .{};
+        try testing.expectEqual(
+            Result.success,
+            vt_write_until(t, &input, input.len, apc_start, &stop),
+        );
+        try testing.expectEqual(WriteStop{
+            .consumed = 2,
+            .reached = apc_start,
+            .kind = .apc,
+            .introducer = .esc,
+            .byte = final,
+        }, stop);
+    }
+}
+
+test "vt_write_until osc start and bel end" {
+    const osc_start: u32 = @backingInt(Boundary.osc_start);
+    const osc_end: u32 = @backingInt(Boundary.osc_end);
+    const ground: u32 = @backingInt(Boundary.ground);
+
+    var t: Terminal = null;
+    try testing.expectEqual(Result.success, new(
+        &lib.alloc.test_allocator,
+        &t,
+        80,
+        24,
+    ));
+    defer free(t);
+
+    // The start stop covers ESC and ']'.
+    const input = "\x1b]2;title\x07x";
+    var stop: WriteStop = .{};
+    try testing.expectEqual(
+        Result.success,
+        vt_write_until(t, input, input.len, osc_start | osc_end, &stop),
+    );
+    try testing.expectEqual(WriteStop{
+        .consumed = 2,
+        .reached = osc_start,
+        .kind = .osc,
+        .introducer = .esc,
+        .byte = ']',
+    }, stop);
+    var off: usize = stop.consumed;
+
+    // BEL ends the string and reaches ground on the same byte.
+    try testing.expectEqual(
+        Result.success,
+        vt_write_until(t, input[off..].ptr, input.len - off, ground | osc_end, &stop),
+    );
+    try testing.expectEqual(WriteStop{
+        .consumed = "2;title".len + 1,
+        .reached = ground | osc_end,
+        .kind = .osc,
+        .end = .bel,
+        .byte = 0x07,
+    }, stop);
+    off += stop.consumed;
+    try testing.expectEqual(@as(usize, input.len - 1), off);
+    try testing.expect(t.?.stream.ground());
+}
+
+test "vt_write_until dcs start and end" {
+    const dcs_start: u32 = @backingInt(Boundary.dcs_start);
+    const dcs_end: u32 = @backingInt(Boundary.dcs_end);
+
+    var t: Terminal = null;
+    try testing.expectEqual(Result.success, new(
+        &lib.alloc.test_allocator,
+        &t,
+        80,
+        24,
+    ));
+    defer free(t);
+
+    // The start stop covers ESC and 'P', before the header.
+    const input = "\x1bP1;2|data\x1b\\";
+    var stop: WriteStop = .{};
+    try testing.expectEqual(
+        Result.success,
+        vt_write_until(t, input, input.len, dcs_start | dcs_end, &stop),
+    );
+    try testing.expectEqual(WriteStop{
+        .consumed = 2,
+        .reached = dcs_start,
+        .kind = .dcs,
+        .introducer = .esc,
+        .byte = 'P',
+    }, stop);
+    var off: usize = stop.consumed;
+    try testing.expectEqual(@as(u8, '1'), input[off]);
+
+    // The end stop consumes the ESC of ESC \ but not the backslash.
+    try testing.expectEqual(
+        Result.success,
+        vt_write_until(t, input[off..].ptr, input.len - off, dcs_start | dcs_end, &stop),
+    );
+    try testing.expectEqual(WriteStop{
+        .consumed = "1;2|data".len + 1,
+        .reached = dcs_end,
+        .kind = .dcs,
+        .end = .st_esc,
+        .byte = 0x1B,
+    }, stop);
+    off += stop.consumed;
+    try testing.expectEqual(@as(usize, input.len - 1), off);
+
+    try testing.expectEqual(
+        Result.no_value,
+        vt_write_until(t, "\\", 1, dcs_start | dcs_end, &stop),
+    );
+    try testing.expect(t.?.stream.ground());
+}
+
+test "vt_write_until string end that is also a string start" {
+    const apc_end: u32 = @backingInt(Boundary.apc_end);
+    const osc_start: u32 = @backingInt(Boundary.osc_start);
+    const osc_end: u32 = @backingInt(Boundary.osc_end);
+
+    var t: Terminal = null;
+    try testing.expectEqual(Result.success, new(
+        &lib.alloc.test_allocator,
+        &t,
+        80,
+        24,
+    ));
+    defer free(t);
+
+    // 0x9D inside an APC ends it and starts an OSC on the same byte.
+    // The end's kind is reported; the OSC_START flag names the start.
+    vt_write(t, "\x1b_a", 3);
+    const input = "\x9d0;x\x07";
+    var stop: WriteStop = .{};
+    try testing.expectEqual(
+        Result.success,
+        vt_write_until(t, input, input.len, apc_end | osc_start | osc_end, &stop),
+    );
+    try testing.expectEqual(WriteStop{
+        .consumed = 1,
+        .reached = apc_end | osc_start,
+        .kind = .apc,
+        .introducer = .c1,
+        .end = .aborted,
+        .byte = 0x9D,
+    }, stop);
+
+    try testing.expectEqual(
+        Result.success,
+        vt_write_until(t, input[1..].ptr, input.len - 1, apc_end | osc_start | osc_end, &stop),
+    );
+    try testing.expectEqual(WriteStop{
+        .consumed = 4,
+        .reached = osc_end,
+        .kind = .osc,
+        .end = .bel,
+        .byte = 0x07,
+    }, stop);
 }
 
 test "vt_write split escape sequence" {
@@ -3326,12 +4544,23 @@ test "get configured scrollback limits" {
         set(t, .scrollback_max_lines, null),
     );
     try testing.expectEqual(
-        Result.no_value,
+        Result.success,
         get(t, .scrollback_max_bytes, @ptrCast(&value)),
     );
+    try testing.expectEqual(@as(usize, 10_000), value);
     try testing.expectEqual(
         Result.no_value,
         get(t, .scrollback_max_lines, @ptrCast(&value)),
+    );
+
+    const unlimited: usize = std.math.maxInt(usize);
+    try testing.expectEqual(
+        Result.success,
+        set(t, .scrollback_max_bytes, @ptrCast(&unlimited)),
+    );
+    try testing.expectEqual(
+        Result.no_value,
+        get(t, .scrollback_max_bytes, @ptrCast(&value)),
     );
 }
 
@@ -3358,7 +4587,7 @@ test "set default cursor style and blink" {
     ));
     defer free(t);
 
-    var default_style: TerminalCursorStyle = .bar;
+    var default_style: CursorStyle = .bar;
     var default_blink = true;
     try testing.expectEqual(Result.success, set(t, .default_cursor_style, @ptrCast(&default_style)));
     try testing.expectEqual(Result.success, set(t, .default_cursor_blink, @ptrCast(&default_blink)));
@@ -3532,10 +4761,45 @@ test "selection derivation helpers" {
     try testing.expectEqual(@as(u16, 4), out.end.toPin().?.x);
     try testing.expectEqual(@as(u16, 1), out.end.toPin().?.y);
 
-    try testing.expectEqual(Result.no_value, selection_c.output(t, line_ref, &out));
+    try testing.expectEqual(Result.no_value, selection_c.output(t, &line_ref, &out));
 
-    line_opts.size = @sizeOf(usize) - 1;
+    // The size rule for the three option structs: below the base layout
+    // is rejected, a newer caller's zero tail is accepted and a non-zero
+    // tail is rejected.
+    line_opts.size = lib.sizedBaseEnd(selection_c.SelectLineOptions) - 1;
     try testing.expectEqual(Result.invalid_value, selection_c.line(t, &line_opts, &out));
+    line_opts.size = lib.sizedBaseEnd(selection_c.SelectLineOptions);
+    try testing.expectEqual(Result.success, selection_c.line(t, &line_opts, &out));
+    {
+        const LargerLine = extern struct { opts: selection_c.SelectLineOptions, extra: [8]u8 };
+        var large: LargerLine = .{ .opts = .{ .ref = line_ref }, .extra = @splat(0) };
+        large.opts.size = @sizeOf(LargerLine);
+        try testing.expectEqual(Result.success, selection_c.line(t, &large.opts, &out));
+        large.extra[7] = 1;
+        try testing.expectEqual(Result.invalid_value, selection_c.line(t, &large.opts, &out));
+
+        const LargerWord = extern struct { opts: selection_c.SelectWordOptions, extra: [8]u8 };
+        var word: LargerWord = .{ .opts = .{ .ref = word_ref }, .extra = @splat(0) };
+        word.opts.size = lib.sizedBaseEnd(selection_c.SelectWordOptions) - 1;
+        try testing.expectEqual(Result.invalid_value, selection_c.word(t, &word.opts, &out));
+        word.opts.size = @sizeOf(selection_c.SelectWordOptions);
+        try testing.expectEqual(Result.success, selection_c.word(t, &word.opts, &out));
+        word.opts.size = @sizeOf(LargerWord);
+        try testing.expectEqual(Result.success, selection_c.word(t, &word.opts, &out));
+        word.extra[0] = 1;
+        try testing.expectEqual(Result.invalid_value, selection_c.word(t, &word.opts, &out));
+
+        const LargerBetween = extern struct { opts: selection_c.SelectWordBetweenOptions, extra: [8]u8 };
+        var between: LargerBetween = .{ .opts = word_between_opts, .extra = @splat(0) };
+        between.opts.size = lib.sizedBaseEnd(selection_c.SelectWordBetweenOptions) - 1;
+        try testing.expectEqual(Result.invalid_value, selection_c.word_between(t, &between.opts, &out));
+        between.opts.size = @sizeOf(selection_c.SelectWordBetweenOptions);
+        try testing.expectEqual(Result.success, selection_c.word_between(t, &between.opts, &out));
+        between.opts.size = @sizeOf(LargerBetween);
+        try testing.expectEqual(Result.success, selection_c.word_between(t, &between.opts, &out));
+        between.extra[0] = 1;
+        try testing.expectEqual(Result.invalid_value, selection_c.word_between(t, &between.opts, &out));
+    }
     try testing.expectEqual(Result.invalid_value, selection_c.word(t, null, &out));
     try testing.expectEqual(Result.invalid_value, selection_c.word(t, &word_opts, null));
     try testing.expectEqual(Result.invalid_value, selection_c.word_between(t, null, &out));
@@ -4465,7 +5729,6 @@ test "set desktop_notification callback" {
     const S = struct {
         var count: usize = 0;
         var last_userdata: ?*anyopaque = null;
-        var last_size: usize = 0;
         var title: [64]u8 = undefined;
         var title_len: usize = 0;
         var body: [64]u8 = undefined;
@@ -4478,7 +5741,6 @@ test "set desktop_notification callback" {
         ) callconv(lib.calling_conv) void {
             count += 1;
             last_userdata = ud;
-            last_size = notification.size;
             title_len = notification.title.len;
             body_len = notification.body.len;
             @memcpy(title[0..title_len], notification.title.ptr[0..title_len]);
@@ -4487,7 +5749,6 @@ test "set desktop_notification callback" {
     };
     S.count = 0;
     S.last_userdata = null;
-    S.last_size = 0;
     S.title_len = 0;
     S.body_len = 0;
 
@@ -4507,7 +5768,6 @@ test "set desktop_notification callback" {
     vt_write(t, seq_b, seq_b.len);
     try testing.expectEqual(@as(usize, 1), S.count);
     try testing.expectEqual(@as(?*anyopaque, @ptrCast(&sentinel)), S.last_userdata);
-    try testing.expectEqual(@sizeOf(DesktopNotification), S.last_size);
     try testing.expectEqualStrings("Codex", S.title[0..S.title_len]);
     try testing.expectEqualStrings("Needs attention", S.body[0..S.body_len]);
 
@@ -4524,6 +5784,58 @@ test "set desktop_notification callback" {
     try testing.expectEqual(@as(usize, 2), S.count);
 }
 
+test "set resize_window callback" {
+    var t: Terminal = null;
+    try testing.expectEqual(Result.success, new(
+        &lib.alloc.test_allocator,
+        &t,
+        80,
+        24,
+    ));
+    defer free(t);
+
+    const S = struct {
+        var count: usize = 0;
+        var last_userdata: ?*anyopaque = null;
+        var last_tag: ResizeWindow.Tag = .grid;
+        var last: ResizeWindowGrid = .{ .rows = 0, .columns = 0 };
+
+        fn resizeWindow(
+            _: Terminal,
+            ud: ?*anyopaque,
+            request: *const ResizeWindow.C,
+        ) callconv(lib.calling_conv) void {
+            count += 1;
+            last_userdata = ud;
+            last_tag = request.tag;
+            last = request.value.grid;
+        }
+    };
+    S.count = 0;
+    S.last_userdata = null;
+
+    var sentinel: u8 = 44;
+    try testing.expectEqual(Result.success, set(t, .userdata, @ptrCast(&sentinel)));
+    try testing.expectEqual(Result.success, set(
+        t,
+        .resize_window,
+        @ptrCast(&S.resizeWindow),
+    ));
+
+    const seq = "\x1B[8;30;100t";
+    vt_write(t, seq, seq.len);
+    try testing.expectEqual(@as(usize, 1), S.count);
+    try testing.expectEqual(@as(?*anyopaque, @ptrCast(&sentinel)), S.last_userdata);
+    try testing.expectEqual(ResizeWindow.Tag.grid, S.last_tag);
+    try testing.expectEqual(@as(u16, 30), S.last.rows);
+    try testing.expectEqual(@as(u16, 100), S.last.columns);
+
+    // Removing the callback takes effect immediately.
+    try testing.expectEqual(Result.success, set(t, .resize_window, null));
+    vt_write(t, seq, seq.len);
+    try testing.expectEqual(@as(usize, 1), S.count);
+}
+
 test "set progress_report callback" {
     var t: Terminal = null;
     try testing.expectEqual(Result.success, new(
@@ -4537,7 +5849,6 @@ test "set progress_report callback" {
     const S = struct {
         var count: usize = 0;
         var last_userdata: ?*anyopaque = null;
-        var last_size: usize = 0;
         var last_state: ProgressState = .remove;
         var last_progress: i8 = -1;
 
@@ -4548,14 +5859,12 @@ test "set progress_report callback" {
         ) callconv(lib.calling_conv) void {
             count += 1;
             last_userdata = ud;
-            last_size = report.size;
             last_state = report.state;
             last_progress = report.progress;
         }
     };
     S.count = 0;
     S.last_userdata = null;
-    S.last_size = 0;
     S.last_state = .remove;
     S.last_progress = -1;
 
@@ -4586,7 +5895,6 @@ test "set progress_report callback" {
         vt_write(t, case.sequence.ptr + midpoint, case.sequence.len - midpoint);
         try testing.expectEqual(expected_count, S.count);
         try testing.expectEqual(@as(?*anyopaque, @ptrCast(&sentinel)), S.last_userdata);
-        try testing.expectEqual(@sizeOf(ProgressReport), S.last_size);
         try testing.expectEqual(case.state, S.last_state);
         try testing.expectEqual(case.progress, S.last_progress);
     }
@@ -4595,6 +5903,259 @@ test "set progress_report callback" {
     const ignored = "\x1B]9;4;1;90\x1B\\";
     vt_write(t, ignored, ignored.len);
     try testing.expectEqual(@as(usize, cases.len), S.count);
+}
+
+test "set program_status callback" {
+    var t: Terminal = null;
+    try testing.expectEqual(Result.success, new(
+        &lib.alloc.test_allocator,
+        &t,
+        80,
+        24,
+    ));
+    defer free(t);
+
+    const S = struct {
+        var count: usize = 0;
+        var last_userdata: ?*anyopaque = null;
+        var last_state: ProgramStatusState = .idle;
+        var last_kind: ProgramStatusKind = .none;
+        var last_progress: i8 = -1;
+        var last_id: [64]u8 = undefined;
+        var last_id_len: usize = 0;
+        var last_app: [64]u8 = undefined;
+        var last_app_len: usize = 0;
+        var last_title: [64]u8 = undefined;
+        var last_title_len: usize = 0;
+        var last_message: [64]u8 = undefined;
+        var last_message_len: usize = 0;
+        var written: [128]u8 = undefined;
+        var written_len: usize = 0;
+
+        fn programStatus(
+            _: Terminal,
+            ud: ?*anyopaque,
+            report: *const ProgramStatus,
+        ) callconv(lib.calling_conv) void {
+            count += 1;
+            last_userdata = ud;
+            last_state = report.state;
+            last_kind = report.kind;
+            last_progress = report.progress;
+            last_id_len = copy(&last_id, report.id);
+            last_app_len = copy(&last_app, report.app);
+            last_title_len = copy(&last_title, report.title);
+            last_message_len = copy(&last_message, report.message);
+        }
+
+        fn writePty(
+            _: Terminal,
+            _: ?*anyopaque,
+            ptr: [*]const u8,
+            len: usize,
+        ) callconv(lib.calling_conv) void {
+            @memcpy(written[written_len..][0..len], ptr[0..len]);
+            written_len += len;
+        }
+
+        fn copy(dst: []u8, src: lib.String) usize {
+            if (src.len > 0) @memcpy(dst[0..src.len], src.ptr[0..src.len]);
+            return src.len;
+        }
+    };
+    S.count = 0;
+    S.written_len = 0;
+
+    var sentinel: u8 = 100;
+    try testing.expectEqual(Result.success, set(t, .userdata, @ptrCast(&sentinel)));
+    try testing.expectEqual(Result.success, set(t, .write_pty, @ptrCast(&S.writePty)));
+
+    // Without the callback, the support query is not answered.
+    const query = "\x1B]7501;?\x1B\\";
+    vt_write(t, query, query.len);
+    try testing.expectEqual(@as(usize, 0), S.written_len);
+
+    try testing.expectEqual(Result.success, set(
+        t,
+        .program_status,
+        @ptrCast(&S.programStatus),
+    ));
+
+    // With the callback, it is answered with the states and kinds we
+    // accept and the same terminator.
+    vt_write(t, query, query.len);
+    try testing.expectEqualStrings(
+        "\x1B]7501;?:states=idle,working,done,blocked,error" ++
+            ":kinds=permission,question,auth\x1B\\",
+        S.written[0..S.written_len],
+    );
+    try testing.expectEqual(@as(usize, 0), S.count);
+
+    // "Plan" and "Apply?"
+    const report = "\x1B]7501;state=blocked:kind=permission:progress=40:id=a/b" ++
+        ":app=terraform:title=UGxhbg==:msg=QXBwbHk/\x07";
+    vt_write(t, report, report.len);
+    try testing.expectEqual(@as(usize, 1), S.count);
+    try testing.expectEqual(@as(?*anyopaque, @ptrCast(&sentinel)), S.last_userdata);
+    try testing.expectEqual(ProgramStatusState.blocked, S.last_state);
+    try testing.expectEqual(ProgramStatusKind.permission, S.last_kind);
+    try testing.expectEqual(@as(i8, 40), S.last_progress);
+    try testing.expectEqualStrings("a/b", S.last_id[0..S.last_id_len]);
+    try testing.expectEqualStrings("terraform", S.last_app[0..S.last_app_len]);
+    try testing.expectEqualStrings("Plan", S.last_title[0..S.last_title_len]);
+    try testing.expectEqualStrings("Apply?", S.last_message[0..S.last_message_len]);
+
+    // Absent values are empty, none, or -1.
+    const minimal = "\x1B]7501;state=done\x1B\\";
+    vt_write(t, minimal, minimal.len);
+    try testing.expectEqual(@as(usize, 2), S.count);
+    try testing.expectEqual(ProgramStatusState.done, S.last_state);
+    try testing.expectEqual(ProgramStatusKind.none, S.last_kind);
+    try testing.expectEqual(@as(i8, -1), S.last_progress);
+    try testing.expectEqual(@as(usize, 0), S.last_id_len);
+    try testing.expectEqual(@as(usize, 0), S.last_app_len);
+    try testing.expectEqual(@as(usize, 0), S.last_title_len);
+    try testing.expectEqual(@as(usize, 0), S.last_message_len);
+
+    // Unsetting the callback ignores reports and the query again.
+    try testing.expectEqual(Result.success, set(t, .program_status, null));
+    S.written_len = 0;
+    vt_write(t, query, query.len);
+    vt_write(t, minimal, minimal.len);
+    try testing.expectEqual(@as(usize, 0), S.written_len);
+    try testing.expectEqual(@as(usize, 2), S.count);
+}
+
+test "set semantic_prompt callback" {
+    var t: Terminal = null;
+    try testing.expectEqual(Result.success, new(
+        &lib.alloc.test_allocator,
+        &t,
+        80,
+        24,
+    ));
+    defer free(t);
+
+    const S = struct {
+        var count: usize = 0;
+        var last_userdata: ?*anyopaque = null;
+        var last_kind: SemanticPromptKind = .invalid;
+        var last_prompt_kind: SemanticPromptPromptKind = .primary;
+        var last_has_exit_code: bool = false;
+        var last_exit_code: i32 = 0;
+        var command_buf: [64]u8 = undefined;
+        var command_len: usize = 0;
+        var error_buf: [64]u8 = undefined;
+        var error_len: usize = 0;
+
+        fn semanticPrompt(
+            _: Terminal,
+            ud: ?*anyopaque,
+            event: *const SemanticPrompt,
+        ) callconv(lib.calling_conv) void {
+            count += 1;
+            last_userdata = ud;
+            last_kind = event.kind;
+            last_prompt_kind = event.prompt_kind;
+            last_has_exit_code = event.has_exit_code;
+            last_exit_code = event.exit_code;
+            command_len = event.command.len;
+            @memcpy(command_buf[0..command_len], event.command.ptr[0..command_len]);
+            error_len = event.@"error".len;
+            @memcpy(error_buf[0..error_len], event.@"error".ptr[0..error_len]);
+        }
+    };
+    S.count = 0;
+    S.last_userdata = null;
+
+    var sentinel: u8 = 100;
+    try testing.expectEqual(Result.success, set(t, .userdata, @ptrCast(&sentinel)));
+    try testing.expectEqual(Result.success, set(
+        t,
+        .semantic_prompt,
+        @ptrCast(&S.semanticPrompt),
+    ));
+
+    const prompt = "\x1B]133;P;k=r\x07";
+    vt_write(t, prompt, prompt.len);
+    try testing.expectEqual(@as(usize, 1), S.count);
+    try testing.expectEqual(@as(?*anyopaque, @ptrCast(&sentinel)), S.last_userdata);
+    try testing.expectEqual(SemanticPromptKind.prompt_start, S.last_kind);
+    try testing.expectEqual(SemanticPromptPromptKind.right, S.last_prompt_kind);
+    try testing.expect(!S.last_has_exit_code);
+
+    const input = "\x1B]133;B\x07";
+    vt_write(t, input, input.len);
+    try testing.expectEqual(@as(usize, 2), S.count);
+    try testing.expectEqual(SemanticPromptKind.input_start, S.last_kind);
+    try testing.expectEqual(SemanticPromptPromptKind.primary, S.last_prompt_kind);
+
+    const output = "\x1B]133;C;cmdline_url=ls%20-la\x07";
+    vt_write(t, output, output.len);
+    try testing.expectEqual(@as(usize, 3), S.count);
+    try testing.expectEqual(SemanticPromptKind.output_start, S.last_kind);
+    try testing.expectEqualStrings("ls -la", S.command_buf[0..S.command_len]);
+
+    const end = "\x1B]133;D;-1;err=boom\x07";
+    vt_write(t, end, end.len);
+    try testing.expectEqual(@as(usize, 4), S.count);
+    try testing.expectEqual(SemanticPromptKind.command_end, S.last_kind);
+    try testing.expect(S.last_has_exit_code);
+    try testing.expectEqual(@as(i32, -1), S.last_exit_code);
+    try testing.expectEqualStrings("boom", S.error_buf[0..S.error_len]);
+    try testing.expectEqual(@as(usize, 0), S.command_len);
+
+    const end_no_code = "\x1B]133;D\x07";
+    vt_write(t, end_no_code, end_no_code.len);
+    try testing.expectEqual(@as(usize, 5), S.count);
+    try testing.expect(!S.last_has_exit_code);
+    try testing.expectEqual(@as(i32, 0), S.last_exit_code);
+    try testing.expectEqual(@as(usize, 0), S.error_len);
+
+    try testing.expectEqual(Result.success, set(t, .semantic_prompt, null));
+    vt_write(t, prompt, prompt.len);
+    try testing.expectEqual(@as(usize, 5), S.count);
+}
+
+test "set reset callback" {
+    var t: Terminal = null;
+    try testing.expectEqual(Result.success, new(
+        &lib.alloc.test_allocator,
+        &t,
+        80,
+        24,
+    ));
+    defer free(t);
+
+    const S = struct {
+        var count: usize = 0;
+        var last_userdata: ?*anyopaque = null;
+
+        fn reset(_: Terminal, ud: ?*anyopaque) callconv(lib.calling_conv) void {
+            count += 1;
+            last_userdata = ud;
+        }
+    };
+    S.count = 0;
+    S.last_userdata = null;
+
+    var sentinel: u8 = 100;
+    try testing.expectEqual(Result.success, set(t, .userdata, @ptrCast(&sentinel)));
+    try testing.expectEqual(Result.success, set(t, .reset, @ptrCast(&S.reset)));
+
+    // A soft reset (DECSTR) doesn't report a reset.
+    const soft = "\x1B[!p";
+    vt_write(t, soft, soft.len);
+    try testing.expectEqual(@as(usize, 0), S.count);
+
+    const full = "\x1Bc";
+    vt_write(t, full, full.len);
+    try testing.expectEqual(@as(usize, 1), S.count);
+    try testing.expectEqual(@as(?*anyopaque, @ptrCast(&sentinel)), S.last_userdata);
+
+    try testing.expectEqual(Result.success, set(t, .reset, null));
+    vt_write(t, full, full.len);
+    try testing.expectEqual(@as(usize, 1), S.count);
 }
 
 test "set unknown_sequence callback" {
@@ -4613,6 +6174,7 @@ test "set unknown_sequence callback" {
         var last_userdata: ?*anyopaque = null;
         var last_tag: UnknownSequence.Tag = .apc;
         var last_truncated: bool = false;
+        var last_terminator: osc.Terminator.C = .st;
         var content: [64]u8 = undefined;
         var content_len: usize = 0;
 
@@ -4625,10 +6187,21 @@ test "set unknown_sequence callback" {
             last_terminal = terminal_;
             last_userdata = ud;
             last_tag = sequence.tag;
-            const apc_value = sequence.value.apc;
-            last_truncated = apc_value.truncated;
-            content_len = @min(apc_value.content.len, content.len);
-            @memcpy(content[0..content_len], apc_value.content.ptr[0..content_len]);
+            const str: lib.String = switch (sequence.tag) {
+                .apc => str: {
+                    const apc_value = sequence.value.apc;
+                    last_truncated = apc_value.truncated;
+                    break :str apc_value.content;
+                },
+                .osc => str: {
+                    const osc_value = sequence.value.osc;
+                    last_truncated = osc_value.truncated;
+                    last_terminator = osc_value.terminator;
+                    break :str osc_value.content;
+                },
+            };
+            content_len = @min(str.len, content.len);
+            @memcpy(content[0..content_len], str.ptr[0..content_len]);
         }
     };
     S.count = 0;
@@ -4648,6 +6221,7 @@ test "set unknown_sequence callback" {
         @ptrCast(&max_bytes),
     ));
     try testing.expectEqual(max_bytes, t.?.stream.handler.apc_handler.unknown_max_bytes);
+    try testing.expectEqual(max_bytes, t.?.stream.parser.osc_parser.unknown_max_bytes);
 
     // A byte limit without a callback performs no external effect.
     const before_callback = "\x1B_abc;xy\x1B\\";
@@ -4687,11 +6261,34 @@ test "set unknown_sequence callback" {
     vt_write(t, aborted, aborted.len);
     try testing.expectEqual(@as(usize, 2), S.count);
 
+    // Unknown OSCs share the callback and the byte limit.
+    const osc_st = "\x1B]7400;x\x1B\\";
+    vt_write(t, osc_st, osc_st.len);
+    try testing.expectEqual(@as(usize, 3), S.count);
+    try testing.expectEqual(UnknownSequence.Tag.osc, S.last_tag);
+    try testing.expect(!S.last_truncated);
+    try testing.expectEqual(osc.Terminator.C.st, S.last_terminator);
+    try testing.expectEqualStrings("7400;x", S.content[0..S.content_len]);
+
+    const osc_bel = "\x1B]7400;abcdef\x07";
+    vt_write(t, osc_bel, osc_bel.len);
+    try testing.expectEqual(@as(usize, 4), S.count);
+    try testing.expectEqual(UnknownSequence.Tag.osc, S.last_tag);
+    try testing.expect(S.last_truncated);
+    try testing.expectEqual(osc.Terminator.C.bel, S.last_terminator);
+    try testing.expectEqualStrings("7400;abc", S.content[0..S.content_len]);
+
+    // Aborted unknown OSCs and supported OSCs are not reported.
+    const osc_aborted = "\x1B]7400;x\x18\x1B]2;title\x07";
+    vt_write(t, osc_aborted, osc_aborted.len);
+    try testing.expectEqual(@as(usize, 4), S.count);
+
     // Clearing the callback restores the null fast path immediately.
     try testing.expectEqual(Result.success, set(t, .unknown_sequence, null));
     try testing.expect(t.?.stream.handler.unknown_sequence == null);
     vt_write(t, before_callback, before_callback.len);
-    try testing.expectEqual(@as(usize, 2), S.count);
+    vt_write(t, osc_st, osc_st.len);
+    try testing.expectEqual(@as(usize, 4), S.count);
 
     // A NULL limit disables capture even after reinstalling the callback.
     try testing.expectEqual(Result.success, set(
@@ -4701,8 +6298,10 @@ test "set unknown_sequence callback" {
     ));
     try testing.expectEqual(Result.success, set(t, .unknown_max_bytes, null));
     try testing.expectEqual(@as(usize, 0), t.?.stream.handler.apc_handler.unknown_max_bytes);
+    try testing.expectEqual(@as(usize, 0), t.?.stream.parser.osc_parser.unknown_max_bytes);
     vt_write(t, before_callback, before_callback.len);
-    try testing.expectEqual(@as(usize, 2), S.count);
+    vt_write(t, osc_st, osc_st.len);
+    try testing.expectEqual(@as(usize, 4), S.count);
 }
 
 test "set pwd_changed callback" {
@@ -4759,7 +6358,6 @@ test "set clipboard_write callback" {
         var count: usize = 0;
         var last_terminal: Terminal = null;
         var last_userdata: ?*anyopaque = null;
-        var last_size: usize = 0;
         var last_location: clipboard.Location = .standard;
         var last_contents_null: bool = false;
         var last_contents_len: usize = 0;
@@ -4780,7 +6378,6 @@ test "set clipboard_write callback" {
             count += 1;
             last_terminal = terminal_;
             last_userdata = ud;
-            last_size = request.size;
             last_location = request.location;
             last_contents_null = request.contents == null;
             last_contents_len = request.contents_len;
@@ -4828,7 +6425,6 @@ test "set clipboard_write callback" {
     try testing.expectEqual(@as(usize, 1), S.count);
     try testing.expectEqual(t, S.last_terminal);
     try testing.expectEqual(@as(?*anyopaque, @ptrCast(&sentinel)), S.last_userdata);
-    try testing.expectEqual(@sizeOf(ClipboardWrite), S.last_size);
     try testing.expectEqual(clipboard.Location.standard, S.last_location);
     try testing.expect(!S.last_contents_null);
     try testing.expectEqual(@as(usize, 1), S.last_contents_len);
@@ -4972,6 +6568,8 @@ test "kitty clipboard write via C effects" {
         var last_granted: bool = true;
         var last_can_remember: bool = true;
         var next_remember: bool = false;
+        var reply_size: usize = @sizeOf(ClipboardWriteReply);
+        var reply_tail: u8 = 0;
 
         fn writePty(
             _: Terminal,
@@ -5007,11 +6605,16 @@ test "kitty clipboard write via C effects" {
             }
             last_granted = request.granted;
             last_can_remember = request.can_remember;
-            request.reply(request, &.{
-                .size = @sizeOf(ClipboardWriteReply),
-                .result = .success,
-                .remember = next_remember,
-            });
+            var reply: extern struct { reply: ClipboardWriteReply, tail: [8]u8 } = .{
+                .reply = .{
+                    .size = reply_size,
+                    .result = .success,
+                    .remember = next_remember,
+                },
+                .tail = @splat(0),
+            };
+            reply.tail[7] = reply_tail;
+            request.reply(request, &reply.reply);
         }
     };
     S.responses_len = 0;
@@ -5073,11 +6676,38 @@ test "kitty clipboard write via C effects" {
     );
     S.next_remember = false;
 
+    // The reply's size is checked: a reply that fails the check is
+    // unsupported (ENOSYS).
+    const ReplyCase = struct { size: usize, tail: u8, status: []const u8 };
+    const reply_cases = [_]ReplyCase{
+        .{ .size = lib.sizedBaseEnd(ClipboardWriteReply) - 1, .tail = 0, .status = "ENOSYS" },
+        .{ .size = lib.sizedBaseEnd(ClipboardWriteReply), .tail = 0, .status = "DONE" },
+        .{ .size = @sizeOf(ClipboardWriteReply) + 8, .tail = 0, .status = "DONE" },
+        .{ .size = @sizeOf(ClipboardWriteReply) + 8, .tail = 1, .status = "ENOSYS" },
+    };
+    for (reply_cases) |case| {
+        S.reply_size = case.size;
+        S.reply_tail = case.tail;
+        S.responses_len = 0;
+        const size_seqs = [_][]const u8{
+            "\x1B]5522;type=write:id=s1\x1B\\",
+            "\x1B]5522;type=wdata\x1B\\",
+        };
+        for (size_seqs) |seq| vt_write(t, seq.ptr, seq.len);
+        var expected: [64]u8 = undefined;
+        try testing.expectEqualStrings(
+            try std.fmt.bufPrint(&expected, "\x1B]5522;type=write:status={s}:id=s1\x1B\\", .{case.status}),
+            S.responses[0..S.responses_len],
+        );
+    }
+    S.reply_size = @sizeOf(ClipboardWriteReply);
+    S.reply_tail = 0;
+
     // Without a read callback reads are denied.
     S.responses_len = 0;
     const read = "\x1B]5522;type=read:id=r1;dGV4dC9wbGFpbg==\x1B\\";
     vt_write(t, read, read.len);
-    try testing.expectEqual(@as(usize, 3), S.write_count);
+    try testing.expectEqual(@as(usize, 7), S.write_count);
     try testing.expectEqualStrings(
         "\x1B]5522;type=read:status=EPERM:id=r1\x1B\\",
         S.responses[0..S.responses_len],
@@ -5246,7 +6876,6 @@ test "set clipboard_read callback" {
     const S = struct {
         var last_data: ?[]u8 = null;
         var count: usize = 0;
-        var last_size: usize = 0;
         var last_location: clipboard.Location = .standard;
         var last_mimes_len: usize = 0;
         var last_mime_is_text: bool = false;
@@ -5255,6 +6884,8 @@ test "set clipboard_read callback" {
         var last_granted: bool = true;
         var last_can_remember: bool = true;
         var result: clipboard.Read.Status = .success;
+        var reply_size: usize = @sizeOf(ClipboardReadReply);
+        var reply_tail: u8 = 0;
 
         fn deinit() void {
             if (last_data) |d| testing.allocator.free(d);
@@ -5272,7 +6903,6 @@ test "set clipboard_read callback" {
             request: *const ClipboardRead,
         ) callconv(lib.calling_conv) void {
             count += 1;
-            last_size = request.size;
             last_location = request.location;
             last_mimes_len = request.mimes_len;
             last_mime_is_text = request.mimes_len > 0 and std.mem.eql(
@@ -5291,15 +6921,20 @@ test "set clipboard_read callback" {
                 .mime = .init(mime),
                 .data = .init(data),
             }};
-            request.reply(request, &.{
-                .size = @sizeOf(ClipboardReadReply),
-                .result = result,
-                .contents = &contents,
-                .contents_len = contents.len,
-                .available = null,
-                .available_len = 0,
-                .remember = false,
-            });
+            var reply: extern struct { reply: ClipboardReadReply, tail: [8]u8 } = .{
+                .reply = .{
+                    .size = reply_size,
+                    .result = result,
+                    .contents = &contents,
+                    .contents_len = contents.len,
+                    .available = null,
+                    .available_len = 0,
+                    .remember = false,
+                },
+                .tail = @splat(0),
+            };
+            reply.tail[7] = reply_tail;
+            request.reply(request, &reply.reply);
         }
     };
     defer S.deinit();
@@ -5318,7 +6953,6 @@ test "set clipboard_read callback" {
     const read_bel = "\x1B]52;p;?\x07";
     vt_write(t, read_bel, read_bel.len);
     try testing.expectEqual(1, S.count);
-    try testing.expectEqual(@sizeOf(ClipboardRead), S.last_size);
     try testing.expectEqual(clipboard.Location.primary, S.last_location);
     try testing.expectEqual(1, S.last_mimes_len);
     try testing.expect(S.last_mime_is_text);
@@ -5333,6 +6967,28 @@ test "set clipboard_read callback" {
     vt_write(t, read_st, read_st.len);
     try testing.expectEqual(2, S.count);
     try testing.expectEqualStrings("\x1B]52;c;\x1B\\", S.last_data.?);
+
+    // The reply's size is checked: a reply that fails the check is
+    // unsupported, which also answers with an empty clipboard.
+    S.result = .success;
+    const ReplyCase = struct { size: usize, tail: u8, ok: bool };
+    const reply_cases = [_]ReplyCase{
+        .{ .size = lib.sizedBaseEnd(ClipboardReadReply) - 1, .tail = 0, .ok = false },
+        .{ .size = lib.sizedBaseEnd(ClipboardReadReply), .tail = 0, .ok = true },
+        .{ .size = @sizeOf(ClipboardReadReply) + 8, .tail = 0, .ok = true },
+        .{ .size = @sizeOf(ClipboardReadReply) + 8, .tail = 1, .ok = false },
+    };
+    for (reply_cases) |case| {
+        S.reply_size = case.size;
+        S.reply_tail = case.tail;
+        vt_write(t, read_st, read_st.len);
+        try testing.expectEqualStrings(
+            if (case.ok) "\x1B]52;c;aGVsbG8=\x1B\\" else "\x1B]52;c;\x1B\\",
+            S.last_data.?,
+        );
+    }
+    S.reply_size = @sizeOf(ClipboardReadReply);
+    S.reply_tail = 0;
 
     // Clearing the callback uninstalls the handler effect.
     try testing.expectEqual(Result.success, set(t, .clipboard_read, null));
@@ -5378,17 +7034,19 @@ test "set size callback" {
             last_data = testing.allocator.dupe(u8, ptr[0..len]) catch @panic("OOM");
         }
 
+        var arrived: ?size_report.Size = null;
+
         fn sizeCb(_: Terminal, _: ?*anyopaque, out_size: *size_report.Size) callconv(lib.calling_conv) bool {
-            out_size.* = .{
-                .rows = 24,
-                .columns = 80,
-                .cell_width = 8,
-                .cell_height = 16,
-            };
+            arrived = out_size.*;
+            out_size.rows = 24;
+            out_size.columns = 80;
+            out_size.cell_width = 8;
+            out_size.cell_height = 16;
             return true;
         }
     };
     defer S.deinit();
+    S.arrived = null;
 
     try testing.expectEqual(Result.success, set(t, .write_pty, @ptrCast(&S.writePty)));
     try testing.expectEqual(Result.success, set(t, .size_cb, @ptrCast(&S.sizeCb)));
@@ -5397,6 +7055,9 @@ test "set size callback" {
     vt_write(t, "\x1B[18t", 5);
     try testing.expect(S.last_data != null);
     try testing.expectEqualStrings("\x1b[8;24;80t", S.last_data.?);
+
+    // The callback got a zeroed struct.
+    try testing.expectEqual(std.mem.zeroes(size_report.Size), S.arrived.?);
 }
 
 test "size without callback is silent" {
@@ -5539,11 +7200,18 @@ test "set device_attributes callback primary" {
             last_data = testing.allocator.dupe(u8, ptr[0..len]) catch @panic("OOM");
         }
 
+        var arrived: ?Effects.CDeviceAttributes = null;
+
         fn da(_: Terminal, _: ?*anyopaque, out: *Effects.CDeviceAttributes) callconv(lib.calling_conv) bool {
+            arrived = out.*;
+            var features: [64]u16 = @splat(0);
+            features[0] = 22;
+            features[1] = 52;
+
             out.* = .{
                 .primary = .{
                     .conformance_level = 64,
-                    .features = .{ 22, 52 } ++ .{0} ** 62,
+                    .features = features,
                     .num_features = 2,
                 },
                 .secondary = .{
@@ -5557,6 +7225,7 @@ test "set device_attributes callback primary" {
         }
     };
     defer S.deinit();
+    S.arrived = null;
 
     try testing.expectEqual(Result.success, set(t, .write_pty, @ptrCast(&S.writePty)));
     try testing.expectEqual(Result.success, set(t, .device_attributes, @ptrCast(&S.da)));
@@ -5565,6 +7234,9 @@ test "set device_attributes callback primary" {
     vt_write(t, "\x1B[c", 3);
     try testing.expect(S.last_data != null);
     try testing.expectEqualStrings("\x1b[?64;22;52c", S.last_data.?);
+
+    // The callback got a zeroed struct.
+    try testing.expectEqualDeep(std.mem.zeroes(Effects.CDeviceAttributes), S.arrived.?);
 }
 
 test "set device_attributes callback secondary" {
@@ -5591,10 +7263,13 @@ test "set device_attributes callback secondary" {
         }
 
         fn da(_: Terminal, _: ?*anyopaque, out: *Effects.CDeviceAttributes) callconv(lib.calling_conv) bool {
+            var features: [64]u16 = @splat(0);
+            features[0] = 22;
+
             out.* = .{
                 .primary = .{
                     .conformance_level = 62,
-                    .features = .{22} ++ .{0} ** 63,
+                    .features = features,
                     .num_features = 1,
                 },
                 .secondary = .{
@@ -5645,7 +7320,7 @@ test "set device_attributes callback tertiary" {
             out.* = .{
                 .primary = .{
                     .conformance_level = 62,
-                    .features = .{0} ** 64,
+                    .features = @splat(0),
                     .num_features = 0,
                 },
                 .secondary = .{
@@ -5700,6 +7375,12 @@ test "device_attributes without callback uses default" {
     vt_write(t, "\x1B[c", 3);
     try testing.expect(S.last_data != null);
     try testing.expectEqualStrings("\x1b[?62;22c", S.last_data.?);
+
+    // DA2 and DA3 have defaults too.
+    vt_write(t, "\x1B[>c", 4);
+    try testing.expectEqualStrings("\x1b[>1;0;0c", S.last_data.?);
+    vt_write(t, "\x1B[=c", 4);
+    try testing.expectEqualStrings("\x1bP!|00000000\x1b\\", S.last_data.?);
 }
 
 test "device_attributes callback returns false uses default" {
@@ -5880,6 +7561,125 @@ test "title report requires explicit opt in" {
     try testing.expectEqual(Result.success, set(t, .title_report, null));
     vt_write(t, query_title, query_title.len);
     try testing.expect(S.last_data == null);
+}
+
+test "checksum report requires explicit opt in" {
+    var t: Terminal = null;
+    try testing.expectEqual(Result.success, new(
+        &lib.alloc.test_allocator,
+        &t,
+        80,
+        24,
+    ));
+    defer free(t);
+
+    const S = struct {
+        var last_data: ?[]u8 = null;
+
+        fn deinit() void {
+            if (last_data) |data| testing.allocator.free(data);
+            last_data = null;
+        }
+
+        fn writePty(
+            _: Terminal,
+            _: ?*anyopaque,
+            ptr: [*]const u8,
+            len: usize,
+        ) callconv(lib.calling_conv) void {
+            if (last_data) |data| testing.allocator.free(data);
+            last_data = testing.allocator.dupe(u8, ptr[0..len]) catch @panic("OOM");
+        }
+    };
+    S.last_data = null;
+    defer S.deinit();
+
+    try testing.expectEqual(
+        Result.success,
+        set(t, .write_pty, @ptrCast(&S.writePty)),
+    );
+
+    const text = "hello";
+    const query = "\x1B[1;1;1;1;1;5*y";
+    vt_write(t, text, text.len);
+
+    // WRITE_PTY alone must not enable the security-sensitive response.
+    vt_write(t, query, query.len);
+    try testing.expect(S.last_data == null);
+
+    const enabled = true;
+    try testing.expectEqual(Result.success, set(t, .xt_checksum_report, &enabled));
+    vt_write(t, query, query.len);
+    try testing.expectEqualStrings("\x1bP1!~FDEC\x1b\\", S.last_data.?);
+
+    // NULL restores the secure default.
+    S.deinit();
+    try testing.expectEqual(Result.success, set(t, .xt_checksum_report, null));
+    vt_write(t, query, query.len);
+    try testing.expect(S.last_data == null);
+}
+
+test "checksum extension survives resets" {
+    var t: Terminal = null;
+    try testing.expectEqual(Result.success, new(
+        &lib.alloc.test_allocator,
+        &t,
+        80,
+        24,
+    ));
+    defer free(t);
+
+    const S = struct {
+        var last_data: ?[]u8 = null;
+
+        fn deinit() void {
+            if (last_data) |data| testing.allocator.free(data);
+            last_data = null;
+        }
+
+        fn writePty(
+            _: Terminal,
+            _: ?*anyopaque,
+            ptr: [*]const u8,
+            len: usize,
+        ) callconv(lib.calling_conv) void {
+            if (last_data) |data| testing.allocator.free(data);
+            last_data = testing.allocator.dupe(u8, ptr[0..len]) catch @panic("OOM");
+        }
+    };
+    S.last_data = null;
+    defer S.deinit();
+
+    const enabled = true;
+    try testing.expectEqual(Result.success, set(t, .write_pty, @ptrCast(&S.writePty)));
+    try testing.expectEqual(Result.success, set(t, .xt_checksum_report, &enabled));
+
+    // Don't negate the result.
+    const positive: u8 = 1;
+    try testing.expectEqual(Result.success, set(t, .xt_checksum_extension, &positive));
+
+    const text = "hello";
+    const query = "\x1B[1;1;1;1;1;5*y";
+    vt_write(t, text, text.len);
+    vt_write(t, query, query.len);
+    try testing.expectEqualStrings("\x1bP1!~0214\x1b\\", S.last_data.?);
+
+    // A reset restores the configured calculation, not the DEC one.
+    const negate = "\x1B[0#y";
+    const ris = "\x1Bc";
+    vt_write(t, negate, negate.len);
+    vt_write(t, ris, ris.len);
+    vt_write(t, text, text.len);
+    vt_write(t, query, query.len);
+    try testing.expectEqualStrings("\x1bP1!~0214\x1b\\", S.last_data.?);
+
+    // NULL restores the DEC calculation.
+    try testing.expectEqual(Result.success, set(t, .xt_checksum_extension, null));
+    vt_write(t, query, query.len);
+    try testing.expectEqualStrings("\x1bP1!~FDEC\x1b\\", S.last_data.?);
+
+    const invalid: u8 = 32;
+    try testing.expectEqual(Result.invalid_value, set(t, .xt_checksum_extension, &invalid));
 }
 
 test "resize updates pixel dimensions" {
@@ -6277,7 +8077,13 @@ test "set glyph protocol disables APC handling and clears glossary" {
     ));
     defer free(t);
 
+    // Off by default, so nothing registers until it's enabled.
     const register = "\x1B_25a1;r;cp=e0a0;AAAAAAAAAAAAAA==\x1B\\";
+    vt_write(t, register, register.len);
+    try testing.expect(!t.?.terminal.glyph_glossary.contains(0xE0A0));
+
+    const enabled = true;
+    try testing.expectEqual(Result.success, set(t, .glyph_protocol, @ptrCast(&enabled)));
     vt_write(t, register, register.len);
     try testing.expect(t.?.terminal.glyph_glossary.contains(0xE0A0));
 
@@ -6288,11 +8094,6 @@ test "set glyph protocol disables APC handling and clears glossary" {
 
     vt_write(t, register, register.len);
     try testing.expect(!t.?.terminal.glyph_glossary.contains(0xE0A0));
-
-    const enabled = true;
-    try testing.expectEqual(Result.success, set(t, .glyph_protocol, @ptrCast(&enabled)));
-    vt_write(t, register, register.len);
-    try testing.expect(t.?.terminal.glyph_glossary.contains(0xE0A0));
 }
 
 test "get_multi success" {
@@ -6341,4 +8142,40 @@ test "get_multi null keys returns invalid_value" {
     var cols: u16 = 0;
     var values = [_]?*anyopaque{@ptrCast(&cols)};
     try testing.expectEqual(Result.invalid_value, get_multi(null, 1, null, &values, null));
+}
+
+test "get mouse_shape" {
+    var t: Terminal = null;
+    try testing.expectEqual(Result.success, new(&lib.alloc.test_allocator, &t, 80, 24));
+    defer free(t);
+
+    var shape: mouse.Shape = undefined;
+    try testing.expectEqual(Result.success, get(t, .mouse_shape, @ptrCast(&shape)));
+    try testing.expectEqual(mouse.Shape.text, shape);
+
+    const cases = .{
+        .{ "\x1b]22;pointer\x07", mouse.Shape.pointer },
+        .{ "\x1b]22;crosshair\x1b\\", mouse.Shape.crosshair },
+        // Invalid names leave the last accepted shape unchanged.
+        .{ "\x1b]22;not-a-pointer-shape\x07", mouse.Shape.crosshair },
+        // Hyperlinks don't override the application's requested shape.
+        .{ "\x1b]8;;https://example.com\x1b\\link\x1b]8;;\x1b\\", mouse.Shape.crosshair },
+        .{ "\x1b]22;\x1b\\", mouse.Shape.text },
+        .{ "\x1b]22;default\x07", mouse.Shape.default },
+        .{ "\x1b]22;text\x07", mouse.Shape.text },
+    };
+    inline for (cases) |case| {
+        vt_write(t, case[0], case[0].len);
+        try testing.expectEqual(Result.success, get(t, .mouse_shape, @ptrCast(&shape)));
+        try testing.expectEqual(case[1], shape);
+    }
+
+    // An incomplete OSC must not update the shape before its terminator.
+    const prefix = "\x1b]22;wait";
+    vt_write(t, prefix, prefix.len);
+    try testing.expectEqual(Result.success, get(t, .mouse_shape, @ptrCast(&shape)));
+    try testing.expectEqual(mouse.Shape.text, shape);
+    vt_write(t, "\x07", 1);
+    try testing.expectEqual(Result.success, get(t, .mouse_shape, @ptrCast(&shape)));
+    try testing.expectEqual(mouse.Shape.wait, shape);
 }

@@ -31,11 +31,11 @@ rm_capture_plist() {
 }
 
 check_inputs() {
-  [ -f "$ENGINE" ] || die "engine missing. Copy macos/GhosttyKit.xcframework and zig-out from a fresh tree (see SKILL.md Build), or: PATH=/opt/homebrew/opt/zig@0.16/bin:\$PATH zig build -Doptimize=Debug -Demit-macos-app=false -Demit-xcframework=true (~2 min on 0.16)"
+  [ -f "$ENGINE" ] || die "engine missing. Copy macos/GhosttyKit.xcframework and zig-out from a fresh tree (see SKILL.md Build), or: PATH=\$HOME/.local/zig-0.17.1:\$PATH zig build -Doptimize=Debug -Demit-macos-app=false -Demit-xcframework=true -Dxcframework-target=native (~4 min, zig 0.17.1)"
   local src_ct a_mt
   src_ct="$(git -C "$TREE" log -1 --format=%ct -- src include build.zig build.zig.zon pkg)"
   a_mt="$(stat -f %m "$ENGINE")"
-  [ "$a_mt" -ge "$src_ct" ] || die "engine stale (older than last src/ commit). Rebuild with zig 0.16 or copy a fresh one (see SKILL.md Build)"
+  [ "$a_mt" -ge "$src_ct" ] || die "engine stale (older than last src/ commit). Rebuild with zig 0.17.1 or copy a fresh one (see SKILL.md Build)"
   [ -d "$TREE/zig-out/share" ] || die "zig-out/share missing. Copy zig-out from a fresh tree (see SKILL.md Build)"
   [ -e "$TREE/vendor/cef" ] && [ -e "$TREE/vendor/cef-build" ] || die "vendor/cef or vendor/cef-build missing. Symlink them from the main checkout (see SKILL.md Build)"
 }

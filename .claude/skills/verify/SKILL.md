@@ -11,7 +11,7 @@ All mechanics are in `.claude/skills/verify/run.sh`. Run it from the repo/worktr
 
 ## Build prerequisites (fresh worktree)
 `up` builds the app itself but fails with one line if an input is missing or stale. It never builds zig.
-- `macos/GhosttyKit.xcframework` and `zig-out/` (needs `zig-out/share`): copy with `cp -Rp` from a tree with a fresh engine. Stale means `libghostty-internal.a` is older than the last commit touching `src/`. To build one: `PATH=/opt/homebrew/opt/zig@0.16/bin:$PATH zig build -Doptimize=Debug -Demit-macos-app=false -Demit-xcframework=true` (~2 min on zig 0.16; the default zig 0.15.2 fails).
+- `macos/GhosttyKit.xcframework` and `zig-out/` (needs `zig-out/share`): copy with `cp -Rp` from a tree with a fresh engine. Stale means `libghostty-internal.a` is older than the last commit touching `src/`. To build one: `PATH=$HOME/.local/zig-0.17.1:$PATH zig build -Doptimize=Debug -Demit-macos-app=false -Demit-xcframework=true -Dxcframework-target=native` (~4 min; needs zig 0.17.1, the default zig 0.15.2 and Homebrew's 0.16 fail).
 - `vendor/cef` and `vendor/cef-build`: symlink from the main checkout.
 
 ## Launch
