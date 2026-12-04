@@ -136,11 +136,11 @@ async function pageForTarget(browser, targetId) {
 
 // ---- 0. outside a Ghostties terminal, gt refuses ----------------------------
 
-const bare = spawnSync(GT, ['browser', 'open', PAGE_URL], {
+const bare = spawnSync(GT, ['browser', 'open', '--no-fallback', PAGE_URL], {
   env: { PATH: process.env.PATH },
   encoding: 'utf8',
 });
-assert(bare.status !== 0 && /needs a Ghostties Dev terminal/.test(bare.stderr), 'gt without the environment must refuse');
+assert(bare.status !== 0 && /needs a Ghostties terminal/.test(bare.stderr), 'gt without the environment must refuse');
 pass('gt browser open outside a Ghostties terminal exits non-zero', bare.stderr.trim());
 
 // ---- 1. gt browser open ------------------------------------------------------
