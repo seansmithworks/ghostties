@@ -1,6 +1,6 @@
 # gt: Ghostties task CLI
 
-Terminal-native read/write for `.ghostties/tasks/*.md`, the same task files the Ghostties sidebar app reads. `gt` edits those files directly. The app doesn't need to be running. `gt` and the MCP server are built from source here and don't ship in the Homebrew cask or the DMG.
+Terminal-native read/write for `.ghostties/tasks/*.md`, the same task files the Ghostties sidebar app reads. `gt` edits those files directly. The app doesn't need to be running. `gt` also ships inside the Ghostties app (see Bundled copy); the MCP server is built from source here and is not in the Homebrew cask or the DMG.
 
 ## Build
 
@@ -16,6 +16,10 @@ The binary is at `.build/release/gt`.
 ```sh
 cp .build/release/gt /usr/local/bin/gt
 ```
+
+### Bundled copy
+
+The Ghostties app ships its own `gt` at `Ghostties.app/Contents/MacOS/gt`, and every Ghostties terminal has that folder **appended** to `PATH` (by the terminal core, after your shell startup files run). Because it is appended, a `gt` you installed yourself, git-town's included, always comes first; the bundled one is only the fallback. `which -a gt` lists them in that order. `gt browser open` works from the bundled copy with no install step.
 
 > **Name conflict:** [git-town](https://www.git-town.com) also installs a `gt` binary. If you use git-town, install under a different name instead:
 >
