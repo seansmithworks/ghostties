@@ -304,6 +304,11 @@ jobs:
           /usr/bin/codesign --verbose -f -s "$MACOS_CERTIFICATE_NAME" -o runtime \
             "$APP/Contents/PlugIns/DockTilePlugin.plugin"
 
+          # The bundled gt CLI (scripts/embed-gt.sh): notarization rejects an
+          # unsigned nested executable, and it must be signed before the app.
+          /usr/bin/codesign --force --timestamp --options runtime \
+            --sign "$MACOS_CERTIFICATE_NAME" "$APP/Contents/MacOS/gt"
+
           # Sign the app bundle itself with entitlements
           /usr/bin/codesign --verbose -f -s "$MACOS_CERTIFICATE_NAME" -o runtime \
             --entitlements "macos/Ghostties.entitlements" "$APP"

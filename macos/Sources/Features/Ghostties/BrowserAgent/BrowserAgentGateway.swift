@@ -55,11 +55,11 @@ final class BrowserAgentGateway: @unchecked Sendable {
 
     /// Answers `POST /ghostties/browser/open`. Set by the app once a
     /// coordinator exists; nil until then.
-    var openHandler: (@Sendable (_ sessionId: UUID, _ url: String) async -> BrowserAgentHTTP.Response)? {
+    var openHandler: (@Sendable (_ sessionId: UUID, _ target: AgentBrowserTarget) async -> BrowserAgentHTTP.Response)? {
         get { lock.lock(); defer { lock.unlock() }; return _openHandler }
         set { lock.lock(); _openHandler = newValue; lock.unlock() }
     }
-    private var _openHandler: (@Sendable (UUID, String) async -> BrowserAgentHTTP.Response)?
+    private var _openHandler: (@Sendable (UUID, AgentBrowserTarget) async -> BrowserAgentHTTP.Response)?
 
     /// Called with the full set of driven targets whenever it changes (an
     /// agent attached to or let go of a page), on a gateway queue.
@@ -225,18 +225,15 @@ final class BrowserAgentGateway: @unchecked Sendable {
             respond(.json(401, ["error": "missing or wrong token"]))
             return
         }
-        guard let object = try? JSONSerialization.jsonObject(with: request.body) as? [String: Any],
-              let sessionId = (object["sessionId"] as? String).flatMap(UUID.init(uuidString:)),
-              let url = object["url"] as? String
-        else {
-            respond(.json(400, ["error": "body must be {\"sessionId\": <uuid>, \"url\": <string>}"]))
+        guard let (sessionId, target) = AgentBrowserTarget.parse(body: request.body) else {
+            respond(.json(400, ["error": "body must be {\"sessionId\": <uuid>, \"url\" or \"path\": <string>}"]))
             return
         }
         guard let handler = openHandler else {
             respond(.json(503, ["error": "browser control is not ready"]))
             return
         }
-        _Concurrency.Task { respond(await handler(sessionId, url)) }
+        _Concurrency.Task { respond(await handler(sessionId, target)) }
     }
 
     /// Drops page routes whose page is no longer in `listJSON` (a `/json/list`

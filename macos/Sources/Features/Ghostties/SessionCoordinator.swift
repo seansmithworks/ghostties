@@ -303,6 +303,14 @@ final class SessionCoordinator: ObservableObject {
             BrowserAgentGateway.shared.start(publishingTo: WorkspacePersistence.directory)
             BrowserAgentControl.register(self)
         }
+        #else
+        // Release: only the open route, started before any session spawns so
+        // restored terminals get its address in their environment. Never
+        // under XCTest, like the Debug gateway.
+        if BrowserOpenEndpoint.shouldAutoStart() {
+            BrowserOpenEndpoint.shared.start()
+            BrowserAgentControl.register(self)
+        }
         #endif
         observeLifecycle()
         observeProjectRemoval()
@@ -435,7 +443,8 @@ final class SessionCoordinator: ObservableObject {
             taskId: sourceTaskId,
             extra: extraEnvironment,
             sessionId: session.id,
-            browserControl: Self.browserControlForSpawn()
+            browserControl: Self.browserControlForSpawn(),
+            openControl: Self.openControlForSpawn()
         )
 
         #if DEBUG
@@ -716,43 +725,81 @@ final class SessionCoordinator: ObservableObject {
         }
     }
 
-    #if DEBUG
     /// Whether `id` is a live terminal session in this window.
     func ownsTerminalSession(_ id: UUID) -> Bool {
         sessionTrees[id] != nil
     }
 
-    /// `gt browser open <url>` from the terminal `sessionId`: opens (or
-    /// navigates) the browser paired with that terminal, shows it beside the
-    /// terminal, and answers with how to attach a CDP client to it.
+    /// Folders being served to agent-opened browsers (`gt browser open
+    /// <path>`), by browser session. Runtime only. Each lives as long as its
+    /// browser: replaced when that browser is pointed at another path, and
+    /// stopped when the browser session closes.
+    var localContentServers: [UUID: LocalContentServer] = [:]
+
+    /// The browser `gt browser open` just opened or navigated.
+    struct AgentBrowserOpened {
+        let manager: BrowserTabManager
+        let browserId: UUID
+        /// The browser's name in the sidebar ("Browser 2").
+        let name: String
+    }
+
+    enum AgentBrowserOpenOutcome {
+        case opened(AgentBrowserOpened)
+        case failed(BrowserAgentHTTP.Response)
+    }
+
+    /// `gt browser open <target>` from the terminal `sessionId`: opens (or
+    /// navigates) the browser paired with that terminal and shows it beside
+    /// the terminal. Both build configurations use this; what each replies
+    /// with is up to the caller.
     ///
     /// It never moves the user: the new browser is not selected, and the
-    /// terminal keeps focus. Replies once the panel is on screen and the
-    /// browser has a DevTools target id.
-    func openAgentBrowser(
-        sessionId: UUID,
-        url: String,
-        targetTimeout: TimeInterval = 10
-    ) async -> BrowserAgentHTTP.Response {
-        guard CEFBrowserView.isAllowedURL(url) else {
-            return .json(400, ["error": "only http, https and about: URLs can be opened"])
+    /// terminal keeps focus. A path target is served over loopback by a
+    /// `LocalContentServer` that lives as long as the browser.
+    func openAgentBrowserTarget(sessionId: UUID, target: AgentBrowserTarget) -> AgentBrowserOpenOutcome {
+        var server: LocalContentServer?
+        let url: String
+        switch target {
+        case .url(let value):
+            guard CEFBrowserView.isAllowedURL(value) else {
+                return .failed(.json(400, ["error": "only http, https and about: URLs can be opened"]))
+            }
+            url = value
+        case .path(let path):
+            guard path.hasPrefix("/") else {
+                return .failed(.json(400, ["error": "the path must be absolute"]))
+            }
+            guard let plan = LocalContentServer.plan(for: path) else {
+                return .failed(.json(404, ["error": "no such file or directory: \(path)"]))
+            }
+            let candidate = LocalContentServer(root: plan.root)
+            guard candidate.start() != nil else {
+                return .failed(.json(503, ["error": "could not start the local file server"]))
+            }
+            server = candidate
+            url = candidate.url(for: plan.entry)
         }
         guard ownsTerminalSession(sessionId) else {
-            return .json(404, ["error": "no such terminal session"])
+            server?.stop()
+            return .failed(.json(404, ["error": "no such terminal session"]))
         }
 
         let manager: BrowserTabManager
+        let browserId: UUID
         if let pairedId = pairedBrowserByTerminal[sessionId],
            let existing = browserManagers[pairedId],
            let view = existing.activeBrowserView as? CEFBrowserView {
             view.loadURL(url)
             showBrowserInContainer(existing, route: .agentOpen)
             manager = existing
+            browserId = pairedId
         } else {
             guard let record = sessionStore.sessions.first(where: { $0.id == sessionId }),
                   let project = sessionStore.projects.first(where: { $0.id == record.projectId })
             else {
-                return .json(404, ["error": "the terminal session has no project"])
+                server?.stop()
+                return .failed(.json(404, ["error": "the terminal session has no project"]))
             }
             let name = "\(AgentTemplate.browser.name) \(sessionStore.sessions(for: project.id).count + 1)"
             let session = sessionStore.addSession(name: name, templateId: AgentTemplate.browser.id, projectId: project.id)
@@ -760,19 +807,70 @@ final class SessionCoordinator: ObservableObject {
                   let created = browserManagers[session.id]
             else {
                 sessionStore.removeSession(id: session.id)
-                return .json(503, ["error": "the browser could not start"])
+                server?.stop()
+                return .failed(.json(503, ["error": "the browser could not start"]))
             }
             pairedBrowserByTerminal[sessionId] = session.id
             manager = created
+            browserId = session.id
             NSLog("[BrowserAgent] opened browser session %@ for terminal %@", session.id.uuidString, sessionId.uuidString)
         }
+        if let server {
+            localContentServers[browserId]?.stop()
+            localContentServers[browserId] = server
+        }
+        let shownName = sessionStore.sessions.first(where: { $0.id == browserId })?.name ?? AgentTemplate.browser.name
+        return .opened(AgentBrowserOpened(manager: manager, browserId: browserId, name: shownName))
+    }
 
-        // The panel animates open; CEF needs real width before it can render.
+    /// The panel animates open; CEF needs real width before it can render.
+    private func waitForBrowserPanelWidth() async {
         if let container = containerView as? WorkspaceViewContainer {
             for _ in 0..<20 where container.browserPanelWidth <= 0 {
                 try? await _Concurrency.Task.sleep(for: .milliseconds(50))
             }
         }
+    }
+
+    /// `gt browser open` as the Release app answers it: opens the browser
+    /// beside the terminal and says which one it is. No page control is
+    /// offered, so there is nothing to wait for beyond the panel.
+    func openBrowserBesideTerminal(sessionId: UUID, target: AgentBrowserTarget) async -> BrowserAgentHTTP.Response {
+        switch openAgentBrowserTarget(sessionId: sessionId, target: target) {
+        case .failed(let response):
+            return response
+        case .opened(let opened):
+            await waitForBrowserPanelWidth()
+            return .json(200, ["browser": opened.name])
+        }
+    }
+
+    #if DEBUG
+    /// `gt browser open <url>` as the Debug app answers it: the same open as
+    /// above, then how to attach a CDP client to the page. Replies once the
+    /// panel is on screen and the browser has a DevTools target id.
+    func openAgentBrowser(
+        sessionId: UUID,
+        url: String,
+        targetTimeout: TimeInterval = 10
+    ) async -> BrowserAgentHTTP.Response {
+        await openAgentBrowser(sessionId: sessionId, target: .url(url), targetTimeout: targetTimeout)
+    }
+
+    func openAgentBrowser(
+        sessionId: UUID,
+        target: AgentBrowserTarget,
+        targetTimeout: TimeInterval = 10
+    ) async -> BrowserAgentHTTP.Response {
+        let manager: BrowserTabManager
+        switch openAgentBrowserTarget(sessionId: sessionId, target: target) {
+        case .failed(let response):
+            return response
+        case .opened(let opened):
+            manager = opened.manager
+        }
+
+        await waitForBrowserPanelWidth()
 
         guard let view = manager.activeBrowserView as? CEFBrowserView else {
             return .json(503, ["error": "the browser could not start"])
@@ -1219,6 +1317,7 @@ final class SessionCoordinator: ObservableObject {
             browserBridges.removeValue(forKey: id)
             let pairedTerminal = PairedBrowserRows.rowId(for: id, pairedBrowsers: pairedBrowserByTerminal)
             pairedBrowserByTerminal = pairedBrowserByTerminal.filter { $0.value != id }
+            localContentServers.removeValue(forKey: id)?.stop()
             setStatus(.killed, for: id)
             #if DEBUG
             devToolsTargetByBrowser.removeValue(forKey: id)
@@ -1359,6 +1458,7 @@ final class SessionCoordinator: ObservableObject {
         sessionTrees.removeValue(forKey: id)
         browserManagers.removeValue(forKey: id)
         browserBridges.removeValue(forKey: id)
+        localContentServers.removeValue(forKey: id)?.stop()
         statuses.removeValue(forKey: id)
         outputSubscriptions.removeValue(forKey: id)
         lastOutputTimestamps.removeValue(forKey: id)
@@ -1740,6 +1840,17 @@ final class SessionCoordinator: ObservableObject {
         #endif
     }
 
+    /// The `gt browser open` endpoint and token for a new terminal's
+    /// environment: Release builds only (Debug terminals get the gateway's).
+    private static func openControlForSpawn() -> (endpoint: String, token: String)? {
+        #if DEBUG
+        return nil
+        #else
+        guard let endpoint = BrowserOpenEndpoint.shared.endpoint else { return nil }
+        return (endpoint, BrowserOpenEndpoint.shared.token)
+        #endif
+    }
+
     /// Assemble the environment for a spawned session: the template's own
     /// vars, the task-context overlays, the `GHOSTTIES_SESSION_ID` stamp
     /// (every template, including plain shell), and finally any per-call
@@ -1750,7 +1861,8 @@ final class SessionCoordinator: ObservableObject {
         taskId: String?,
         extra: [String: String],
         sessionId: UUID,
-        browserControl: (endpoint: String, token: String)? = nil
+        browserControl: (endpoint: String, token: String)? = nil,
+        openControl: (endpoint: String, token: String)? = nil
     ) -> [String: String] {
         var result = template.environmentVariables
         if let taskFilePath {
@@ -1765,6 +1877,11 @@ final class SessionCoordinator: ObservableObject {
         if let browserControl {
             result["GHOSTTIES_CDP_ENDPOINT"] = browserControl.endpoint
             result["GHOSTTIES_BROWSER_TOKEN"] = browserControl.token
+        }
+        // Where `gt browser open` finds the Release app's open endpoint.
+        if let openControl {
+            result["GHOSTTIES_OPEN_ENDPOINT"] = openControl.endpoint
+            result["GHOSTTIES_OPEN_TOKEN"] = openControl.token
         }
         // Overlay any per-call env vars (e.g. GHOSTTIES_TEMPLATE for review sessions).
         for (key, value) in extra {
@@ -2361,6 +2478,7 @@ final class SessionCoordinator: ObservableObject {
         // SessionCoordinator is always deallocated on the main thread (UI object),
         // so assumeIsolated is safe here.
         MainActor.assumeIsolated {
+            for server in localContentServers.values { server.stop() }
             for id in statuses.keys {
                 sessionStore.removeSessionStatus(id: id)
                 sessionStore.removeIndicatorState(id: id)

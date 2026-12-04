@@ -57,6 +57,37 @@ final class SessionEnvironmentStampTests: XCTestCase {
         XCTAssertEqual(result["GHOSTTIES_BROWSER_TOKEN"], "tok")
     }
 
+    /// The Release app's open endpoint has its own names, distinct from the
+    /// Debug gateway's, so a Debug and a Release terminal never confuse them.
+    func testOpenControlIsStampedUnderItsOwnNames() {
+        let result = SessionCoordinator.spawnEnvironment(
+            template: .shell,
+            taskFilePath: nil,
+            taskId: nil,
+            extra: [:],
+            sessionId: UUID(),
+            openControl: (endpoint: "http://127.0.0.1:6666", token: "otok")
+        )
+
+        XCTAssertEqual(result["GHOSTTIES_OPEN_ENDPOINT"], "http://127.0.0.1:6666")
+        XCTAssertEqual(result["GHOSTTIES_OPEN_TOKEN"], "otok")
+        XCTAssertNil(result["GHOSTTIES_CDP_ENDPOINT"])
+        XCTAssertNil(result["GHOSTTIES_BROWSER_TOKEN"])
+    }
+
+    func testOpenControlIsAbsentWhenNil() {
+        let result = SessionCoordinator.spawnEnvironment(
+            template: .shell,
+            taskFilePath: nil,
+            taskId: nil,
+            extra: [:],
+            sessionId: UUID()
+        )
+
+        XCTAssertNil(result["GHOSTTIES_OPEN_ENDPOINT"])
+        XCTAssertNil(result["GHOSTTIES_OPEN_TOKEN"])
+    }
+
     func testBrowserControlIsAbsentWhenNil() {
         let result = SessionCoordinator.spawnEnvironment(
             template: .shell,
