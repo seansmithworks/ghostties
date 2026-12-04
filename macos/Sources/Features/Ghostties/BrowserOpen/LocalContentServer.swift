@@ -1,0 +1,186 @@
+import Foundation
+import Security
+
+/// Serves one local folder to the browser Ghostties opened for an agent, over
+/// loopback http, so `gt browser open page.html` works without ever allowing
+/// `file://` in the browser.
+///
+/// Every URL lives under an unguessable prefix (`/<32 hex>/...`), so another
+/// web page that knows the port still cannot guess a URL; the Host header must
+/// be our own loopback name, which stops DNS rebinding. A request that does
+/// not resolve to a file or folder strictly inside the root (after `..` and
+/// symlinks are resolved) is refused. Nothing is writable.
+final class LocalContentServer: @unchecked Sendable {
+    /// What `gt browser open <path>` serves: a root folder, and the path
+    /// inside it to open ("" is the folder's own listing).
+    struct Plan: Equatable {
+        let root: URL
+        let entry: String
+    }
+
+    let root: URL
+    let prefix: String
+    private let server: BrowserAgentHTTP.Server
+
+    /// Valid after `start`.
+    var port: Int { server.port }
+
+    /// - Parameter root: the folder to serve (symlinks resolved here, once).
+    init(root: URL, prefix: String = LocalContentServer.randomPrefix()) {
+        self.root = root.resolvingSymlinksInPath().standardizedFileURL
+        self.prefix = prefix
+        // The server's handler needs `self`, which is not usable until every
+        // stored property is set, so it reaches us through a box.
+        let box = Box()
+        server = BrowserAgentHTTP.Server { request, respond in
+            guard let owner = box.owner else { respond(Self.refuse(503)); return }
+            respond(owner.response(for: request, port: owner.port))
+        }
+        box.owner = self
+    }
+
+    private final class Box: @unchecked Sendable { weak var owner: LocalContentServer? }
+
+    /// Binds a random loopback port. Nil if it could not.
+    @discardableResult
+    func start() -> Int? { server.start() }
+
+    func stop() { server.stop() }
+
+    /// The URL that opens `entry`, a path relative to the root ("" is the
+    /// root folder itself).
+    func url(for entry: String) -> String {
+        let tail = entry.split(separator: "/", omittingEmptySubsequences: true).map { Self.encode(String($0)) }.joined(separator: "/")
+        return "http://127.0.0.1:\(port)/\(prefix)/\(tail)"
+    }
+
+    /// What to serve for `path`: a file serves its parent folder and opens the
+    /// file; a folder serves itself and opens its `index.html` (or its
+    /// listing). Nil when `path` does not exist.
+    static func plan(for path: String, fileManager: FileManager = .default) -> Plan? {
+        var isDirectory: ObjCBool = false
+        guard fileManager.fileExists(atPath: path, isDirectory: &isDirectory) else { return nil }
+        let url = URL(fileURLWithPath: path)
+        if isDirectory.boolValue {
+            let hasIndex = fileManager.fileExists(atPath: url.appendingPathComponent("index.html").path)
+            return Plan(root: url, entry: hasIndex ? "index.html" : "")
+        }
+        return Plan(root: url.deletingLastPathComponent(), entry: url.lastPathComponent)
+    }
+
+    static func randomPrefix() -> String {
+        var bytes = [UInt8](repeating: 0, count: 16)
+        if SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) != errSecSuccess {
+            bytes = (0..<16).map { _ in UInt8.random(in: 0...255) }
+        }
+        return bytes.map { String(format: "%02x", $0) }.joined()
+    }
+
+    // MARK: - Requests
+
+    /// Pure: the answer to `request` for a server listening on `port`.
+    func response(for request: BrowserAgentHTTP.Request, port: Int) -> BrowserAgentHTTP.Response {
+        guard let host = request.headers["host"], host == "127.0.0.1:\(port)" || host == "localhost:\(port)" else {
+            return Self.refuse(403)
+        }
+        guard request.method == "GET" else { return Self.refuse(405) }
+
+        // The target is `/<prefix>/<path>`; anything else is the same 404, so
+        // it does not say whether the prefix or the path was wrong.
+        guard let decoded = request.path.removingPercentEncoding, !decoded.contains("\0") else { return Self.refuse(404) }
+        let lead = "/\(prefix)"
+        guard decoded == lead || decoded.hasPrefix(lead + "/") else { return Self.refuse(404) }
+        let relative = String(decoded.dropFirst(lead.count))
+        let components = relative.split(separator: "/", omittingEmptySubsequences: true)
+        guard !components.contains("..") else { return Self.refuse(404) }
+
+        let candidate = components.reduce(root) { $0.appendingPathComponent(String($1)) }
+        // Resolving symlinks is what makes containment real: a link inside the
+        // root that points outside it resolves to somewhere that fails the
+        // containment test.
+        let resolved = candidate.resolvingSymlinksInPath().standardizedFileURL
+        guard Self.isContained(resolved, in: root) else { return Self.refuse(404) }
+
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: resolved.path, isDirectory: &isDirectory) else { return Self.refuse(404) }
+
+        if isDirectory.boolValue {
+            // Relative links in a page only work from a path ending in "/".
+            if !relative.hasSuffix("/") && !relative.isEmpty {
+                var redirect = BrowserAgentHTTP.Response(status: 301, body: Data())
+                redirect.headers["Location"] = "/\(prefix)\(relative.split(separator: "/").map { "/" + Self.encode(String($0)) }.joined())/"
+                return redirect
+            }
+            let index = resolved.appendingPathComponent("index.html").resolvingSymlinksInPath().standardizedFileURL
+            if Self.isContained(index, in: root), let data = try? Data(contentsOf: index, options: .mappedIfSafe) {
+                return Self.ok(data, contentType: Self.mimeType(forExtension: "html"))
+            }
+            return Self.ok(Data(listing(of: resolved, relative: relative).utf8), contentType: Self.mimeType(forExtension: "html"))
+        }
+
+        guard let data = try? Data(contentsOf: resolved, options: .mappedIfSafe) else { return Self.refuse(404) }
+        return Self.ok(data, contentType: Self.mimeType(forExtension: resolved.pathExtension))
+    }
+
+    /// Whether `url` is `root` or lies beneath it. Both are already resolved.
+    static func isContained(_ url: URL, in root: URL) -> Bool {
+        let path = url.path, base = root.path
+        return path == base || path.hasPrefix(base.hasSuffix("/") ? base : base + "/")
+    }
+
+    private static func refuse(_ status: Int) -> BrowserAgentHTTP.Response {
+        BrowserAgentHTTP.Response(status: status, body: Data(), contentType: "text/plain; charset=utf-8")
+    }
+
+    private static func ok(_ data: Data, contentType: String) -> BrowserAgentHTTP.Response {
+        BrowserAgentHTTP.Response(status: 200, body: data, contentType: contentType)
+    }
+
+    private static func encode(_ component: String) -> String {
+        component.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "/"))) ?? component
+    }
+
+    /// A minimal listing for a folder with no `index.html`: names only, links
+    /// relative to the folder. Entries that resolve outside the root (a
+    /// symlink out) are left out, so the listing never advertises them.
+    private func listing(of directory: URL, relative: String) -> String {
+        let names = ((try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []).sorted()
+        var rows: [String] = []
+        for name in names {
+            let child = directory.appendingPathComponent(name).resolvingSymlinksInPath().standardizedFileURL
+            guard Self.isContained(child, in: root) else { continue }
+            var isDirectory: ObjCBool = false
+            FileManager.default.fileExists(atPath: child.path, isDirectory: &isDirectory)
+            let slash = isDirectory.boolValue ? "/" : ""
+            rows.append("<li><a href=\"\(Self.escape(Self.encode(name) + slash))\">\(Self.escape(name + slash))</a></li>")
+        }
+        let title = Self.escape(relative.isEmpty ? "/" : relative)
+        return "<!doctype html><meta charset=\"utf-8\"><title>\(title)</title><h1>\(title)</h1><ul>\(rows.joined())</ul>"
+    }
+
+    private static func escape(_ text: String) -> String {
+        text.replacingOccurrences(of: "&", with: "&amp;")
+            .replacingOccurrences(of: "<", with: "&lt;")
+            .replacingOccurrences(of: ">", with: "&gt;")
+            .replacingOccurrences(of: "\"", with: "&quot;")
+    }
+
+    // MARK: - MIME
+
+    private static let mimeTypes: [String: String] = [
+        "html": "text/html; charset=utf-8", "htm": "text/html; charset=utf-8",
+        "css": "text/css; charset=utf-8",
+        "js": "text/javascript; charset=utf-8", "mjs": "text/javascript; charset=utf-8",
+        "json": "application/json; charset=utf-8", "map": "application/json; charset=utf-8",
+        "txt": "text/plain; charset=utf-8", "md": "text/plain; charset=utf-8",
+        "svg": "image/svg+xml", "png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg",
+        "gif": "image/gif", "webp": "image/webp", "avif": "image/avif", "ico": "image/x-icon",
+        "woff": "font/woff", "woff2": "font/woff2", "ttf": "font/ttf", "otf": "font/otf",
+        "wasm": "application/wasm", "xml": "application/xml", "pdf": "application/pdf",
+        "mp4": "video/mp4", "webm": "video/webm", "mp3": "audio/mpeg", "wav": "audio/wav",
+    ]
+
+    static func mimeType(forExtension ext: String) -> String {
+        mimeTypes[ext.lowercased()] ?? "application/octet-stream"
+    }
+}

@@ -1,11 +1,12 @@
-#if DEBUG
 import Foundation
 import Network
 
-/// A deliberately small HTTP/1.1 server for the gateway's own endpoints
-/// (`/json/*` and the `gt` control route). It speaks GET and POST with
-/// `Content-Length` bodies only and closes the connection after every
-/// response; anything fancier is rejected. WebSockets are not handled here.
+/// A deliberately small HTTP/1.1 server for the app's loopback endpoints: the
+/// Debug gateway's (`/json/*` and the `gt` control route), and in every build
+/// the `gt browser open` control route and the local-file server. It speaks
+/// GET and POST with `Content-Length` bodies only and closes the
+/// connection after every response; anything fancier is rejected. WebSockets
+/// are not handled here.
 enum BrowserAgentHTTP {
     struct Request: Equatable {
         var method: String
@@ -20,6 +21,8 @@ enum BrowserAgentHTTP {
         var status: Int
         var body: Data
         var contentType = "application/json; charset=UTF-8"
+        /// Extra response headers (a redirect's `Location`).
+        var headers: [String: String] = [:]
 
         static func json(_ status: Int, _ object: [String: Any]) -> Response {
             let data = (try? JSONSerialization.data(
@@ -82,10 +85,12 @@ enum BrowserAgentHTTP {
         let reason: String
         switch response.status {
         case 200: reason = "OK"
+        case 301: reason = "Moved Permanently"
         case 400: reason = "Bad Request"
         case 401: reason = "Unauthorized"
         case 403: reason = "Forbidden"
         case 404: reason = "Not Found"
+        case 405: reason = "Method Not Allowed"
         case 413: reason = "Payload Too Large"
         case 502: reason = "Bad Gateway"
         case 504: reason = "Gateway Timeout"
@@ -94,6 +99,9 @@ enum BrowserAgentHTTP {
         var out = Data("HTTP/1.1 \(response.status) \(reason)\r\n".utf8)
         out.append(Data("Content-Type: \(response.contentType)\r\n".utf8))
         out.append(Data("Content-Length: \(response.body.count)\r\n".utf8))
+        for name in response.headers.keys.sorted() {
+            out.append(Data("\(name): \(response.headers[name] ?? "")\r\n".utf8))
+        }
         out.append(Data("Connection: close\r\n\r\n".utf8))
         out.append(response.body)
         return out
@@ -105,7 +113,7 @@ enum BrowserAgentHTTP {
         typealias Handler = @Sendable (Request, @escaping @Sendable (Response) -> Void) -> Void
 
         private let handler: Handler
-        private let queue = DispatchQueue(label: "ghostties.browser-agent.http")
+        private let queue = DispatchQueue(label: "ghostties.loopback.http")
         private var listener: NWListener?
         private(set) var port = 0
 
@@ -191,4 +199,3 @@ enum BrowserAgentHTTP {
         }
     }
 }
-#endif
