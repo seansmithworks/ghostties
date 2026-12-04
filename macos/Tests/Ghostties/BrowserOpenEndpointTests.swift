@@ -26,6 +26,15 @@ struct BrowserOpenEndpointTests {
         return BrowserAgentHTTP.Request(method: method, path: path, headers: all, body: Data(payload.utf8))
     }
 
+    @Test func tokenComparisonIsExactAndConstantTimeShaped() {
+        #expect(BrowserOpenEndpoint.constantTimeEquals("Bearer tok", "Bearer tok"))
+        #expect(!BrowserOpenEndpoint.constantTimeEquals("Bearer tok", "Bearer toK"))
+        #expect(!BrowserOpenEndpoint.constantTimeEquals("Bearer tok", "Bearer tok2"))
+        #expect(!BrowserOpenEndpoint.constantTimeEquals("Bearer tok", ""))
+        #expect(!BrowserOpenEndpoint.constantTimeEquals("", "x"))
+        #expect(BrowserOpenEndpoint.constantTimeEquals("", ""))
+    }
+
     @Test func aValidRequestReachesTheHandlerWithItsTarget() async {
         final class Seen: @unchecked Sendable { var value: (UUID, AgentBrowserTarget)? }
         let seen = Seen()

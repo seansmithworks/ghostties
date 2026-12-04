@@ -734,7 +734,7 @@ final class SessionCoordinator: ObservableObject {
     /// <path>`), by browser session. Runtime only. Each lives as long as its
     /// browser: replaced when that browser is pointed at another path, and
     /// stopped when the browser session closes.
-    private var localContentServers: [UUID: LocalContentServer] = [:]
+    var localContentServers: [UUID: LocalContentServer] = [:]
 
     /// The browser `gt browser open` just opened or navigated.
     struct AgentBrowserOpened {
@@ -1458,6 +1458,7 @@ final class SessionCoordinator: ObservableObject {
         sessionTrees.removeValue(forKey: id)
         browserManagers.removeValue(forKey: id)
         browserBridges.removeValue(forKey: id)
+        localContentServers.removeValue(forKey: id)?.stop()
         statuses.removeValue(forKey: id)
         outputSubscriptions.removeValue(forKey: id)
         lastOutputTimestamps.removeValue(forKey: id)
@@ -2477,6 +2478,7 @@ final class SessionCoordinator: ObservableObject {
         // SessionCoordinator is always deallocated on the main thread (UI object),
         // so assumeIsolated is safe here.
         MainActor.assumeIsolated {
+            for server in localContentServers.values { server.stop() }
             for id in statuses.keys {
                 sessionStore.removeSessionStatus(id: id)
                 sessionStore.removeIndicatorState(id: id)

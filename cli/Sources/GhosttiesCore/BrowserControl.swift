@@ -53,6 +53,10 @@ public enum BrowserControl {
     public static let notInTerminalMessage =
         "browser control needs a Ghostties terminal (GHOSTTIES_SESSION_ID is not set); run this inside Ghostties, or drop --no-fallback to open your default browser"
 
+    /// The message inside a Ghostties terminal whose app offers no browser control.
+    public static let appNotReachableMessage =
+        "the Ghostties app's browser control is not reachable from this terminal (no endpoint in the environment); restart the terminal or update Ghostties"
+
     // MARK: - Environment
 
     /// Reads the connection from `environment`, or nil when this is not a
@@ -233,6 +237,12 @@ public enum BrowserControl {
         let target = try resolve(argument, currentDirectory: currentDirectory, fileManager: fileManager)
 
         guard let connection = connection(from: environment) else {
+            // A session id means this IS a Ghostties terminal; the app just
+            // offers nothing to talk to. Opening the default browser there
+            // would be wrong, and the message must not claim otherwise.
+            if let id = environment[Variable.sessionId], !id.isEmpty {
+                throw CLIError.io(appNotReachableMessage)
+            }
             if noFallback { throw CLIError.usage(notInTerminalMessage) }
             let thing = try fallbackThing(for: target, fileManager: fileManager)
             try opener(thing)

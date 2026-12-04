@@ -47,6 +47,10 @@ final class LocalContentServer: @unchecked Sendable {
 
     func stop() { server.stop() }
 
+    var isRunning: Bool { server.isRunning }
+
+    deinit { server.stop() }
+
     /// The URL that opens `entry`, a path relative to the root ("" is the
     /// root folder itself).
     func url(for entry: String) -> String {
@@ -93,6 +97,9 @@ final class LocalContentServer: @unchecked Sendable {
         let relative = String(decoded.dropFirst(lead.count))
         let components = relative.split(separator: "/", omittingEmptySubsequences: true)
         guard !components.contains("..") else { return Self.refuse(404) }
+        // Nothing hidden is ever served: opening ~/notes.html must not expose
+        // ~/.ssh or ~/.env next to it.
+        guard !components.contains(where: { $0.hasPrefix(".") }) else { return Self.refuse(404) }
 
         let candidate = components.reduce(root) { $0.appendingPathComponent(String($1)) }
         // Resolving symlinks is what makes containment real: a link inside the
@@ -112,13 +119,17 @@ final class LocalContentServer: @unchecked Sendable {
                 return redirect
             }
             let index = resolved.appendingPathComponent("index.html").resolvingSymlinksInPath().standardizedFileURL
-            if Self.isContained(index, in: root), let data = try? Data(contentsOf: index, options: .mappedIfSafe) {
+            if Self.isContained(index, in: root),
+               (try? index.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true,
+               let data = try? Data(contentsOf: index, options: .mappedIfSafe) {
                 return Self.ok(data, contentType: Self.mimeType(forExtension: "html"))
             }
             return Self.ok(Data(listing(of: resolved, relative: relative).utf8), contentType: Self.mimeType(forExtension: "html"))
         }
 
-        guard let data = try? Data(contentsOf: resolved, options: .mappedIfSafe) else { return Self.refuse(404) }
+        // Regular files only: reading a FIFO or device would block or misbehave.
+        guard (try? resolved.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true,
+              let data = try? Data(contentsOf: resolved, options: .mappedIfSafe) else { return Self.refuse(404) }
         return Self.ok(data, contentType: Self.mimeType(forExtension: resolved.pathExtension))
     }
 
@@ -133,7 +144,9 @@ final class LocalContentServer: @unchecked Sendable {
     }
 
     private static func ok(_ data: Data, contentType: String) -> BrowserAgentHTTP.Response {
-        BrowserAgentHTTP.Response(status: 200, body: data, contentType: contentType)
+        var response = BrowserAgentHTTP.Response(status: 200, body: data, contentType: contentType)
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        return response
     }
 
     private static func encode(_ component: String) -> String {
@@ -146,7 +159,7 @@ final class LocalContentServer: @unchecked Sendable {
     private func listing(of directory: URL, relative: String) -> String {
         let names = ((try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []).sorted()
         var rows: [String] = []
-        for name in names {
+        for name in names where !name.hasPrefix(".") {
             let child = directory.appendingPathComponent(name).resolvingSymlinksInPath().standardizedFileURL
             guard Self.isContained(child, in: root) else { continue }
             var isDirectory: ObjCBool = false

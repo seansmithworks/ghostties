@@ -156,6 +156,12 @@ enum BrowserAgentHTTP {
             listener = nil
         }
 
+        /// Whether the listener is bound (between `start` and `stop`).
+        var isRunning: Bool { listener != nil }
+
+        /// A dropped server must not keep its port open.
+        deinit { listener?.cancel() }
+
         private final class FailureFlag: @unchecked Sendable { var value = false }
 
         private func serve(_ connection: NWConnection) {

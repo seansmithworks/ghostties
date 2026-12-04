@@ -193,6 +193,30 @@ final class BrowserControlTests: XCTestCase {
         XCTAssertFalse(opened, "inside Ghostties the default browser must not open behind the user's back")
     }
 
+    func testInsideGhosttiesWithNoEndpointIsAnErrorNotAFallback() {
+        var opened = false
+        let env = ["GHOSTTIES_SESSION_ID": "11111111-2222-3333-4444-555555555555"]
+        XCTAssertThrowsError(
+            try BrowserControl.open(
+                argument: "https://example.com", environment: env,
+                opener: { _ in opened = true },
+                transport: { _ in XCTFail("nothing to send to"); return (200, Data()) }
+            )
+        ) { error in
+            let message = (error as? LocalizedError)?.errorDescription ?? ""
+            XCTAssertTrue(message.contains("not reachable"), message)
+            XCTAssertFalse(message.contains("not in a Ghostties terminal"), message)
+        }
+        XCTAssertFalse(opened, "inside Ghostties the default browser must not open behind the user's back")
+    }
+
+    func testAHalfAPairInsideGhosttiesIsAlsoAnError() {
+        var opened = false
+        let env = ["GHOSTTIES_SESSION_ID": "abc", "GHOSTTIES_OPEN_ENDPOINT": "http://127.0.0.1:1"]
+        XCTAssertThrowsError(try BrowserControl.open(argument: "about:blank", environment: env, opener: { _ in opened = true }))
+        XCTAssertFalse(opened)
+    }
+
     // MARK: outside Ghostties
 
     func testOutsideGhosttiesURLFallsBackToTheDefaultBrowser() throws {

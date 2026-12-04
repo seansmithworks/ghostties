@@ -100,7 +100,7 @@ final class BrowserOpenEndpoint: @unchecked Sendable {
         guard request.method == "POST", request.path == "/ghostties/browser/open" else {
             return .json(404, ["error": "not found"])
         }
-        guard request.headers["authorization"] == "Bearer \(token)" else {
+        guard Self.constantTimeEquals(request.headers["authorization"] ?? "", "Bearer \(token)") else {
             return .json(401, ["error": "missing or wrong token"])
         }
         guard let (sessionId, target) = AgentBrowserTarget.parse(body: request.body) else {
@@ -119,6 +119,17 @@ final class BrowserOpenEndpoint: @unchecked Sendable {
         xctestLoaded: Bool = NSClassFromString("XCTestCase") != nil
     ) -> Bool {
         environment["XCTestConfigurationFilePath"] == nil && !xctestLoaded
+    }
+
+    /// Compares without stopping at the first differing byte, so response time
+    /// does not leak how much of a guessed token was right.
+    static func constantTimeEquals(_ a: String, _ b: String) -> Bool {
+        let x = Array(a.utf8), y = Array(b.utf8)
+        var diff = x.count ^ y.count
+        for i in 0..<max(x.count, y.count) {
+            diff |= Int(i < x.count ? x[i] : 0) ^ Int(i < y.count ? y[i] : 0)
+        }
+        return diff == 0
     }
 
     static func randomToken() -> String {

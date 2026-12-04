@@ -122,6 +122,54 @@ struct LocalContentServerTests {
         }
     }
 
+    @Test func dotfilesAndDotFoldersAreRefused() throws {
+        let f = try Fixture(); defer { f.cleanup() }
+        let fm = FileManager.default
+        try Data("TOKEN=1".utf8).write(to: f.site.appendingPathComponent(".env"))
+        try fm.createDirectory(at: f.site.appendingPathComponent(".ssh"), withIntermediateDirectories: true)
+        try Data("KEY".utf8).write(to: f.site.appendingPathComponent(".ssh/id_rsa"))
+        try Data("ok".utf8).write(to: f.site.appendingPathComponent("sub/.hidden.txt"))
+        for path in ["/abc123/.env", "/abc123/.ssh/", "/abc123/.ssh", "/abc123/.ssh/id_rsa", "/abc123/sub/.hidden.txt", "/abc123/%2eenv"] {
+            let response = get(f.server, path)
+            #expect(response.status == 404, "\(path) answered \(response.status)")
+            #expect(!text(response).contains("TOKEN") && !text(response).contains("KEY"))
+        }
+    }
+
+    @Test func listingsHideDotfiles() throws {
+        let f = try Fixture(); defer { f.cleanup() }
+        try Data("x".utf8).write(to: f.site.appendingPathComponent(".env"))
+        try FileManager.default.createDirectory(at: f.site.appendingPathComponent(".ssh"), withIntermediateDirectories: true)
+        try FileManager.default.removeItem(at: f.site.appendingPathComponent("index.html"))
+        let root = text(get(f.server, "/abc123/"))
+        #expect(!root.contains(".env"))
+        #expect(!root.contains(".ssh"))
+        #expect(root.contains("quiz.html"))
+    }
+
+    @Test func onlyRegularFilesAreServed() throws {
+        let f = try Fixture(); defer { f.cleanup() }
+        let fifo = f.site.appendingPathComponent("pipe.txt").path
+        #expect(mkfifo(fifo, 0o600) == 0)
+        // A FIFO read would block forever; it must answer at once.
+        #expect(get(f.server, "/abc123/pipe.txt").status == 404)
+        try FileManager.default.removeItem(atPath: fifo)
+    }
+
+    @Test func everyFileAnswerForbidsContentSniffing() throws {
+        let f = try Fixture(); defer { f.cleanup() }
+        #expect(get(f.server, "/abc123/quiz.html").headers["X-Content-Type-Options"] == "nosniff")
+        #expect(get(f.server, "/abc123/empty/").headers["X-Content-Type-Options"] == "nosniff")
+    }
+
+    @Test func stoppingTheServerStopsListening() throws {
+        let f = try Fixture(); defer { f.cleanup() }
+        #expect(f.server.start() != nil)
+        #expect(f.server.isRunning)
+        f.server.stop()
+        #expect(!f.server.isRunning)
+    }
+
     @Test func aSymlinkOutOfTheRootIsRefused() throws {
         let f = try Fixture(); defer { f.cleanup() }
         for path in ["/abc123/leak.txt", "/abc123/leakdir/secret.txt", "/abc123/leakdir/", "/abc123/leakdir"] {
@@ -230,5 +278,43 @@ struct LocalContentServerTests {
         var failed = false
         do { _ = try await URLSession.shared.data(from: url) } catch { failed = true }
         #expect(failed)
+    }
+}
+
+/// A served folder lives as long as the browser it was opened for. Every way a
+/// browser session goes away must stop its server, or the folder stays on the
+/// loopback after the page is gone.
+@MainActor
+struct LocalContentServerLifetimeTests {
+    private func runningServer() -> LocalContentServer {
+        let server = LocalContentServer(root: FileManager.default.temporaryDirectory)
+        _ = server.start()
+        return server
+    }
+
+    @Test func clearRuntimeStopsTheSessionsServer() {
+        let coordinator = SessionCoordinator()
+        let id = UUID()
+        let server = runningServer()
+        coordinator.localContentServers[id] = server
+        #expect(server.isRunning)
+        coordinator.clearRuntime(id: id)
+        #expect(!server.isRunning)
+        #expect(coordinator.localContentServers[id] == nil)
+    }
+
+    @Test func aDeallocatedCoordinatorStopsItsServers() {
+        let server = runningServer()
+        var coordinator: SessionCoordinator? = SessionCoordinator()
+        coordinator?.localContentServers[UUID()] = server
+        coordinator = nil
+        #expect(!server.isRunning)
+    }
+
+    @Test func aDroppedServerStopsItself() {
+        var server: LocalContentServer? = runningServer()
+        weak var weakServer = server
+        server = nil
+        #expect(weakServer == nil)
     }
 }
