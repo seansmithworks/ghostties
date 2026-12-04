@@ -123,10 +123,10 @@ function pngWidth(buf) {
 // The target id itself is checked against /json/list; Playwright's own
 // newCDPSession needs Target.attachToBrowserTarget, which the gateway denies,
 // so the page is found by the URL `gt browser open` was given.
-async function pageForTarget(browser, targetId) {
+async function pageForTarget(browser, targetId, match = (u) => u === PAGE_URL) {
   for (let i = 0; i < 30; i++) {
     for (const ctx of browser.contexts()) {
-      const p = ctx.pages().find((candidate) => candidate.url() === PAGE_URL);
+      const p = ctx.pages().find((candidate) => match(candidate.url()));
       if (p) return p;
     }
     await sleep(500);
@@ -223,6 +223,24 @@ await sleep(3000);
 assert(alive(), 'the app quit after Playwright browser.close()');
 assert((await jsonList()).some((t) => t.id === second.targetId), 'the page vanished after Playwright disconnected');
 pass('Playwright browser.close() disconnected; app alive and the page is still there');
+
+// ---- 7. a file path is served over loopback and renders ------------------------
+
+import { mkdtempSync, writeFileSync as writeFile } from 'node:fs';
+import os from 'node:os';
+const dir = mkdtempSync(path.join(os.tmpdir(), 'ghostties-e2e-file-'));
+writeFile(path.join(dir, 'quiz.html'), '<!doctype html><title>e2e-file</title><link rel="stylesheet" href="q.css"><body><h1>file page</h1></body>');
+writeFile(path.join(dir, 'q.css'), 'h1{font-size:48px}');
+const third = await gtOpenWhenReady(path.join(dir, 'quiz.html'));
+const browser3 = await chromium.connectOverCDP(third.endpoint);
+const filePage = await pageForTarget(browser3, third.targetId, (u) => u.endsWith('/quiz.html'));
+for (let i = 0; i < 40 && (await filePage.title()) !== 'e2e-file'; i++) await sleep(250);
+assert((await filePage.title()) === 'e2e-file', `file page did not load: ${filePage.url()}`);
+assert(/^http:\/\/127\.0\.0\.1:\d+\/[0-9a-f]{32}\/quiz\.html$/.test(filePage.url()), `unexpected file URL ${filePage.url()}`);
+const fontSize = await filePage.evaluate(() => getComputedStyle(document.querySelector('h1')).fontSize);
+assert(fontSize === '48px', `sibling stylesheet did not load (font-size ${fontSize})`);
+await browser3.close();
+pass('gt browser open <file path> served the file and its sibling asset over loopback', filePage.url());
 
 page.close();
 writeFileSync(path.join(OUT, 'result.json'), JSON.stringify({ ok: true, opened, second }, null, 2));
