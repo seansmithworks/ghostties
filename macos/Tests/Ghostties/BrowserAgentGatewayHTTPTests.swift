@@ -93,7 +93,10 @@ struct BrowserAgentGatewayHTTPTests {
         gateway.start(publishingTo: nil)
         let base = try #require(gateway.endpoint)
         let session = UUID()
-        gateway.openHandler = { id, url in .json(200, ["sessionId": id.uuidString, "url": url]) }
+        gateway.openHandler = { id, target in
+            guard case .url(let url) = target else { return .json(400, [:]) }
+            return .json(200, ["sessionId": id.uuidString, "url": url])
+        }
 
         func post(token: String?) async throws -> Int {
             var request = URLRequest(url: URL(string: "\(base)/ghostties/browser/open")!)

@@ -1,73 +1,165 @@
 import Foundation
 
-/// The client side of `gt browser open`: finds the app's browser gateway from
-/// the terminal's environment, asks it to open a URL for this terminal, and
-/// interprets the answer. The gateway lives in the Ghostties Dev app
-/// (Debug builds); a terminal that has no gateway in its environment cannot
-/// use this.
+/// The client side of `gt browser open`: works out what to open, finds the
+/// app in the terminal's environment, asks it to open that beside this
+/// terminal, and reports the answer.
+///
+/// Two app builds answer. The Release app opens the browser and says which
+/// one; the Debug app also hands back a CDP gateway for driving the page, and
+/// `gt` prints that reply as JSON. Outside a Ghostties terminal there is no
+/// app to ask, so `gt` opens the default browser instead (unless told not to).
 public enum BrowserControl {
     /// Environment variable names the app stamps into every terminal it spawns.
     public enum Variable {
+        /// Debug app: the CDP gateway's address and token.
         public static let endpoint = "GHOSTTIES_CDP_ENDPOINT"
         public static let token = "GHOSTTIES_BROWSER_TOKEN"
+        /// Release app: the open-only endpoint's address and token.
+        public static let openEndpoint = "GHOSTTIES_OPEN_ENDPOINT"
+        public static let openToken = "GHOSTTIES_OPEN_TOKEN"
         public static let sessionId = "GHOSTTIES_SESSION_ID"
+    }
+
+    public enum Flavor: Equatable {
+        /// The Debug app's gateway: replies with how to attach a CDP client.
+        case debugGateway
+        /// The Release app's open endpoint: replies with the browser's name.
+        case release
     }
 
     public struct Connection: Equatable {
         public let endpoint: String
         public let token: String
         public let sessionId: String
+        public let flavor: Flavor
     }
 
-    /// How long the app gets to open the browser and report its target.
+    /// What was asked for: a URL, or an absolute path to a file or folder.
+    public enum Target: Equatable {
+        case url(String)
+        case path(String)
+    }
+
+    /// What `gt` prints: `stdout` on success, and an optional note on stderr.
+    public struct Outcome: Equatable {
+        public var stdout: String
+        public var stderr: String?
+    }
+
+    /// How long the app gets to open the browser and report back.
     public static let timeout: TimeInterval = 20
 
-    /// Reads the connection from `environment`. Throws a usage error naming
-    /// what is missing when this is not a Ghostties Dev terminal.
-    public static func connection(from environment: [String: String]) throws -> Connection {
+    /// The message when there is no Ghostties terminal to talk to.
+    public static let notInTerminalMessage =
+        "browser control needs a Ghostties terminal (GHOSTTIES_SESSION_ID is not set); run this inside Ghostties, or drop --no-fallback to open your default browser"
+
+    /// The message inside a Ghostties terminal whose app offers no browser control.
+    public static let appNotReachableMessage =
+        "the Ghostties app's browser control is not reachable from this terminal (no endpoint in the environment); restart the terminal or update Ghostties"
+
+    // MARK: - Environment
+
+    /// Reads the connection from `environment`, or nil when this is not a
+    /// Ghostties terminal (or the app it belongs to offers no browser control).
+    public static func connection(from environment: [String: String]) -> Connection? {
         func value(_ name: String) -> String? {
             guard let v = environment[name], !v.isEmpty else { return nil }
             return v
         }
-        guard let endpoint = value(Variable.endpoint),
-              let token = value(Variable.token),
-              let sessionId = value(Variable.sessionId)
-        else {
-            throw CLIError.usage("browser control needs a Ghostties Dev terminal")
+        guard let sessionId = value(Variable.sessionId) else { return nil }
+        if let endpoint = value(Variable.endpoint), let token = value(Variable.token) {
+            return Connection(endpoint: endpoint, token: token, sessionId: sessionId, flavor: .debugGateway)
         }
-        return Connection(endpoint: endpoint, token: token, sessionId: sessionId)
+        if let endpoint = value(Variable.openEndpoint), let token = value(Variable.openToken) {
+            return Connection(endpoint: endpoint, token: token, sessionId: sessionId, flavor: .release)
+        }
+        return nil
     }
 
-    /// The request that asks the app to open `url` for this terminal.
-    public static func openRequest(for connection: Connection, url: String) throws -> URLRequest {
+    // MARK: - Target
+
+    /// Turns the argument into a URL (`http`, `https`, `about:`) or an
+    /// absolute path. Relative paths and `~` resolve against `currentDirectory`
+    /// and the home directory; a path that does not exist is an error.
+    public static func resolve(
+        _ argument: String,
+        currentDirectory: String,
+        fileManager: FileManager = .default
+    ) throws -> Target {
+        let lower = argument.lowercased()
+        if lower.hasPrefix("http://") || lower.hasPrefix("https://") || lower.hasPrefix("about:") {
+            return .url(argument)
+        }
+        var path = (argument as NSString).expandingTildeInPath
+        if !path.hasPrefix("/") {
+            path = (currentDirectory as NSString).appendingPathComponent(path)
+        }
+        path = (path as NSString).standardizingPath
+        guard fileManager.fileExists(atPath: path) else {
+            var message = "no such file or directory: \(path)"
+            if argument.contains("://") {
+                message += " (only http, https and about: URLs, or a local path, can be opened)"
+            }
+            throw CLIError.notFound(message)
+        }
+        return .path(path)
+    }
+
+    // MARK: - App request
+
+    /// The request that asks the app to open `target` for this terminal.
+    public static func openRequest(for connection: Connection, target: Target) throws -> URLRequest {
+        let variable = connection.flavor == .debugGateway ? Variable.endpoint : Variable.openEndpoint
         guard var components = URLComponents(string: connection.endpoint) else {
-            throw CLIError.usage("\(Variable.endpoint) is not a URL: \(connection.endpoint)")
+            throw CLIError.usage("\(variable) is not a URL: \(connection.endpoint)")
         }
         components.path = "/ghostties/browser/open"
-        guard let target = components.url else {
-            throw CLIError.usage("\(Variable.endpoint) is not a URL: \(connection.endpoint)")
+        guard let url = components.url else {
+            throw CLIError.usage("\(variable) is not a URL: \(connection.endpoint)")
         }
-        var request = URLRequest(url: target)
+        var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.timeoutInterval = timeout
         request.setValue("Bearer \(connection.token)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONSerialization.data(
-            withJSONObject: ["sessionId": connection.sessionId, "url": url],
-            options: [.sortedKeys, .withoutEscapingSlashes]
-        )
+        var body: [String: String] = ["sessionId": connection.sessionId]
+        switch target {
+        case .url(let value): body["url"] = value
+        case .path(let value): body["path"] = value
+        }
+        request.httpBody = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys, .withoutEscapingSlashes])
         return request
     }
 
     /// Turns the app's answer into the text `gt` prints, or an error carrying
     /// the app's own message.
-    public static func interpret(status: Int, body: Data) throws -> String {
+    public static func interpret(status: Int, body: Data, flavor: Flavor, target: Target) throws -> String {
         let text = String(decoding: body, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
         guard status == 200 else {
             let message = (try? JSONSerialization.jsonObject(with: body) as? [String: Any])?["error"] as? String
             throw CLIError.io(message ?? "the app answered HTTP \(status)")
         }
-        return text
+        switch flavor {
+        case .debugGateway:
+            return text
+        case .release:
+            let browser = (try? JSONSerialization.jsonObject(with: body) as? [String: Any])?["browser"] as? String
+            return "Opened \(label(for: target)) in \(browser ?? "a browser") beside this terminal"
+        }
+    }
+
+    /// What to call the thing that was opened: the URL itself, or a file's or
+    /// folder's name.
+    static func label(for target: Target) -> String {
+        switch target {
+        case .url(let value):
+            return value
+        case .path(let path):
+            let name = (path as NSString).lastPathComponent
+            var isDirectory: ObjCBool = false
+            let exists = FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory)
+            return exists && isDirectory.boolValue ? name + "/" : name
+        }
     }
 
     /// Sends `request` and waits for the answer. Synchronous: a CLI has
@@ -89,19 +181,79 @@ public enum BrowserControl {
         case .success(let (status, body)):
             return (status, body)
         case .failure(let error):
-            throw CLIError.io("could not reach the app's browser gateway: \(error.localizedDescription)")
+            throw CLIError.io("could not reach the app: \(error.localizedDescription)")
         }
     }
 
-    /// `gt browser open <url>` end to end. `transport` is swappable for tests.
+    // MARK: - Fallback
+
+    /// Opens `thing` (a URL or a file path) with the system's default handler.
+    public static func openWithDefaultBrowser(_ thing: String) throws {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+        process.arguments = [thing]
+        do {
+            try process.run()
+        } catch {
+            throw CLIError.io("could not run /usr/bin/open: \(error.localizedDescription)")
+        }
+        process.waitUntilExit()
+        guard process.terminationStatus == 0 else {
+            throw CLIError.io("/usr/bin/open could not open \(thing)")
+        }
+    }
+
+    /// What the default browser is asked to open for `target`: the URL, the
+    /// file, or a folder's `index.html`. A folder without one cannot be shown.
+    static func fallbackThing(for target: Target, fileManager: FileManager = .default) throws -> String {
+        switch target {
+        case .url(let value):
+            return value
+        case .path(let path):
+            var isDirectory: ObjCBool = false
+            _ = fileManager.fileExists(atPath: path, isDirectory: &isDirectory)
+            guard isDirectory.boolValue else { return path }
+            let index = (path as NSString).appendingPathComponent("index.html")
+            guard fileManager.fileExists(atPath: index) else {
+                throw CLIError.notFound("\(path) has no index.html to open in your default browser")
+            }
+            return index
+        }
+    }
+
+    // MARK: - End to end
+
+    /// `gt browser open <argument>` end to end. `transport` and `opener` are
+    /// swappable for tests.
     public static func open(
-        url: String,
+        argument: String,
+        noFallback: Bool = false,
         environment: [String: String] = ProcessInfo.processInfo.environment,
+        currentDirectory: String = FileManager.default.currentDirectoryPath,
+        fileManager: FileManager = .default,
+        opener: (String) throws -> Void = openWithDefaultBrowser,
         transport: (URLRequest) throws -> (status: Int, body: Data) = send
-    ) throws -> String {
-        let connection = try connection(from: environment)
-        let request = try openRequest(for: connection, url: url)
+    ) throws -> Outcome {
+        let target = try resolve(argument, currentDirectory: currentDirectory, fileManager: fileManager)
+
+        guard let connection = connection(from: environment) else {
+            // A session id means this IS a Ghostties terminal; the app just
+            // offers nothing to talk to. Opening the default browser there
+            // would be wrong, and the message must not claim otherwise.
+            if let id = environment[Variable.sessionId], !id.isEmpty {
+                throw CLIError.io(appNotReachableMessage)
+            }
+            if noFallback { throw CLIError.usage(notInTerminalMessage) }
+            let thing = try fallbackThing(for: target, fileManager: fileManager)
+            try opener(thing)
+            return Outcome(
+                stdout: "Opened \(label(for: target)) in your default browser",
+                stderr: "gt: not in a Ghostties terminal, so this used your default browser"
+            )
+        }
+
+        let request = try openRequest(for: connection, target: target)
         let (status, body) = try transport(request)
-        return try interpret(status: status, body: body)
+        return Outcome(stdout: try interpret(status: status, body: body, flavor: connection.flavor, target: target), stderr: nil)
     }
 }
