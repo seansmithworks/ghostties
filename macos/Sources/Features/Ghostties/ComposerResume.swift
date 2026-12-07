@@ -167,6 +167,8 @@ struct ComposerTemplateRow: Identifiable {
     let title: String
     let meta: String?
     let action: () -> Void
+    /// Replaces the spoken text when the title alone would mislead (a verb row).
+    var accessibilityLabel: String? = nil
 }
 
 // MARK: - Keyboard state
@@ -349,6 +351,15 @@ struct ComposerResumeSectionHeader: View {
     }
 }
 
+/// Replaces the combined spoken text only when a label is given.
+private struct OptionalAccessibilityLabel: ViewModifier {
+    let label: String?
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if let label { content.accessibilityLabel(label) } else { content }
+    }
+}
+
 /// One composer row: leading icon, title, trailing meta, and a return glyph
 /// on the highlighted row. Used by both the resume rows and A4's start
 /// column.
@@ -360,6 +371,7 @@ struct ComposerListRow: View {
     let showsReturnGlyph: Bool
     let titleSize: CGFloat
     let action: () -> Void
+    var accessibilityLabel: String? = nil
     @ChromeScheme private var colorScheme
 
     var body: some View {
@@ -396,6 +408,7 @@ struct ComposerListRow: View {
         .contentShape(Rectangle())
         .onTapGesture(perform: action)
         .accessibilityElement(children: .combine)
+        .modifier(OptionalAccessibilityLabel(label: accessibilityLabel))
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : [.isButton])
     }
 }
@@ -558,7 +571,8 @@ struct ComposerDownListView: View {
             if let row = (section == .templates ? templates : projects).first(where: { $0.id == id }) {
                 ComposerListRow(
                     systemImage: row.systemImage, title: row.title, meta: row.meta,
-                    isSelected: id == selectedID, showsReturnGlyph: true, titleSize: titleSize, action: row.action
+                    isSelected: id == selectedID, showsReturnGlyph: true, titleSize: titleSize, action: row.action,
+                    accessibilityLabel: row.accessibilityLabel
                 )
                 .id(id)
             }

@@ -93,6 +93,9 @@ struct SessionComposerPalette: View {
     /// so captured row ages don't drift. `nil` in production.
     let resumeRelaunchForTesting: ((AgentSession, SessionCoordinator.RelaunchMode) -> Void)?
     let nowForTesting: Date?
+    /// Replaces `coordinator.openComposerBrowser` so a test never reaches the
+    /// shared store or CEF. `nil` in production.
+    let openBrowserForTesting: ((Project, BrowserControl.Target?) -> Bool)?
 
     /// The window this palette sits in (`SessionComposerOverlay`). `nil`
     /// (a palette mounted on its own, as tests do) means a window with room
@@ -106,6 +109,7 @@ struct SessionComposerPalette: View {
         tuningDefaultsForTesting: UserDefaults? = nil,
         resumeRelaunchForTesting: ((AgentSession, SessionCoordinator.RelaunchMode) -> Void)? = nil,
         nowForTesting: Date? = nil,
+        openBrowserForTesting: ((Project, BrowserControl.Target?) -> Bool)? = nil,
         containerFit: ComposerContainerFit? = nil
     ) {
         self.containerFit = containerFit
@@ -116,6 +120,7 @@ struct SessionComposerPalette: View {
         self.tuningDefaultsForTesting = tuningDefaultsForTesting
         self.resumeRelaunchForTesting = resumeRelaunchForTesting
         self.nowForTesting = nowForTesting
+        self.openBrowserForTesting = openBrowserForTesting
     }
 
     @State private var selectedIndex: UInt?
@@ -475,7 +480,9 @@ struct SessionComposerPalette: View {
     /// from the exact same segments `selectedOption` and a Return commit
     /// read (D-B) — see `SessionComposerCommandParser.ghostPlaceholder`'s
     /// doc comment for the four rules and their order.
-    private var ghostPlaceholder: String {
+    private var ghostPlaceholder: String { ghostPlaceholder(for: selectedOption) }
+
+    private func ghostPlaceholder(for option: ComposerOption?) -> String {
         let segments = SessionComposerCommandParser.resolutionLineSegments(
             projectName: currentProject?.name,
             isProjectLocked: isProjectLocked,
@@ -483,11 +490,11 @@ struct SessionComposerPalette: View {
             isCreatingWorktree: composerStore.isCreatingWorktree,
             typedBranchResolution: typedBranchResolution,
             currentBranchLabel: currentBranchLabel,
-            templateTitle: selectedOption?.title
+            templateTitle: option?.title
         )
         return SessionComposerCommandParser.ghostPlaceholder(
             segments: segments,
-            hasSelection: selectedOption != nil,
+            hasSelection: option != nil,
             projectsExist: !store.projects.isEmpty
         )
     }
@@ -520,11 +527,32 @@ struct SessionComposerPalette: View {
     /// — for every project row, the current project's included.
     private var ghostFullPathForField: String {
         guard let selectedOption else { return ghostPlaceholder }
+        return ghostFullPath(for: selectedOption)
+    }
+
+    /// The ghost when the ↓ list owns the keyboard (list layout), else nil.
+    /// Invariant: the ghost shows what Return will run. The highlighted
+    /// template, project or verb row ghosts as it would as the top match;
+    /// a Resume or "Show more" row has no completion, so the ghost clears.
+    private var downListGhost: String? {
+        guard resumeLayout == .list, resumeState.ownsKeyboard else { return nil }
+        guard let id = resumeState.selection(in: resumeKeyboardRowIDs),
+              let option = (downListTemplateOptions + downListProjectOptions).first(where: { $0.id == id })
+        else { return "" }
+        return ghostFullPath(for: option)
+    }
+
+    /// What `option` ghosts as: the same completion it would give as the
+    /// top match.
+    private func ghostFullPath(for selectedOption: ComposerOption) -> String {
+        if let verb = ComposerVerb.all.first(where: { $0.optionId == selectedOption.id }) {
+            return verb.word + " "
+        }
         if selectedOption.template == nil,
            let targetProject = store.projects.first(where: { $0.id == selectedOption.id }) {
             return SessionComposerPalette.destination(for: targetProject)
         }
-        return ghostPlaceholder
+        return ghostPlaceholder(for: selectedOption)
     }
 
     /// What Return on `project`'s row launches: a Shell at the project
@@ -1060,6 +1088,30 @@ struct SessionComposerPalette: View {
         lane1Options + lane2Options + filteredProjectOptions + commandOptions
     }
 
+    /// Verbs behind matching projects: when a project owns the typed prefix
+    /// its ghost shows first, and down-arrow cycles on to the verb (Tab then
+    /// accepts it). Only present in that collision; otherwise the verb's own
+    /// ghost (`ComposerVerbs.completion`) already shows and no row is needed.
+    private var verbOptions: [ComposerOption] {
+        guard !isProjectLocked, !query.isEmpty else { return [] }
+        return ComposerVerbs.verbsBehindProjects(text: query, projectNames: store.projects.map(\.name)).map { verb in
+            let isBrowser = verb == .browser
+            return ComposerOption(
+                id: verb.optionId,
+                title: verb.word,
+                subtitle: nil,
+                leadingIcon: isBrowser ? "globe" : "paintpalette",
+                action: {
+                    if isBrowser {
+                        commitBrowser(argument: nil)
+                    } else {
+                        composerStore.searchText = "/" + ComposerThemeCommand.word + " "
+                    }
+                }
+            )
+        }
+    }
+
     private var selectedOption: ComposerOption? {
         guard let selectedIndex else { return nil }
         let options = flattenedOptions
@@ -1258,7 +1310,9 @@ struct SessionComposerPalette: View {
             .onChange(of: composerStore.searchText) { text in
                 themePicker.sync(text: text, projectNames: store.projects.map(\.name))
                 reselectBestMatch()
-                resumeState.collapseSections()
+                // Typing hands the keyboard back to the field: the top match is
+                // what Return runs again, and what the ghost shows.
+                resumeState.reset()
             }
             .onChange(of: composerStore.selectedProjectId) { _ in
                 // A blank field re-seeds the Shell default for the NEW
@@ -1601,7 +1655,7 @@ struct SessionComposerPalette: View {
     /// project); a click runs its `clickAction` (scope to the project).
     private var downListProjectOptions: [ComposerOption] {
         guard resumeLayout == .list else { return [] }
-        return filteredProjectOptions
+        return filteredProjectOptions + verbOptions
     }
 
     private func templateRow(_ option: ComposerOption) -> ComposerTemplateRow {
@@ -1610,7 +1664,8 @@ struct SessionComposerPalette: View {
             systemImage: option.leadingIcon ?? "sparkle",
             title: option.title,
             meta: Self.startRowMeta(option),
-            action: option.clickAction ?? option.action
+            action: option.clickAction ?? option.action,
+            accessibilityLabel: ComposerVerb.all.first(where: { $0.optionId == option.id })?.accessibilityLabel
         )
     }
 
@@ -1685,7 +1740,8 @@ struct SessionComposerPalette: View {
                 rowHeight: newStyleFieldLineHeight,
                 focusTrigger: $composerStore.focusSearchFieldTrigger,
                 hasSelection: fieldHasSelection,
-                ghostFullPath: themePicker.ghostFullPath(typed: composerStore.searchText)
+                ghostFullPath: downListGhost
+                    ?? themePicker.ghostFullPath(typed: composerStore.searchText)
                     ?? (query.isEmpty ? "" : ghostFullPathForField),
                 horizontalArrowClaim: fieldHorizontalArrowClaim
             ) { event in
@@ -2114,6 +2170,15 @@ struct SessionComposerPalette: View {
         // The theme picker owns the keys while the text is `theme …`.
         if themePicker.isActive, handleTheme(event) { return }
 
+        // `browser <target>` + Return opens a standalone browser.
+        if event.isSubmit,
+           case .open(let argument) = ComposerBrowserCommand.parse(
+               composerStore.searchText, projectNames: store.projects.map(\.name)
+           ) {
+            commitBrowser(argument: argument)
+            return
+        }
+
         // Resume keys first (↓ reveals the list, Return on a resume row
         // resumes it); anything the resume state passes through falls to
         // the start handling below, unchanged.
@@ -2152,6 +2217,36 @@ struct SessionComposerPalette: View {
         case .acceptedGhost:
             witnessBeat = witnessBeat.next(.tabAccept)
         }
+    }
+
+    /// `browser [target]` + Return: a standalone full-canvas browser in the
+    /// current project (else the first), blank or at the resolved target.
+    /// Relative paths resolve against that project's folder. A target that
+    /// resolves to nothing shakes the field instead of opening.
+    private func commitBrowser(argument: String?) {
+        // Same double-Return guard as `commitShell(in:)`: no highlighted row
+        // survives the first Return.
+        selectedIndex = nil
+        guard let project = currentProject ?? store.projects.first else {
+            triggerNoMatchFeedback()
+            return
+        }
+        let target: BrowserControl.Target?
+        do {
+            target = try ComposerBrowserCommand.target(argument: argument, directory: project.rootPath)
+        } catch {
+            triggerNoMatchFeedback()
+            return
+        }
+        let opened = openBrowserForTesting?(project, target) ?? coordinator.openComposerBrowser(in: project, target: target)
+        guard opened else {
+            selectedIndex = bestSelectionIndex(in: flattenedOptions)
+            triggerNoMatchFeedback()
+            return
+        }
+        witnessBeat = witnessBeat.next(.launch)
+        composerStore.searchText = ""
+        dismissComposer()
     }
 
     /// Theme mode: arrows move (and preview), Return stores the pick and

@@ -32,6 +32,9 @@ final class ComposerThemePickerModel: ObservableObject {
     private let themesProvider: () -> [String]
 
     @Published private(set) var command: ComposerThemeCommand = .none
+    /// Project names from the last `sync`: a project that owns the typed
+    /// prefix keeps it, for every verb's ghost (`ComposerVerbs`).
+    private var projectNames: [String] = []
     /// Read from Settings each time the picker opens.
     @Published private(set) var presentation: ComposerThemePresentation = .grid
     @Published private(set) var selection = 0
@@ -174,7 +177,8 @@ final class ComposerThemePickerModel: ObservableObject {
     func ghostFullPath(typed: String) -> String? {
         switch command {
         case .none:
-            return nil
+            // Other top-level verbs (`browser`) complete through the same path.
+            return ComposerVerbs.completion(text: typed, projectNames: projectNames).map { typed + $0 }
         case .partial(let completion):
             return typed + completion
         case .theme(let query):
@@ -217,6 +221,7 @@ final class ComposerThemePickerModel: ObservableObject {
     /// The composer's text changed.
     func sync(text: String, projectNames: [String]) {
         let wasActive = isActive
+        self.projectNames = projectNames
         command = ComposerThemeCommand.parse(text, projectNames: projectNames)
         peekName = nil
         let landOnAllThemes = landOnAllThemesAfterClose
