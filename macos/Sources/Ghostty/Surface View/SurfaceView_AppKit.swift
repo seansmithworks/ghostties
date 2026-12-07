@@ -196,6 +196,10 @@ extension Ghostty {
         /// state so we're mixing this with direct surface access.
         private(set) var surfaceModel: Ghostty.Surface?
 
+        /// The Ghostties session this surface was spawned for, from the
+        /// `GHOSTTIES_SESSION_ID` stamp. Nil for plain windows and split panes.
+        private(set) var ghosttiesSessionId: UUID?
+
         /// Returns the underlying C value for the surface. See "note" on surfaceModel.
         override var surface: ghostty_surface_t? {
             surfaceModel?.unsafeCValue
@@ -253,6 +257,10 @@ extension Ghostty {
 
         init(_ app: ghostty_app_t, baseConfig: SurfaceConfiguration? = nil, uuid: UUID? = nil) {
             self.markedText = NSMutableAttributedString()
+            // Only a session's root pane is spawned with this stamp; split
+            // panes are not, so smart paste never fires in them.
+            self.ghosttiesSessionId = baseConfig?.environmentVariables["GHOSTTIES_SESSION_ID"]
+                .flatMap(UUID.init(uuidString:))
 
             // Our initial config always is our application wide config.
             if let appDelegate = NSApplication.shared.delegate as? AppDelegate {
@@ -1748,6 +1756,17 @@ extension Ghostty {
 
         @IBAction func paste(_ sender: Any?) {
             guard let surface = self.surface else { return }
+            // Smart paste: image-only clipboard in a live Claude session
+            // becomes a real Ctrl+V (Claude Code reads the image itself).
+            if let model = surfaceModel,
+               SmartPaste.decision(
+                   sessionId: ghosttiesSessionId,
+                   store: .shared,
+                   pasteboardTypes: (NSPasteboard.general.types ?? []).map(\.rawValue)
+               ) == .sendCtrlV {
+                SmartPaste.sendCtrlV(to: model)
+                return
+            }
             let action = "paste_from_clipboard"
             if !ghostty_surface_binding_action(surface, action, UInt(action.lengthOfBytes(using: .utf8))) {
                 AppDelegate.logger.warning("action failed action=\(action, privacy: .public)")
