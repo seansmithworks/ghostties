@@ -19,6 +19,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
 - **`gt browser open <url | file | folder>` in the release app.** From any Ghostties terminal it opens the page in a browser beside that terminal. A file or folder is served privately on this Mac only, its own folder included, so a page's stylesheet and scripts load. A folder opens its `index.html`, or a listing. Dotfiles are never served. Outside Ghostties, `gt` opens your default browser instead (`--no-fallback` makes that an error). `gt` now ships inside the app.
 - **Shorter ways to open the browser.** `gt b seansmith.works` and `gt browser seansmith.works` both work: `open` is optional, and a bare domain gets `https://` (`localhost` and `127.0.0.1` get `http://`). A file that exists always wins over a domain-like name.
 - **`browser` in the composer.** Type `browser seansmith.works` and press Return for a full-view browser, or `browser` alone for a blank one. It completes as you type, like repos and `theme`. In the list, ↓ and ↑ now move the grey suggestion with the highlight, so the suggestion always shows what Return runs. A leading `/` always means a command.
+- **Paste screenshots into Claude Code with Cmd+V.** When the clipboard holds only an image, Cmd+V in a Claude Code session hands it to Claude, the same as Ctrl+V. Text pastes are unchanged.
 
 ### Changed
 
