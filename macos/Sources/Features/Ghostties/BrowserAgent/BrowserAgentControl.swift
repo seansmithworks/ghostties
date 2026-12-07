@@ -41,6 +41,19 @@ enum BrowserAgentControl {
     }
     #endif
 
+    /// Whether a window owns the terminal `sessionId` and so can host its browser.
+    static func canOpen(sessionId: UUID) -> Bool {
+        entries.compactMap(\.coordinator).contains { $0.ownsTerminalSession(sessionId) }
+    }
+
+    /// A Cmd-clicked link: the same open `gt browser open <url>` does, minus
+    /// the HTTP reply. False when it did not open, so the caller can fall back.
+    static func openLink(_ url: String, sessionId: UUID) -> Bool {
+        guard let coordinator = entries.compactMap(\.coordinator).first(where: { $0.ownsTerminalSession(sessionId) }) else { return false }
+        if case .opened = coordinator.openAgentBrowserTarget(sessionId: sessionId, target: .url(url)) { return true }
+        return false
+    }
+
     /// Routes to the coordinator that owns the terminal `sessionId`.
     static func open(sessionId: UUID, target: AgentBrowserTarget) async -> BrowserAgentHTTP.Response {
         guard let coordinator = entries.compactMap(\.coordinator).first(where: { $0.ownsTerminalSession(sessionId) }) else {
