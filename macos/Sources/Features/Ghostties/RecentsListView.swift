@@ -540,6 +540,12 @@ struct RecentsListView: View {
                 }
                 IdleProjectsFoldRow(
                     count: row.count,
+                    tiles: arrangement.idle.prefix(IdleProjectsFoldRow.stackLimit).map { group in
+                        IdleProjectsFoldRow.StackTile(
+                            id: group.id, monogram: monograms[group.id] ?? "?",
+                            icon: group.projectId.flatMap { projectIcons[$0] }
+                        )
+                    },
                     // Read from the threads as they are now, not as the
                     // hold left the fold.
                     needYouCount: SidebarIdleFold.needYouCount(arrangement.idle) {
