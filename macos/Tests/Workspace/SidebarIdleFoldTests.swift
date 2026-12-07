@@ -373,6 +373,70 @@ final class SidebarIdleFoldTests: XCTestCase {
         XCTAssertNil(after.row, "beta is listed, under its own \"1 needs you\" header")
     }
 
+    // MARK: - Tile stack
+
+    private func stackTiles(_ n: Int) -> [IdleProjectsFoldRow.StackTile] {
+        (0..<n).map { IdleProjectsFoldRow.StackTile(id: "p\($0)", monogram: "P\($0)") }
+    }
+
+    func testAFoldOfThreeOrFewerStacksEveryProjectAndNoPlusTile() {
+        for count in 1...3 {
+            let stack = IdleProjectsFoldRow.stack(stackTiles(count), count: count)
+            XCTAssertEqual(stack.map(\.id), (0..<count).map { "p\($0)" }, "count \(count)")
+        }
+        XCTAssertNil(IdleProjectsFoldRow.overflowLabel(count: 3))
+    }
+
+    func testTheOverflowIsTheStacksLastTile() {
+        let four = IdleProjectsFoldRow.stack(stackTiles(4), count: 4)
+        XCTAssertEqual(four.map(\.monogram), ["P0", "P1", "P2", "+1"])
+        XCTAssertEqual(four.last?.id, IdleProjectsFoldRow.overflowTileId)
+        XCTAssertNil(four.last?.icon, "the +N tile draws its text, never an icon")
+
+        let nine = IdleProjectsFoldRow.stack(stackTiles(9), count: 9)
+        XCTAssertEqual(nine.map(\.monogram), ["P0", "P1", "P2", "+6"])
+    }
+
+    func testStackedTilesOverlapByAUniformFourPoints() {
+        XCTAssertEqual(IdleProjectsFoldRow.stackOverlap, 4)
+        XCTAssertEqual(IdleProjectsFoldRow.stackRingWidth, 2)
+        for index in 1...3 {
+            XCTAssertEqual(IdleProjectsFoldRow.coveredWidth(index: index), 6, "4pt overlap plus the 2pt ring, index \(index)")
+        }
+    }
+
+    func testTheRailTileCountsEveryFoldedProject() {
+        XCTAssertEqual(IdleProjectsFoldRow.railLabel(count: 4), "+4")
+        XCTAssertEqual(IdleProjectsFoldRow.railLabel(count: 1), "+1")
+        XCTAssertEqual(IdleProjectsFoldRow.railLabel(count: 12), "+12")
+        // The rail counts the whole fold; the stack's "+N" only what it hides.
+        XCTAssertEqual(IdleProjectsFoldRow.overflowLabel(count: 4), "+1")
+        // VoiceOver keeps the fold's words, not the face.
+        XCTAssertEqual(IdleProjectsFoldRow.accessibilityLabel(count: 4), "Projects with no threads, 4")
+    }
+
+    func testAnUncoveredTileFitsItsTextToTheWholeShape() {
+        // The rail tile passes covered 0: "+10" shrinks into the full width.
+        let box = ProjectMonogramTileFace.visibleTextBox(size: 32, covered: 0)
+        XCTAssertEqual(box.width, 32)
+        XCTAssertEqual(box.offsetX, 0)
+    }
+
+    func testEachCoveredTileCentresItsTextInWhatShows() {
+        let covered = IdleProjectsFoldRow.stackOverlap + IdleProjectsFoldRow.stackRingWidth
+        XCTAssertEqual(IdleProjectsFoldRow.coveredWidth(index: 0), 0, "the first tile shows whole")
+        for index in 1...3 { XCTAssertEqual(IdleProjectsFoldRow.coveredWidth(index: index), covered) }
+
+        let box = ProjectMonogramTileFace.visibleTextBox(size: 24, covered: covered)
+        XCTAssertEqual(box.width, 24 - covered)
+        // The box's centre sits at the middle of the visible span.
+        XCTAssertEqual(12 + box.offsetX, covered + (24 - covered) / 2)
+
+        let whole = ProjectMonogramTileFace.visibleTextBox(size: 24, covered: 0)
+        XCTAssertEqual(whole.width, 24)
+        XCTAssertEqual(whole.offsetX, 0)
+    }
+
     // MARK: - Accessibility
 
     func testTheIdleRowSpeaksHowManyNeedYou() {
