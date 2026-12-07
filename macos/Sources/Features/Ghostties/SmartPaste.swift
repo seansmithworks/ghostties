@@ -37,6 +37,14 @@ enum SmartPaste {
         decision(forPasteboardTypes: (pasteboard.types ?? []).map(\.rawValue))
     }
 
+    /// The whole gate: the surface carries a session stamp, that session has
+    /// Claude running (however long idle), and the clipboard is image-only.
+    @MainActor
+    static func decision(sessionId: UUID?, store: ClaudeStateStore, pasteboardTypes: [String]) -> Decision {
+        guard let sessionId, store.isClaudeAlive(for: sessionId) else { return .normalPaste }
+        return decision(forPasteboardTypes: pasteboardTypes)
+    }
+
     /// A real Ctrl+V key press and release, the same delivery Approve/Deny use
     /// (`Surface.sendKeyEvent`), never `sendText`, which is a paste.
     @MainActor

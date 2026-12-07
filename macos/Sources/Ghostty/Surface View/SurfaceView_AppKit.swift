@@ -1758,10 +1758,12 @@ extension Ghostty {
             guard let surface = self.surface else { return }
             // Smart paste: image-only clipboard in a live Claude session
             // becomes a real Ctrl+V (Claude Code reads the image itself).
-            if let id = ghosttiesSessionId,
-               ClaudeStateStore.shared.state(for: id) != nil,
-               let model = surfaceModel,
-               SmartPaste.decision(for: .general) == .sendCtrlV {
+            if let model = surfaceModel,
+               SmartPaste.decision(
+                   sessionId: ghosttiesSessionId,
+                   store: .shared,
+                   pasteboardTypes: (NSPasteboard.general.types ?? []).map(\.rawValue)
+               ) == .sendCtrlV {
                 SmartPaste.sendCtrlV(to: model)
                 return
             }
