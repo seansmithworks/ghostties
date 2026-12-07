@@ -143,8 +143,19 @@ struct ComposerFlowTests {
         private let log = Box<[Dispatched]>([])
         var dispatched: [Dispatched] { log.value }
 
-        init(projects: [Project], binding: SessionComposerRequest.ProjectBinding = .open) {
-            workspace = WorkspaceStore(testingProjects: projects, testingSessions: [])
+        let browserOpens = Box<[BrowserControl.Target?]>([])
+
+        init(
+            projects: [Project],
+            sessions: [AgentSession] = [],
+            columns: Bool = false,
+            binding: SessionComposerRequest.ProjectBinding = .open
+        ) {
+            workspace = WorkspaceStore(testingProjects: projects, testingSessions: sessions)
+            let tuning = UserDefaults(suiteName: "ghostties.flow.tuning.\(UUID().uuidString)")!
+            if columns { tuning.set(ComposerResumeLayout.columns.rawValue, forKey: ComposerResumeLayout.storageKey) }
+            else { tuning.set(ComposerResumeLayout.list.rawValue, forKey: ComposerResumeLayout.storageKey) }
+            let opens = browserOpens
             let log = self.log
             composer.dispatchOverrideForTesting = { project, template in
                 log.value.append(Dispatched(project: project, template: template))
@@ -164,7 +175,9 @@ struct ComposerFlowTests {
             let palette = SessionComposerPalette(
                 isPresented: isPresented,
                 request: SessionComposerRequest(projectBinding: binding),
-                composerStore: composer
+                composerStore: composer,
+                tuningDefaultsForTesting: tuning,
+                openBrowserForTesting: { _, target in opens.value.append(target); return true }
             )
             .environmentObject(workspace)
             .environmentObject(SessionCoordinator())
@@ -845,5 +858,73 @@ struct ComposerFlowTests {
         #expect(await rig.settle { rig.composer.searchText == "br" })
         #expect(await rig.settle { rig.field?.currentGhostText == "ukas > Browser" },
                 "got \(rig.field?.currentGhostText ?? "nil")")
+    }
+
+    /// Return runs what the ghost shows: down to the verb row, then Return,
+    /// opens a blank standalone browser (not the top match).
+    @Test func verbBehindProject_returnOnTheHighlightedVerbOpensTheBrowser() async {
+        let root = Self.makeRoot("brukas3")
+        defer { try? FileManager.default.removeItem(atPath: root) }
+        let rig = Rig(projects: [Project(name: "brukas", rootPath: root, lastActiveAt: Date())])
+
+        await rig.typeAndSettle("b")
+        for _ in 0..<8 where rig.field?.currentGhostText != "rowser " {
+            _ = await Self.ghostAfter(rig, down: true)
+        }
+        #expect(rig.field?.currentGhostText == "rowser ")
+        rig.pressReturn()
+        #expect(await rig.settle { rig.browserOpens.value.count == 1 })
+        #expect(rig.dispatched.isEmpty, "Return ran the top match instead of the highlighted verb")
+    }
+
+    /// Down then a typed character: the list hands the keyboard back, so
+    /// Return runs the top match, the same one the ghost shows.
+    @Test func verbBehindProject_typingAfterDownMakesReturnRunTheTopMatch() async {
+        let root = Self.makeRoot("brukas4")
+        defer { try? FileManager.default.removeItem(atPath: root) }
+        let rig = Rig(projects: [Project(name: "brukas", rootPath: root, lastActiveAt: Date())])
+
+        await rig.typeAndSettle("b")
+        for _ in 0..<8 where rig.field?.currentGhostText != "rowser " {
+            _ = await Self.ghostAfter(rig, down: true)
+        }
+        rig.type("r")
+        #expect(await rig.settle { rig.field?.currentGhostText == "ukas > Browser" })
+        rig.pressReturn()
+        #expect(await rig.settle { rig.dispatched.count == 1 })
+        #expect(rig.browserOpens.value.isEmpty)
+        #expect(rig.dispatched.first?.template.kind == .browser)
+    }
+
+    /// A highlighted Resume row has no completion: no ghost.
+    @Test func resumeRowHighlighted_clearsTheGhost() async {
+        let root = Self.makeRoot("brukas5")
+        defer { try? FileManager.default.removeItem(atPath: root) }
+        let project = Project(name: "brukas", rootPath: root, lastActiveAt: Date())
+        let past = AgentSession(
+            name: "brukas notes", templateId: AgentTemplate.claudeCode.id, projectId: project.id,
+            lastActiveAt: Date(timeIntervalSinceNow: -7_200), lastOutputAt: Date(timeIntervalSinceNow: -7_200),
+            isNamePinned: true
+        )
+        let rig = Rig(projects: [project], sessions: [past])
+
+        await rig.typeAndSettle("b")
+        #expect(rig.field?.currentGhostText == "rukas > Browser")
+        rig.press(Self.downArrow, code: 125, flags: [.numericPad, .function])
+        #expect(await rig.settle { rig.field?.currentGhostText == "" }, "got \(rig.field?.currentGhostText ?? "nil")")
+    }
+
+    /// Columns layout is untouched: same first ghost, and down never reaches a verb.
+    @Test func columnsLayout_hasNoVerbRowsAndKeepsTheFirstGhost() async {
+        let root = Self.makeRoot("brukas6")
+        defer { try? FileManager.default.removeItem(atPath: root) }
+        let rig = Rig(projects: [Project(name: "brukas", rootPath: root, lastActiveAt: Date())], columns: true)
+
+        await rig.typeAndSettle("b")
+        let first = rig.field?.currentGhostText ?? ""
+        #expect(first == "rukas > Browser", "first ghost \(first)")
+        for _ in 0..<8 {
+            #expect(await Self.ghostAfter(rig, down: true) != "rowser ")
+        }
     }
 }

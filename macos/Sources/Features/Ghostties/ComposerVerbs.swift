@@ -20,6 +20,9 @@ struct ComposerVerb: Equatable {
     /// Every top-level verb, in tie-break order (first listed wins).
     static let all: [ComposerVerb] = [.theme, .browser]
 
+    /// What VoiceOver reads for this verb's row in the list.
+    var accessibilityLabel: String { "\(word), \(self == .browser ? "open a browser" : "change the theme")" }
+
     /// The id of this verb's row in the composer's match list.
     var optionId: UUID {
         word == Self.browser.word

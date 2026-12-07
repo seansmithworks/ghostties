@@ -93,6 +93,9 @@ struct SessionComposerPalette: View {
     /// so captured row ages don't drift. `nil` in production.
     let resumeRelaunchForTesting: ((AgentSession, SessionCoordinator.RelaunchMode) -> Void)?
     let nowForTesting: Date?
+    /// Replaces `coordinator.openComposerBrowser` so a test never reaches the
+    /// shared store or CEF. `nil` in production.
+    let openBrowserForTesting: ((Project, BrowserControl.Target?) -> Bool)?
 
     /// The window this palette sits in (`SessionComposerOverlay`). `nil`
     /// (a palette mounted on its own, as tests do) means a window with room
@@ -106,6 +109,7 @@ struct SessionComposerPalette: View {
         tuningDefaultsForTesting: UserDefaults? = nil,
         resumeRelaunchForTesting: ((AgentSession, SessionCoordinator.RelaunchMode) -> Void)? = nil,
         nowForTesting: Date? = nil,
+        openBrowserForTesting: ((Project, BrowserControl.Target?) -> Bool)? = nil,
         containerFit: ComposerContainerFit? = nil
     ) {
         self.containerFit = containerFit
@@ -116,15 +120,13 @@ struct SessionComposerPalette: View {
         self.tuningDefaultsForTesting = tuningDefaultsForTesting
         self.resumeRelaunchForTesting = resumeRelaunchForTesting
         self.nowForTesting = nowForTesting
+        self.openBrowserForTesting = openBrowserForTesting
     }
 
     @State private var selectedIndex: UInt?
     /// The Resume list's keyboard state (`ComposerResumeState`): revealed
     /// (A5), resume column focused (A4), highlighted row.
     @State private var resumeState = ComposerResumeState()
-    /// ↓/↑ in the list layout has moved the highlight, so the ghost follows
-    /// it; cleared when the text changes.
-    @State private var downListGhostFollows = false
     /// The ↓ list's top edge, from the window's top, while it shows
     /// (`downListMaxHeight`).
     @State private var downListTopY: CGFloat?
@@ -524,20 +526,20 @@ struct SessionComposerPalette: View {
     /// root (`commitShell(in:)`), so the ghost reads `destination(for:)`
     /// — for every project row, the current project's included.
     private var ghostFullPathForField: String {
-        if let followed = downListHighlightedOption {
-            return ghostFullPath(for: followed)
-        }
         guard let selectedOption else { return ghostPlaceholder }
         return ghostFullPath(for: selectedOption)
     }
 
-    /// The ↓ list's highlighted template, project or verb row, once ↓/↑ has
-    /// moved it (list layout only) and until the text next changes. Resume
-    /// rows leave the ghost alone. `nil` means the ghost is today's.
-    private var downListHighlightedOption: ComposerOption? {
-        guard downListGhostFollows, resumeLayout == .list, resumeState.ownsKeyboard,
-              let id = resumeState.selection(in: resumeKeyboardRowIDs) else { return nil }
-        return (downListTemplateOptions + downListProjectOptions).first { $0.id == id }
+    /// The ghost when the ↓ list owns the keyboard (list layout), else nil.
+    /// Invariant: the ghost shows what Return will run. The highlighted
+    /// template, project or verb row ghosts as it would as the top match;
+    /// a Resume or "Show more" row has no completion, so the ghost clears.
+    private var downListGhost: String? {
+        guard resumeLayout == .list, resumeState.ownsKeyboard else { return nil }
+        guard let id = resumeState.selection(in: resumeKeyboardRowIDs),
+              let option = (downListTemplateOptions + downListProjectOptions).first(where: { $0.id == id })
+        else { return "" }
+        return ghostFullPath(for: option)
     }
 
     /// What `option` ghosts as: the same completion it would give as the
@@ -1083,7 +1085,7 @@ struct SessionComposerPalette: View {
     /// `onAppear` seeds `selectedIndex` via `bestSelectionIndex`, which
     /// selects Shell at a blank query regardless of what leads.
     private var flattenedOptions: [ComposerOption] {
-        lane1Options + lane2Options + filteredProjectOptions + verbOptions + commandOptions
+        lane1Options + lane2Options + filteredProjectOptions + commandOptions
     }
 
     /// Verbs behind matching projects: when a project owns the typed prefix
@@ -1307,9 +1309,10 @@ struct SessionComposerPalette: View {
             // on every keystroke `query` does plus every one it drops.
             .onChange(of: composerStore.searchText) { text in
                 themePicker.sync(text: text, projectNames: store.projects.map(\.name))
-                downListGhostFollows = false
                 reselectBestMatch()
-                resumeState.collapseSections()
+                // Typing hands the keyboard back to the field: the top match is
+                // what Return runs again, and what the ghost shows.
+                resumeState.reset()
             }
             .onChange(of: composerStore.selectedProjectId) { _ in
                 // A blank field re-seeds the Shell default for the NEW
@@ -1661,7 +1664,8 @@ struct SessionComposerPalette: View {
             systemImage: option.leadingIcon ?? "sparkle",
             title: option.title,
             meta: Self.startRowMeta(option),
-            action: option.clickAction ?? option.action
+            action: option.clickAction ?? option.action,
+            accessibilityLabel: ComposerVerb.all.first(where: { $0.optionId == option.id })?.accessibilityLabel
         )
     }
 
@@ -1736,7 +1740,8 @@ struct SessionComposerPalette: View {
                 rowHeight: newStyleFieldLineHeight,
                 focusTrigger: $composerStore.focusSearchFieldTrigger,
                 hasSelection: fieldHasSelection,
-                ghostFullPath: themePicker.ghostFullPath(typed: composerStore.searchText)
+                ghostFullPath: downListGhost
+                    ?? themePicker.ghostFullPath(typed: composerStore.searchText)
                     ?? (query.isEmpty ? "" : ghostFullPathForField),
                 horizontalArrowClaim: fieldHorizontalArrowClaim
             ) { event in
@@ -2230,7 +2235,8 @@ struct SessionComposerPalette: View {
             triggerNoMatchFeedback()
             return
         }
-        guard coordinator.openComposerBrowser(in: project, target: target) else {
+        let opened = openBrowserForTesting?(project, target) ?? coordinator.openComposerBrowser(in: project, target: target)
+        guard opened else {
             triggerNoMatchFeedback()
             return
         }
@@ -2324,8 +2330,6 @@ struct SessionComposerPalette: View {
         case .passThrough:
             return false
         case .handled:
-            // ↓/↑ moved the highlight: the ghost follows it until the text changes.
-            if key == .down || key == .up { downListGhostFollows = true }
             return true
         case .resume(let id):
             if let section = ComposerDownList.showMoreSection(for: id) {
