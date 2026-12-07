@@ -18,12 +18,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
 
 - **`gt browser open <url | file | folder>` in the release app.** From any Ghostties terminal it opens the page in a browser beside that terminal. A file or folder is served privately on this Mac only, its own folder included, so a page's stylesheet and scripts load. A folder opens its `index.html`, or a listing. Dotfiles are never served. Outside Ghostties, `gt` opens your default browser instead (`--no-fallback` makes that an error). `gt` now ships inside the app.
 - **Shorter ways to open the browser.** `gt b seansmith.works` and `gt browser seansmith.works` both work: `open` is optional, and a bare domain gets `https://` (`localhost` and `127.0.0.1` get `http://`). A file that exists always wins over a domain-like name.
-- **A bolt on dispatch sessions.** Threads started with `ccd` show a small bolt at the start of the row, and VoiceOver reads "dispatch session".
+- **`browser` in the composer.** Type `browser seansmith.works` and press Return for a full-view browser, or `browser` alone for a blank one. It completes as you type, like repos and `theme`. In the list, ↓ and ↑ now move the grey suggestion with the highlight, so the suggestion always shows what Return runs. A leading `/` always means a command.
 
 ### Changed
 
 - **The browser pane follows the active thread.** A thread and the browser it opened are a pair: pick a thread and its browser shows beside it. A thread without a browser shows the terminal alone, and a browser from Cmd+T still fills the window. A `gt browser open` from a background thread opens its browser without taking over your view.
 - **One SF type family.** The terminal defaults to SF Mono at 14 pt with a taller line and more padding, and the sidebar, composer and Settings use one SF size scale. Any `font-family` or other line in your config still wins.
+- **Folded projects show their tiles.** The row for projects with no threads shows the first three project tiles or icons, then a "+N" tile for the rest, instead of "No threads · N". In the collapsed sidebar it reads "+N".
 - **Spacing and corner radii follow a scale.** Rows, chips and cards shift by a point or two, and a few corners change by 1 to 2 points.
 - **Ghostties is merged up to upstream Ghostty's December 3 main**, including its renderer fix. Building from source now needs Zig 0.17.1.
 
