@@ -495,6 +495,7 @@ final class SessionCoordinator: ObservableObject {
             isOutput: true
         )
 
+        syncBrowserPanelToActiveSession()
         showSession(newTree, focusView: newView)
 
         // Sidebar smart-sections (plan unit 4): session creation / relaunch is a
@@ -603,9 +604,10 @@ final class SessionCoordinator: ObservableObject {
     /// Create a browser session. Instead of a Ghostty surface, this initializes CEF
     /// and shows a browser panel in the terminal area.
     ///
-    /// `activate: false` is for a browser an agent opens: it appears beside
-    /// the terminal and in the sidebar but never takes the user's selection
-    /// (`activeSessionId`), history view or per-project "last session".
+    /// `activate: false` is for a browser an agent opens: it appears in the
+    /// sidebar and beside its terminal once that terminal is the active
+    /// session, but never takes the user's selection (`activeSessionId`),
+    /// history view or per-project "last session".
     ///
     /// `route` is how the browser was asked for; `BrowserPlacement` turns it
     /// into where the browser goes, and the session record keeps that.
@@ -668,7 +670,11 @@ final class SessionCoordinator: ObservableObject {
 
         let presentation = BrowserPlacement.presentation(for: route)
         sessionStore.setBrowserPresentation(id: session.id, presentation: presentation)
-        showBrowserInContainer(manager, presentation: presentation)
+        // An agent's browser (`activate: false`) is shown by the caller once
+        // it is paired, and only if its terminal is the active session.
+        if activate {
+            showBrowserInContainer(manager, presentation: presentation)
+        }
 
         // Sidebar smart-sections (plan unit 4): browser-session creation is a
         // structural change too — release any held freeze snapshot.
@@ -742,6 +748,10 @@ final class SessionCoordinator: ObservableObject {
         let browserId: UUID
         /// The browser's name in the sidebar ("Browser 2").
         let name: String
+        /// Whether it is on screen now. False when the requesting terminal is
+        /// not the active session: the browser waits until that terminal is
+        /// selected.
+        let shown: Bool
     }
 
     enum AgentBrowserOpenOutcome {
@@ -791,7 +801,6 @@ final class SessionCoordinator: ObservableObject {
            let existing = browserManagers[pairedId],
            let view = existing.activeBrowserView as? CEFBrowserView {
             view.loadURL(url)
-            showBrowserInContainer(existing, route: .agentOpen)
             manager = existing
             browserId = pairedId
         } else {
@@ -815,12 +824,16 @@ final class SessionCoordinator: ObservableObject {
             browserId = session.id
             NSLog("[BrowserAgent] opened browser session %@ for terminal %@", session.id.uuidString, sessionId.uuidString)
         }
+        syncBrowserPanelToActiveSession()
         if let server {
             localContentServers[browserId]?.stop()
             localContentServers[browserId] = server
         }
         let shownName = sessionStore.sessions.first(where: { $0.id == browserId })?.name ?? AgentTemplate.browser.name
-        return .opened(AgentBrowserOpened(manager: manager, browserId: browserId, name: shownName))
+        return .opened(AgentBrowserOpened(
+            manager: manager, browserId: browserId, name: shownName,
+            shown: shownBrowserSessionId == browserId
+        ))
     }
 
     /// The panel animates open; CEF needs real width before it can render.
@@ -840,8 +853,8 @@ final class SessionCoordinator: ObservableObject {
         case .failed(let response):
             return response
         case .opened(let opened):
-            await waitForBrowserPanelWidth()
-            return .json(200, ["browser": opened.name])
+            if opened.shown { await waitForBrowserPanelWidth() }
+            return .json(200, ["browser": opened.name, "shown": opened.shown])
         }
     }
 
@@ -868,9 +881,14 @@ final class SessionCoordinator: ObservableObject {
             return response
         case .opened(let opened):
             manager = opened.manager
+            if opened.shown {
+                await waitForBrowserPanelWidth()
+            } else {
+                // Not on screen, but CEF only makes the page once it is in a
+                // window: host it hidden so it still reports a target.
+                (containerView as? WorkspaceViewContainer)?.hostBrowserHidden(manager)
+            }
         }
-
-        await waitForBrowserPanelWidth()
 
         guard let view = manager.activeBrowserView as? CEFBrowserView else {
             return .json(503, ["error": "the browser could not start"])
@@ -920,6 +938,25 @@ final class SessionCoordinator: ObservableObject {
             bridge: browserBridges.values.first { $0.tabManager === manager },
             presentation: presentation
         )
+    }
+
+    /// The one rule for what the container shows, derived from the active
+    /// session: a standalone browser row shows itself; a terminal shows its
+    /// paired browser (`gt browser open`) if it has one; anything else shows
+    /// the terminal alone. Call after every change to `activeSessionId`.
+    func syncBrowserPanelToActiveSession() {
+        guard let id = activeSessionId else {
+            showTerminalInContainer()
+            return
+        }
+        if let manager = browserManagers[id] {
+            let made = sessionStore.sessions.first { $0.id == id }?.browserPresentation
+            showBrowserInContainer(manager, route: .browserRow(created: made))
+        } else if let pairedId = pairedBrowserByTerminal[id], let manager = browserManagers[pairedId] {
+            showBrowserInContainer(manager, route: .terminalRowWithPairedBrowser)
+        } else {
+            showTerminalInContainer()
+        }
     }
 
     /// Restore the terminal display in the workspace container.
@@ -991,7 +1028,7 @@ final class SessionCoordinator: ObservableObject {
             noteTerminalBehindBrowser()
             activeSessionId = id
             let record = sessionStore.sessions.first { $0.id == id }
-            showBrowserInContainer(manager, route: .browserRow(created: record?.browserPresentation))
+            syncBrowserPanelToActiveSession()
             if let session = record {
                 lastActiveSessionPerProject[session.projectId] = id
                 // Focus counts as a touch — refresh activity so the project
@@ -1012,13 +1049,7 @@ final class SessionCoordinator: ObservableObject {
         snapshotActiveTree()
 
         activeSessionId = id
-        // Restore terminal display if coming from a browser session — unless
-        // an agent opened a browser for this terminal, which stays beside it.
-        if let pairedId = pairedBrowserByTerminal[id], let pairedManager = browserManagers[pairedId] {
-            showBrowserInContainer(pairedManager, route: .terminalRowWithPairedBrowser)
-        } else {
-            showTerminalInContainer()
-        }
+        syncBrowserPanelToActiveSession()
         showSession(tree, focusView: tree.first)
 
         // Record this session as the last active one for its project.
@@ -1326,9 +1357,8 @@ final class SessionCoordinator: ObservableObject {
             if activeSessionId == id {
                 switchAfterClosingActiveBrowser(projectId: closingProjectId, pairedTerminal: pairedTerminal == id ? nil : pairedTerminal)
             } else if shownBrowserSessionId == id {
-                // A paired browser beside the selected terminal: nothing left
-                // to show, so the panel collapses and the terminal stays.
-                showTerminalInContainer()
+                // The shown browser is gone: show what the active session owns.
+                syncBrowserPanelToActiveSession()
             }
             return
         }
@@ -1511,19 +1541,19 @@ final class SessionCoordinator: ObservableObject {
         // Try terminal sessions first.
         if let (nextId, nextTree) = sessionTrees.first(where: { statuses[$0.key] == .running }) {
             activeSessionId = nextId
-            showTerminalInContainer()
+            syncBrowserPanelToActiveSession()
             showSession(nextTree, focusView: nextTree.first)
             return
         }
         // Try browser sessions.
-        if let (nextId, nextManager) = browserManagers.first(where: { statuses[$0.key] == .running }) {
+        if let (nextId, _) = browserManagers.first(where: { statuses[$0.key] == .running }) {
             activeSessionId = nextId
             // Selection moved to this browser's row after a close.
-            let made = sessionStore.sessions.first { $0.id == nextId }?.browserPresentation
-            showBrowserInContainer(nextManager, route: .browserRow(created: made))
+            syncBrowserPanelToActiveSession()
             return
         }
         activeSessionId = nil
+        syncBrowserPanelToActiveSession()
     }
 
     /// Where the closed browser's focus goes. Browser-only: terminals keep
@@ -1557,16 +1587,13 @@ final class SessionCoordinator: ObservableObject {
 
         guard let nextId else {
             activeSessionId = nil
+            syncBrowserPanelToActiveSession()
             return
         }
         activeSessionId = nextId
+        syncBrowserPanelToActiveSession()
         if let nextTree = sessionTrees[nextId] {
-            showTerminalInContainer()
             showSession(nextTree, focusView: nextTree.first)
-        } else if let nextManager = browserManagers[nextId] {
-            // Selection moved to this browser's row after a close.
-            let made = sessionStore.sessions.first { $0.id == nextId }?.browserPresentation
-            showBrowserInContainer(nextManager, route: .browserRow(created: made))
         }
     }
 

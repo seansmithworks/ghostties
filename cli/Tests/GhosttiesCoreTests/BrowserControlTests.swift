@@ -213,6 +213,14 @@ final class BrowserControlTests: XCTestCase {
         XCTAssertEqual(url.stdout, "Opened http://127.0.0.1:4173/quiz.html in Browser 3 beside this terminal")
     }
 
+    func testReleaseSaysSoWhenTheBrowserIsNotShownYet() throws {
+        let hidden = try BrowserControl.open(argument: "http://127.0.0.1:4173/quiz.html", environment: releaseEnv) { _ in (200, Data(#"{"browser":"Browser 2","shown":false}"#.utf8)) }
+        XCTAssertEqual(hidden.stdout, "Opened http://127.0.0.1:4173/quiz.html in Browser 2 \u{2014} it shows beside this terminal when you select it")
+
+        let shown = try BrowserControl.open(argument: "http://127.0.0.1:4173/quiz.html", environment: releaseEnv) { _ in (200, Data(#"{"browser":"Browser 2","shown":true}"#.utf8)) }
+        XCTAssertEqual(shown.stdout, "Opened http://127.0.0.1:4173/quiz.html in Browser 2 beside this terminal")
+    }
+
     func testReportsTheAppsOwnErrorMessage() {
         XCTAssertThrowsError(
             try BrowserControl.open(argument: "http://x.test", environment: debugEnv) { _ in
