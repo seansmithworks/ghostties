@@ -6,7 +6,9 @@ struct BrowserCommand: ParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "browser",
         abstract: "Open pages in the browser inside Ghostties.",
-        subcommands: [OpenSubcommand.self]
+        subcommands: [OpenSubcommand.self],
+        defaultSubcommand: OpenSubcommand.self,
+        aliases: ["b"]
     )
 
     struct OpenSubcommand: ParsableCommand {

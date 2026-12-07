@@ -96,6 +96,7 @@ public enum BrowserControl {
         }
         path = (path as NSString).standardizingPath
         guard fileManager.fileExists(atPath: path) else {
+            if let url = bareHostURL(argument) { return .url(url) }
             var message = "no such file or directory: \(path)"
             if argument.contains("://") {
                 message += " (only http, https and about: URLs, or a local path, can be opened)"
@@ -103,6 +104,48 @@ public enum BrowserControl {
             throw CLIError.notFound(message)
         }
         return .path(path)
+    }
+
+    /// `https://` (or `http://` for loopback) in front of an argument that
+    /// looks like a host, optionally with port, path or query; nil otherwise.
+    /// A host has a dot and an alphabetic TLD of 2+ letters, or is `localhost`
+    /// or an IPv4/IPv6 address.
+    /// Endings that name a file, not a domain, so `report.html` is a missing
+    /// file rather than a site.
+    private static let fileExtensions: Set<String> = [
+        "html", "htm", "xhtml", "css", "js", "mjs", "json", "xml", "txt", "md", "pdf", "svg",
+        "png", "jpg", "jpeg", "gif", "webp", "avif", "ico", "heic", "mp4", "mov", "webm", "mp3",
+        "wav", "zip", "swift", "ts", "tsx", "jsx", "py", "rb", "yml", "yaml", "toml", "log", "csv",
+    ]
+
+    static func bareHostURL(_ argument: String) -> String? {
+        guard let first = argument.first, !"/~.".contains(first),
+              !argument.contains(where: { $0.isWhitespace }) else { return nil }
+        let authorityEnd = argument.firstIndex(where: { "/?#".contains($0) }) ?? argument.endIndex
+        let authority = String(argument[..<authorityEnd])
+        var host = authority
+        if authority.hasPrefix("[") {
+            guard let close = authority.firstIndex(of: "]") else { return nil }
+            host = String(authority[...close])
+            let rest = authority[authority.index(after: close)...]
+            guard rest.isEmpty || (rest.hasPrefix(":") && rest.dropFirst().allSatisfy(\.isNumber) && rest.count > 1) else { return nil }
+        } else if let colon = authority.lastIndex(of: ":") {
+            let port = authority[authority.index(after: colon)...]
+            guard !port.isEmpty, port.allSatisfy(\.isNumber) else { return nil }
+            host = String(authority[..<colon])
+        }
+        let lowerHost = host.lowercased()
+        let loopback = ["localhost", "127.0.0.1", "[::1]", "0.0.0.0"].contains(lowerHost)
+        if !loopback {
+            let labels = lowerHost.split(separator: ".", omittingEmptySubsequences: false)
+            let isIPv4 = labels.count == 4 && labels.allSatisfy { !$0.isEmpty && $0.allSatisfy(\.isNumber) }
+            let isIPv6 = lowerHost.hasPrefix("[") && lowerHost.hasSuffix("]")
+            if !isIPv4 && !isIPv6 {
+                guard labels.count >= 2, labels.allSatisfy({ !$0.isEmpty }),
+                      let tld = labels.last, tld.count >= 2, !fileExtensions.contains(String(tld)), tld.allSatisfy({ $0.isASCII && $0.isLetter }) else { return nil }
+            }
+        }
+        return (loopback ? "http://" : "https://") + argument
     }
 
     // MARK: - App request
