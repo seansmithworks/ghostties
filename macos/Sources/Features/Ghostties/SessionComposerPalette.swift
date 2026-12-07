@@ -2224,6 +2224,9 @@ struct SessionComposerPalette: View {
     /// Relative paths resolve against that project's folder. A target that
     /// resolves to nothing shakes the field instead of opening.
     private func commitBrowser(argument: String?) {
+        // Same double-Return guard as `commitShell(in:)`: no highlighted row
+        // survives the first Return.
+        selectedIndex = nil
         guard let project = currentProject ?? store.projects.first else {
             triggerNoMatchFeedback()
             return
@@ -2237,6 +2240,7 @@ struct SessionComposerPalette: View {
         }
         let opened = openBrowserForTesting?(project, target) ?? coordinator.openComposerBrowser(in: project, target: target)
         guard opened else {
+            selectedIndex = bestSelectionIndex(in: flattenedOptions)
             triggerNoMatchFeedback()
             return
         }

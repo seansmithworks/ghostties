@@ -927,4 +927,40 @@ struct ComposerFlowTests {
             #expect(await Self.ghostAfter(rig, down: true) != "rowser ")
         }
     }
+
+    /// X4 for `browser`: two Returns in the same turn open exactly one
+    /// browser and fall through to no session launch.
+    @Test func x4_doubleReturnOnTypedBrowserOpensOnce() async {
+        let fixture = Fixture()
+        defer { fixture.cleanup() }
+        let rig = Rig(projects: fixture.projects)
+
+        await rig.typeAndSettle("browser")
+        rig.pressReturn()
+        rig.pressReturn()
+
+        #expect(await rig.settle { rig.browserOpens.value.count >= 1 })
+        await rig.idle(0.5)
+        #expect(rig.browserOpens.value.count == 1)
+        #expect(rig.dispatched.isEmpty)
+    }
+
+    /// Same, reached by down-arrow to the verb row.
+    @Test func x4_doubleReturnOnHighlightedBrowserOpensOnce() async {
+        let root = Self.makeRoot("brukas7")
+        defer { try? FileManager.default.removeItem(atPath: root) }
+        let rig = Rig(projects: [Project(name: "brukas", rootPath: root, lastActiveAt: Date())])
+
+        await rig.typeAndSettle("b")
+        for _ in 0..<8 where rig.field?.currentGhostText != "rowser " {
+            _ = await Self.ghostAfter(rig, down: true)
+        }
+        rig.pressReturn()
+        rig.pressReturn()
+
+        #expect(await rig.settle { rig.browserOpens.value.count >= 1 })
+        await rig.idle(0.5)
+        #expect(rig.browserOpens.value.count == 1)
+        #expect(rig.dispatched.isEmpty)
+    }
 }
