@@ -154,7 +154,7 @@ extension Ghostty {
                     kind: GHOSTTY_ACTION_OPEN_URL_KIND_TEXT,
                     url: cStr,
                     len: UInt(fileURL.count))
-                _ = App.openURL(action)
+                _ = App.openURL(target: nil, action)
             }
         }
 
@@ -769,7 +769,7 @@ extension Ghostty {
                 checkForUpdates(app)
 
             case GHOSTTY_ACTION_OPEN_URL:
-                return openURL(action.action.open_url)
+                return openURL(target: target, action.action.open_url)
 
             case GHOSTTY_ACTION_UNDO:
                 return undo(app, target: target)
@@ -834,9 +834,27 @@ extension Ghostty {
         }
 
         private static func openURL(
+            target: ghostty_target_s?,
             _ v: ghostty_action_open_url_s
         ) -> Bool {
             let action = Ghostty.Action.OpenURL(c: v)
+
+            // A web link clicked in a Ghostties thread opens in that thread's
+            // paired browser. Anything that can't (no thread, no browser, the
+            // open failing) falls through to the opener below.
+            if let target, target.tag == GHOSTTY_TARGET_SURFACE,
+               let surface = target.target.surface,
+               let sessionId = surfaceView(from: surface)?.ghosttiesSessionId {
+                let route = MainActor.assumeIsolated {
+                    LinkRouting.route(
+                        url: action.url, kind: action.kind, sessionId: sessionId,
+                        browserAvailable: BrowserAgentControl.canOpen(sessionId: sessionId))
+                }
+                if route == .paired,
+                   MainActor.assumeIsolated({ BrowserAgentControl.openLink(action.url, sessionId: sessionId) }) {
+                    return true
+                }
+            }
 
             // OSC 8 targets are producer-controlled terminal output. Keep them
             // out of the unrestricted generic opener so unsafe local files and
