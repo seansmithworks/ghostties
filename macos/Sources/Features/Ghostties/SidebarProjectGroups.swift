@@ -600,10 +600,10 @@ enum SidebarIdleFold {
     }
 }
 
-/// The idle fold's row (`SidebarIdleFold`): `[ab][kf][ss] +N ⌄`, drawn as a
+/// The idle fold's row (`SidebarIdleFold`): `[ab][kf][ss][+N] ⌄`, drawn as a
 /// quiet project header: the dimmed tiles of the first folded projects,
-/// overlapping like a stack of avatars, then how many more the fold holds,
-/// in the header's type and dimmed ink, and its chevron. While a thread behind it needs
+/// overlapping like a stack of avatars, then a last tile, "+N", for how many
+/// more the fold holds, and its chevron. While a thread behind it needs
 /// the user it ends with a project header's "N need you", in the header's
 /// own ink. On the rail it is the tile alone. Clicking anywhere on it shows
 /// or hides the idle projects.
@@ -629,10 +629,22 @@ struct IdleProjectsFoldRow: View {
     /// the overlap reads as a clean edge.
     static let stackRingWidth = Space.s2
 
-    /// The "+N" after the stack: the folded projects it doesn't show; nil
-    /// when it shows them all.
+    /// The stack's last tile's face, "+N": the folded projects it doesn't
+    /// show; nil when it shows them all.
     static func overflowLabel(count: Int) -> String? {
         count > stackLimit ? "+\(count - stackLimit)" : nil
+    }
+
+    /// The overflow tile's id, apart from every project group's.
+    static let overflowTileId = "idle-fold.overflow"
+
+    /// The tiles the row stacks for a fold of `count` projects: the first
+    /// `stackLimit` of `tiles`, then, past that, one more whose face is
+    /// `overflowLabel`, drawn like an empty project's tile.
+    static func stack(_ tiles: [StackTile], count: Int) -> [StackTile] {
+        let shown = Array(tiles.prefix(stackLimit))
+        guard let overflow = overflowLabel(count: count) else { return shown }
+        return shown + [StackTile(id: overflowTileId, monogram: overflow)]
     }
 
     let count: Int
@@ -673,8 +685,8 @@ struct IdleProjectsFoldRow: View {
         let needYouLabel = SidebarIdleFold.needYouLabel(needYouCount)
         // With no sidebar tile (Icons: None) there is no stack to draw, so
         // the row keeps its words.
-        let stack = slot > 0 ? Array(tiles.prefix(Self.stackLimit)) : []
-        let words = stack.isEmpty ? label.uppercased() : Self.overflowLabel(count: count)
+        let stack = slot > 0 && !tiles.isEmpty ? Self.stack(tiles, count: count) : []
+        let words = stack.isEmpty ? label.uppercased() : nil
         // A tap gesture and a focus stop, like a project header.
         HStack(spacing: 0) {
             ZStack(alignment: .leading) {

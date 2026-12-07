@@ -373,6 +373,30 @@ final class SidebarIdleFoldTests: XCTestCase {
         XCTAssertNil(after.row, "beta is listed, under its own \"1 needs you\" header")
     }
 
+    // MARK: - Tile stack
+
+    private func stackTiles(_ n: Int) -> [IdleProjectsFoldRow.StackTile] {
+        (0..<n).map { IdleProjectsFoldRow.StackTile(id: "p\($0)", monogram: "P\($0)") }
+    }
+
+    func testAFoldOfThreeOrFewerStacksEveryProjectAndNoPlusTile() {
+        for count in 1...3 {
+            let stack = IdleProjectsFoldRow.stack(stackTiles(count), count: count)
+            XCTAssertEqual(stack.map(\.id), (0..<count).map { "p\($0)" }, "count \(count)")
+        }
+        XCTAssertNil(IdleProjectsFoldRow.overflowLabel(count: 3))
+    }
+
+    func testTheOverflowIsTheStacksLastTile() {
+        let four = IdleProjectsFoldRow.stack(stackTiles(4), count: 4)
+        XCTAssertEqual(four.map(\.monogram), ["P0", "P1", "P2", "+1"])
+        XCTAssertEqual(four.last?.id, IdleProjectsFoldRow.overflowTileId)
+        XCTAssertNil(four.last?.icon, "the +N tile draws its text, never an icon")
+
+        let nine = IdleProjectsFoldRow.stack(stackTiles(9), count: 9)
+        XCTAssertEqual(nine.map(\.monogram), ["P0", "P1", "P2", "+6"])
+    }
+
     // MARK: - Accessibility
 
     func testTheIdleRowSpeaksHowManyNeedYou() {
