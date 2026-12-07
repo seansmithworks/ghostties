@@ -2114,6 +2114,15 @@ struct SessionComposerPalette: View {
         // The theme picker owns the keys while the text is `theme …`.
         if themePicker.isActive, handleTheme(event) { return }
 
+        // `browser <target>` + Return opens a standalone browser.
+        if event.isSubmit,
+           case .open(let argument) = ComposerBrowserCommand.parse(
+               composerStore.searchText, projectNames: store.projects.map(\.name)
+           ) {
+            commitBrowser(argument: argument)
+            return
+        }
+
         // Resume keys first (↓ reveals the list, Return on a resume row
         // resumes it); anything the resume state passes through falls to
         // the start handling below, unchanged.
@@ -2152,6 +2161,31 @@ struct SessionComposerPalette: View {
         case .acceptedGhost:
             witnessBeat = witnessBeat.next(.tabAccept)
         }
+    }
+
+    /// `browser [target]` + Return: a standalone full-canvas browser in the
+    /// current project (else the first), blank or at the resolved target.
+    /// Relative paths resolve against that project's folder. A target that
+    /// resolves to nothing shakes the field instead of opening.
+    private func commitBrowser(argument: String?) {
+        guard let project = currentProject ?? store.projects.first else {
+            triggerNoMatchFeedback()
+            return
+        }
+        let target: BrowserControl.Target?
+        do {
+            target = try ComposerBrowserCommand.target(argument: argument, directory: project.rootPath)
+        } catch {
+            triggerNoMatchFeedback()
+            return
+        }
+        guard coordinator.openComposerBrowser(in: project, target: target) else {
+            triggerNoMatchFeedback()
+            return
+        }
+        witnessBeat = witnessBeat.next(.launch)
+        composerStore.searchText = ""
+        dismissComposer()
     }
 
     /// Theme mode: arrows move (and preview), Return stores the pick and
