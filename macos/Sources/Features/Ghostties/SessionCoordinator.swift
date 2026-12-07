@@ -682,6 +682,39 @@ final class SessionCoordinator: ObservableObject {
         return true
     }
 
+    /// The composer's `browser <target>`: a standalone, full-canvas browser
+    /// in `project` (what Cmd+T > Browser makes), loaded with `target`, or
+    /// blank when nil. A path is served over loopback by a
+    /// `LocalContentServer` that lives as long as the browser.
+    @discardableResult
+    func openComposerBrowser(in project: Project, target: BrowserControl.Target?) -> Bool {
+        var server: LocalContentServer?
+        var startURL = Self.defaultBrowserStartURL
+        switch target {
+        case nil:
+            break
+        case .url(let value):
+            guard CEFBrowserView.isAllowedURL(value) else { return false }
+            startURL = value
+        case .path(let path):
+            guard let plan = LocalContentServer.plan(for: path) else { return false }
+            let candidate = LocalContentServer(root: plan.root)
+            guard candidate.start() != nil else { return false }
+            server = candidate
+            startURL = candidate.url(for: plan.entry)
+        }
+        let store = sessionStore
+        let name = "\(AgentTemplate.browser.name) \(store.sessions(for: project.id).count + 1)"
+        let session = store.addSession(name: name, templateId: AgentTemplate.browser.id, projectId: project.id)
+        guard createBrowserSession(session: session, template: .browser, project: project, startURL: startURL, route: .composer) else {
+            store.removeSession(id: session.id)
+            server?.stop()
+            return false
+        }
+        if let server { localContentServers[session.id] = server }
+        return true
+    }
+
     /// A new browser's first page; the fixture's placeholder in a capture run.
     nonisolated static var defaultBrowserStartURL: String {
         CaptureFixture.isActive ? CaptureFixture.browserStartURL : "https://www.google.com"
