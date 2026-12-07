@@ -10,6 +10,31 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
 
 ---
 
+## [0.5.0-beta.29] — 2026-12-07
+
+`gt browser open` now works in the release app, for web pages, local files and whole folders, and it opens beside the terminal that asked. `gt b seansmith.works` is the short form. The browser pane follows the thread you pick, all the type is now SF, and Ghostties is merged up to upstream Ghostty's December 3 main.
+
+### Added
+
+- **`gt browser open <url | file | folder>` in the release app.** From any Ghostties terminal it opens the page in a browser beside that terminal. A file or folder is served privately on this Mac only, its own folder included, so a page's stylesheet and scripts load. A folder opens its `index.html`, or a listing. Dotfiles are never served. Outside Ghostties, `gt` opens your default browser instead (`--no-fallback` makes that an error). `gt` now ships inside the app.
+- **Shorter ways to open the browser.** `gt b seansmith.works` and `gt browser seansmith.works` both work: `open` is optional, and a bare domain gets `https://` (`localhost` and `127.0.0.1` get `http://`). A file that exists always wins over a domain-like name.
+- **A bolt on dispatch sessions.** Threads started with `ccd` show a small bolt at the start of the row, and VoiceOver reads "dispatch session".
+
+### Changed
+
+- **The browser pane follows the active thread.** A thread and the browser it opened are a pair: pick a thread and its browser shows beside it. A thread without a browser shows the terminal alone, and a browser from Cmd+T still fills the window. A `gt browser open` from a background thread opens its browser without taking over your view.
+- **One SF type family.** The terminal defaults to SF Mono at 14 pt with a taller line and more padding, and the sidebar, composer and Settings use one SF size scale. Any `font-family` or other line in your config still wins.
+- **Spacing and corner radii follow a scale.** Rows, chips and cards shift by a point or two, and a few corners change by 1 to 2 points.
+- **Ghostties is merged up to upstream Ghostty's December 3 main**, including its renderer fix. Building from source now needs Zig 0.17.1.
+
+### Fixed
+
+- **Closing one thread no longer hides another thread's browser.**
+- **Help text, first-run hints and empty states are readable.** They now clear 4.5:1 contrast in light and dark, and so do two terminal palette colors, bright black in Dark and white in Light.
+- **The rail's count badge is round again**, and a single thread reads "1 needs you".
+
+---
+
 ## [0.5.0-beta.28] — 2026-11-19
 
 Settings is now one window for everything, with a search field and a live preview. The sidebar follows the thread you pick, shows each thread on one line, and folds projects that have no threads into one row. The embedded browser gets real tabs, a cleaner tab strip and its own Cmd+T, Cmd+L and Cmd+R. This beta also fixes a freeze that could hang the whole app after the display slept or changed.
