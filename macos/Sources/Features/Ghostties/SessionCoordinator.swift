@@ -495,6 +495,7 @@ final class SessionCoordinator: ObservableObject {
             isOutput: true
         )
 
+        syncBrowserPanelToActiveSession()
         showSession(newTree, focusView: newView)
 
         // Sidebar smart-sections (plan unit 4): session creation / relaunch is a
@@ -922,6 +923,25 @@ final class SessionCoordinator: ObservableObject {
         )
     }
 
+    /// The one rule for what the container shows, derived from the active
+    /// session: a standalone browser row shows itself; a terminal shows its
+    /// paired browser (`gt browser open`) if it has one; anything else shows
+    /// the terminal alone. Call after every change to `activeSessionId`.
+    private func syncBrowserPanelToActiveSession() {
+        guard let id = activeSessionId else {
+            showTerminalInContainer()
+            return
+        }
+        if let manager = browserManagers[id] {
+            let made = sessionStore.sessions.first { $0.id == id }?.browserPresentation
+            showBrowserInContainer(manager, route: .browserRow(created: made))
+        } else if let pairedId = pairedBrowserByTerminal[id], let manager = browserManagers[pairedId] {
+            showBrowserInContainer(manager, route: .terminalRowWithPairedBrowser)
+        } else {
+            showTerminalInContainer()
+        }
+    }
+
     /// Restore the terminal display in the workspace container.
     private func showTerminalInContainer() {
         shownBrowserSessionId = nil
@@ -991,7 +1011,7 @@ final class SessionCoordinator: ObservableObject {
             noteTerminalBehindBrowser()
             activeSessionId = id
             let record = sessionStore.sessions.first { $0.id == id }
-            showBrowserInContainer(manager, route: .browserRow(created: record?.browserPresentation))
+            syncBrowserPanelToActiveSession()
             if let session = record {
                 lastActiveSessionPerProject[session.projectId] = id
                 // Focus counts as a touch — refresh activity so the project
@@ -1012,13 +1032,7 @@ final class SessionCoordinator: ObservableObject {
         snapshotActiveTree()
 
         activeSessionId = id
-        // Restore terminal display if coming from a browser session — unless
-        // an agent opened a browser for this terminal, which stays beside it.
-        if let pairedId = pairedBrowserByTerminal[id], let pairedManager = browserManagers[pairedId] {
-            showBrowserInContainer(pairedManager, route: .terminalRowWithPairedBrowser)
-        } else {
-            showTerminalInContainer()
-        }
+        syncBrowserPanelToActiveSession()
         showSession(tree, focusView: tree.first)
 
         // Record this session as the last active one for its project.
@@ -1326,9 +1340,8 @@ final class SessionCoordinator: ObservableObject {
             if activeSessionId == id {
                 switchAfterClosingActiveBrowser(projectId: closingProjectId, pairedTerminal: pairedTerminal == id ? nil : pairedTerminal)
             } else if shownBrowserSessionId == id {
-                // A paired browser beside the selected terminal: nothing left
-                // to show, so the panel collapses and the terminal stays.
-                showTerminalInContainer()
+                // The shown browser is gone: show what the active session owns.
+                syncBrowserPanelToActiveSession()
             }
             return
         }
@@ -1511,7 +1524,7 @@ final class SessionCoordinator: ObservableObject {
         // Try terminal sessions first.
         if let (nextId, nextTree) = sessionTrees.first(where: { statuses[$0.key] == .running }) {
             activeSessionId = nextId
-            showTerminalInContainer()
+            syncBrowserPanelToActiveSession()
             showSession(nextTree, focusView: nextTree.first)
             return
         }
@@ -1519,11 +1532,11 @@ final class SessionCoordinator: ObservableObject {
         if let (nextId, nextManager) = browserManagers.first(where: { statuses[$0.key] == .running }) {
             activeSessionId = nextId
             // Selection moved to this browser's row after a close.
-            let made = sessionStore.sessions.first { $0.id == nextId }?.browserPresentation
-            showBrowserInContainer(nextManager, route: .browserRow(created: made))
+            syncBrowserPanelToActiveSession()
             return
         }
         activeSessionId = nil
+        syncBrowserPanelToActiveSession()
     }
 
     /// Where the closed browser's focus goes. Browser-only: terminals keep
@@ -1557,16 +1570,13 @@ final class SessionCoordinator: ObservableObject {
 
         guard let nextId else {
             activeSessionId = nil
+            syncBrowserPanelToActiveSession()
             return
         }
         activeSessionId = nextId
+        syncBrowserPanelToActiveSession()
         if let nextTree = sessionTrees[nextId] {
-            showTerminalInContainer()
             showSession(nextTree, focusView: nextTree.first)
-        } else if let nextManager = browserManagers[nextId] {
-            // Selection moved to this browser's row after a close.
-            let made = sessionStore.sessions.first { $0.id == nextId }?.browserPresentation
-            showBrowserInContainer(nextManager, route: .browserRow(created: made))
         }
     }
 

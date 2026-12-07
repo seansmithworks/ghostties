@@ -303,6 +303,66 @@ final class PairedBrowserOneRowTests: XCTestCase {
         XCTAssertEqual(w.coordinator.activeSessionId, w.t.id)
     }
 
+    // 4b. Closing a terminal hands the panel to the next terminal's own browser
+    func testClosingATerminalShowsTheNextTerminalsPairedBrowser() {
+        let a = session("a"), b = session("b")
+        let browserA = browserSession("Browser A"), browserB = browserSession("Browser B")
+        let store = makeStore([a, b, browserA, browserB])
+        let coordinator = makeCoordinator(store)
+        for s in [a, b] {
+            coordinator.seedEmptySessionTreeForTesting(id: s.id)
+            coordinator.seedRunningSessionForTesting(id: s.id)
+        }
+        coordinator.seedBrowserSessionForTesting(id: browserA.id)
+        coordinator.seedBrowserSessionForTesting(id: browserB.id)
+        coordinator.seedPairedBrowserForTesting(terminal: a.id, browser: browserA.id)
+        coordinator.seedPairedBrowserForTesting(terminal: b.id, browser: browserB.id)
+        coordinator.focusSession(id: a.id)
+        XCTAssertEqual(coordinator.shownBrowserSessionId, browserA.id)
+
+        coordinator.closeSession(id: a.id)
+
+        XCTAssertEqual(coordinator.activeSessionId, b.id)
+        XCTAssertEqual(coordinator.shownBrowserSessionId, browserB.id)
+    }
+
+    // 4c. Selecting a terminal without a paired browser hides the previous terminal's browser
+    func testSelectingAnUnpairedTerminalHidesAnotherTerminalsPairedBrowser() {
+        let a = session("a"), b = session("b")
+        let browserA = browserSession("Browser A")
+        let store = makeStore([a, b, browserA])
+        let coordinator = makeCoordinator(store)
+        for s in [a, b] {
+            coordinator.seedEmptySessionTreeForTesting(id: s.id)
+            coordinator.seedRunningSessionForTesting(id: s.id)
+        }
+        coordinator.seedBrowserSessionForTesting(id: browserA.id)
+        coordinator.seedPairedBrowserForTesting(terminal: a.id, browser: browserA.id)
+        coordinator.focusSession(id: a.id)
+        XCTAssertEqual(coordinator.shownBrowserSessionId, browserA.id)
+
+        coordinator.focusSession(id: b.id)
+
+        XCTAssertNil(coordinator.shownBrowserSessionId)
+    }
+
+    // 4d. A standalone browser row shows itself; leaving it for an unpaired terminal shows none
+    func testAStandaloneBrowserShowsOnlyWhileItsRowIsSelected() {
+        let t = session("t")
+        let standalone = browserSession("Browser 3")
+        let store = makeStore([t, standalone])
+        let coordinator = makeCoordinator(store)
+        coordinator.seedEmptySessionTreeForTesting(id: t.id)
+        coordinator.seedRunningSessionForTesting(id: t.id)
+        coordinator.seedBrowserSessionForTesting(id: standalone.id)
+
+        coordinator.focusSession(id: standalone.id)
+        XCTAssertEqual(coordinator.shownBrowserSessionId, standalone.id)
+
+        coordinator.focusSession(id: t.id)
+        XCTAssertNil(coordinator.shownBrowserSessionId)
+    }
+
     // 5. Shell exit / surface close
     func testASurfaceCloseOfTheActiveTerminalClosesItsPairedBrowser() {
         let w = pairScene()
