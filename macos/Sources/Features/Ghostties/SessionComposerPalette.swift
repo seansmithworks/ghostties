@@ -122,6 +122,9 @@ struct SessionComposerPalette: View {
     /// The Resume list's keyboard state (`ComposerResumeState`): revealed
     /// (A5), resume column focused (A4), highlighted row.
     @State private var resumeState = ComposerResumeState()
+    /// ↓/↑ in the list layout has moved the highlight, so the ghost follows
+    /// it; cleared when the text changes.
+    @State private var downListGhostFollows = false
     /// The ↓ list's top edge, from the window's top, while it shows
     /// (`downListMaxHeight`).
     @State private var downListTopY: CGFloat?
@@ -475,7 +478,9 @@ struct SessionComposerPalette: View {
     /// from the exact same segments `selectedOption` and a Return commit
     /// read (D-B) — see `SessionComposerCommandParser.ghostPlaceholder`'s
     /// doc comment for the four rules and their order.
-    private var ghostPlaceholder: String {
+    private var ghostPlaceholder: String { ghostPlaceholder(for: selectedOption) }
+
+    private func ghostPlaceholder(for option: ComposerOption?) -> String {
         let segments = SessionComposerCommandParser.resolutionLineSegments(
             projectName: currentProject?.name,
             isProjectLocked: isProjectLocked,
@@ -483,11 +488,11 @@ struct SessionComposerPalette: View {
             isCreatingWorktree: composerStore.isCreatingWorktree,
             typedBranchResolution: typedBranchResolution,
             currentBranchLabel: currentBranchLabel,
-            templateTitle: selectedOption?.title
+            templateTitle: option?.title
         )
         return SessionComposerCommandParser.ghostPlaceholder(
             segments: segments,
-            hasSelection: selectedOption != nil,
+            hasSelection: option != nil,
             projectsExist: !store.projects.isEmpty
         )
     }
@@ -519,12 +524,33 @@ struct SessionComposerPalette: View {
     /// root (`commitShell(in:)`), so the ghost reads `destination(for:)`
     /// — for every project row, the current project's included.
     private var ghostFullPathForField: String {
+        if let followed = downListHighlightedOption {
+            return ghostFullPath(for: followed)
+        }
         guard let selectedOption else { return ghostPlaceholder }
+        return ghostFullPath(for: selectedOption)
+    }
+
+    /// The ↓ list's highlighted template, project or verb row, once ↓/↑ has
+    /// moved it (list layout only) and until the text next changes. Resume
+    /// rows leave the ghost alone. `nil` means the ghost is today's.
+    private var downListHighlightedOption: ComposerOption? {
+        guard downListGhostFollows, resumeLayout == .list, resumeState.ownsKeyboard,
+              let id = resumeState.selection(in: resumeKeyboardRowIDs) else { return nil }
+        return (downListTemplateOptions + downListProjectOptions).first { $0.id == id }
+    }
+
+    /// What `option` ghosts as: the same completion it would give as the
+    /// top match.
+    private func ghostFullPath(for selectedOption: ComposerOption) -> String {
+        if let verb = ComposerVerb.all.first(where: { $0.optionId == selectedOption.id }) {
+            return verb.word + " "
+        }
         if selectedOption.template == nil,
            let targetProject = store.projects.first(where: { $0.id == selectedOption.id }) {
             return SessionComposerPalette.destination(for: targetProject)
         }
-        return ghostPlaceholder
+        return ghostPlaceholder(for: selectedOption)
     }
 
     /// What Return on `project`'s row launches: a Shell at the project
@@ -1057,7 +1083,31 @@ struct SessionComposerPalette: View {
     /// `onAppear` seeds `selectedIndex` via `bestSelectionIndex`, which
     /// selects Shell at a blank query regardless of what leads.
     private var flattenedOptions: [ComposerOption] {
-        lane1Options + lane2Options + filteredProjectOptions + commandOptions
+        lane1Options + lane2Options + filteredProjectOptions + verbOptions + commandOptions
+    }
+
+    /// Verbs behind matching projects: when a project owns the typed prefix
+    /// its ghost shows first, and down-arrow cycles on to the verb (Tab then
+    /// accepts it). Only present in that collision; otherwise the verb's own
+    /// ghost (`ComposerVerbs.completion`) already shows and no row is needed.
+    private var verbOptions: [ComposerOption] {
+        guard !isProjectLocked, !query.isEmpty else { return [] }
+        return ComposerVerbs.verbsBehindProjects(text: query, projectNames: store.projects.map(\.name)).map { verb in
+            let isBrowser = verb == .browser
+            return ComposerOption(
+                id: verb.optionId,
+                title: verb.word,
+                subtitle: nil,
+                leadingIcon: isBrowser ? "globe" : "paintpalette",
+                action: {
+                    if isBrowser {
+                        commitBrowser(argument: nil)
+                    } else {
+                        composerStore.searchText = "/" + ComposerThemeCommand.word + " "
+                    }
+                }
+            )
+        }
     }
 
     private var selectedOption: ComposerOption? {
@@ -1257,6 +1307,7 @@ struct SessionComposerPalette: View {
             // on every keystroke `query` does plus every one it drops.
             .onChange(of: composerStore.searchText) { text in
                 themePicker.sync(text: text, projectNames: store.projects.map(\.name))
+                downListGhostFollows = false
                 reselectBestMatch()
                 resumeState.collapseSections()
             }
@@ -1601,7 +1652,7 @@ struct SessionComposerPalette: View {
     /// project); a click runs its `clickAction` (scope to the project).
     private var downListProjectOptions: [ComposerOption] {
         guard resumeLayout == .list else { return [] }
-        return filteredProjectOptions
+        return filteredProjectOptions + verbOptions
     }
 
     private func templateRow(_ option: ComposerOption) -> ComposerTemplateRow {
@@ -2273,6 +2324,8 @@ struct SessionComposerPalette: View {
         case .passThrough:
             return false
         case .handled:
+            // ↓/↑ moved the highlight: the ghost follows it until the text changes.
+            if key == .down || key == .up { downListGhostFollows = true }
             return true
         case .resume(let id):
             if let section = ComposerDownList.showMoreSection(for: id) {

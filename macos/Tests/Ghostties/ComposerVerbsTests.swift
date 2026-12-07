@@ -51,6 +51,15 @@ struct ComposerVerbsTests {
         #expect(ComposerBrowserCommand.parse("/browser x", projectNames: ["browser-kit"]) == .open(argument: "x"))
     }
 
+    // Verbs sit after matching projects in the match list (down-arrow order).
+    @Test func verbsBehindProjectsOnlyInACollision() {
+        #expect(ComposerVerbs.verbsBehindProjects(text: "b", projectNames: ["brukas"]) == [.browser])
+        #expect(ComposerVerbs.verbsBehindProjects(text: "br", projectNames: ["brukas"]) == [.browser])
+        #expect(ComposerVerbs.verbsBehindProjects(text: "b", projectNames: ["atlas"]).isEmpty)
+        #expect(ComposerVerbs.verbsBehindProjects(text: "t", projectNames: ["tools"]).isEmpty)   // theme needs 3
+        #expect(ComposerVerbs.verbsBehindProjects(text: "the", projectNames: ["thesis"]) == [.theme])
+    }
+
     // Tab accepts ghost + space.
     @Test func tabInsertsTheVerbPlusASpace() {
         let full = ghost("bro")!

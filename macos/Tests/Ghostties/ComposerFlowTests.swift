@@ -789,4 +789,61 @@ struct ComposerFlowTests {
             #expect(await Self.poll { !shared.isOpen }, "a click on the terminal area did not close the composer")
         }
     }
+
+    // MARK: - Verbs behind projects
+
+    private static let downArrow = String(UnicodeScalar(NSDownArrowFunctionKey)!)
+    private static let upArrow = String(UnicodeScalar(NSUpArrowFunctionKey)!)
+
+    /// Presses an arrow and returns the ghost the field then shows.
+    private static func ghostAfter(_ rig: Rig, down: Bool) async -> String {
+        let before = rig.field?.currentGhostText
+        rig.press(down ? downArrow : upArrow, code: down ? 125 : 126, flags: [.numericPad, .function])
+        _ = await rig.settle(timeout: 0.5) { rig.field?.currentGhostText != before }
+        return rig.field?.currentGhostText ?? ""
+    }
+
+    /// With a project `brukas`, `b` keeps today's first ghost; ↓ steps the
+    /// ghost through the list's rows (templates, projects, then verbs) and
+    /// reaches `browser`; Tab accepts it as `browser `; ↑ steps back.
+    @Test func verbBehindProject_downArrowStepsTheGhostToBrowser() async {
+        let root = Self.makeRoot("brukas")
+        defer { try? FileManager.default.removeItem(atPath: root) }
+        let rig = Rig(projects: [Project(name: "brukas", rootPath: root, lastActiveAt: Date())])
+
+        await rig.typeAndSettle("b")
+        let first = rig.field?.currentGhostText ?? ""
+        #expect(first == "rukas > Browser", "initial ghost changed: \(first)")
+
+        var seen = [first]
+        for _ in 0..<8 {
+            seen.append(await Self.ghostAfter(rig, down: true))
+            if seen.last == "rowser " { break }
+        }
+        #expect(seen.last == "rowser ", "ghosts while stepping down: \(seen)")
+        // The project's own row sits between the template and the verb.
+        #expect(seen.contains { $0.hasPrefix("rukas > Default") }, "no project step: \(seen)")
+
+        // ↑ steps back to the previous row's ghost.
+        let back = await Self.ghostAfter(rig, down: false)
+        #expect(back == seen[seen.count - 2], "up gave \(back), expected \(seen[seen.count - 2])")
+
+        _ = await Self.ghostAfter(rig, down: true)
+        rig.press("\t", code: 48)
+        #expect(await rig.settle { rig.composer.searchText == "browser " }, "text \(rig.composer.searchText)")
+    }
+
+    /// Typing another character drops back to the top match's ghost.
+    @Test func verbBehindProject_typingResetsTheGhostToTheTopMatch() async {
+        let root = Self.makeRoot("brukas2")
+        defer { try? FileManager.default.removeItem(atPath: root) }
+        let rig = Rig(projects: [Project(name: "brukas", rootPath: root, lastActiveAt: Date())])
+
+        await rig.typeAndSettle("b")
+        _ = await Self.ghostAfter(rig, down: true)
+        rig.type("r")
+        #expect(await rig.settle { rig.composer.searchText == "br" })
+        #expect(await rig.settle { rig.field?.currentGhostText == "ukas > Browser" },
+                "got \(rig.field?.currentGhostText ?? "nil")")
+    }
 }

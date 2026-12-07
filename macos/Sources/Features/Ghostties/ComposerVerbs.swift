@@ -19,6 +19,13 @@ struct ComposerVerb: Equatable {
 
     /// Every top-level verb, in tie-break order (first listed wins).
     static let all: [ComposerVerb] = [.theme, .browser]
+
+    /// The id of this verb's row in the composer's match list.
+    var optionId: UUID {
+        word == Self.browser.word
+            ? UUID(uuidString: "B20A5E00-0000-4000-8000-0000000B0001")!
+            : UUID(uuidString: "B20A5E00-0000-4000-8000-0000000B0002")!
+    }
 }
 
 enum ComposerVerbs {
@@ -29,6 +36,23 @@ enum ComposerVerbs {
     /// (Same rule `ComposerThemeCommand.parse` has always applied, so
     /// existing project names are never hijacked.)
     static func completion(text: String, projectNames: [String]) -> String? {
+        guard case .some(let found) = matches(text: text, projectNames: projectNames),
+              !found.projectOwnsPrefix, let verb = found.verbs.first else { return nil }
+        return String(verb.word.dropFirst(found.typed.count)) + " "
+    }
+
+    /// Verbs that sit BEHIND a project in the match list: the typed prefix
+    /// belongs to a project (so its ghost wins) but also starts a verb.
+    /// The composer's down-arrow cycles to these after the projects, and
+    /// Tab accepts whichever ghost is showing.
+    static func verbsBehindProjects(text: String, projectNames: [String]) -> [ComposerVerb] {
+        guard let found = matches(text: text, projectNames: projectNames), found.projectOwnsPrefix else { return [] }
+        return found.verbs
+    }
+
+    private static func matches(
+        text: String, projectNames: [String]
+    ) -> (typed: String, verbs: [ComposerVerb], projectOwnsPrefix: Bool)? {
         var rest = Substring(text).drop(while: \.isWhitespace)
         let slashed = rest.first == "/"
         if slashed { rest = rest.dropFirst() }
@@ -36,12 +60,12 @@ enum ComposerVerbs {
         guard rest.dropFirst(token.count).isEmpty else { return nil }
         let typed = token.lowercased()
         guard !typed.isEmpty else { return nil }
-        if !slashed, projectNames.contains(where: { $0.lowercased().hasPrefix(typed) }) { return nil }
-        for verb in ComposerVerb.all
-        where verb.word.hasPrefix(typed) && verb.word != typed && typed.count >= (slashed ? 1 : verb.minimumPrefix) {
-            return String(verb.word.dropFirst(typed.count)) + " "
+        let owned = !slashed && projectNames.contains(where: { $0.lowercased().hasPrefix(typed) })
+        let verbs = ComposerVerb.all.filter {
+            $0.word.hasPrefix(typed) && $0.word != typed && typed.count >= (slashed ? 1 : $0.minimumPrefix)
         }
-        return nil
+        guard !verbs.isEmpty else { return nil }
+        return (String(token), verbs, owned)
     }
 }
 
