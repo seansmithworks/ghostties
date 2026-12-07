@@ -397,6 +397,21 @@ final class SidebarIdleFoldTests: XCTestCase {
         XCTAssertEqual(nine.map(\.monogram), ["P0", "P1", "P2", "+6"])
     }
 
+    func testEachCoveredTileCentresItsTextInWhatShows() {
+        let covered = IdleProjectsFoldRow.stackOverlap + IdleProjectsFoldRow.stackRingWidth
+        XCTAssertEqual(IdleProjectsFoldRow.coveredWidth(index: 0), 0, "the first tile shows whole")
+        for index in 1...3 { XCTAssertEqual(IdleProjectsFoldRow.coveredWidth(index: index), covered) }
+
+        let box = ProjectMonogramTileFace.visibleTextBox(size: 24, covered: covered)
+        XCTAssertEqual(box.width, 24 - covered)
+        // The box's centre sits at the middle of the visible span.
+        XCTAssertEqual(12 + box.offsetX, covered + (24 - covered) / 2)
+
+        let whole = ProjectMonogramTileFace.visibleTextBox(size: 24, covered: 0)
+        XCTAssertEqual(whole.width, 24)
+        XCTAssertEqual(whole.offsetX, 0)
+    }
+
     // MARK: - Accessibility
 
     func testTheIdleRowSpeaksHowManyNeedYou() {

@@ -629,6 +629,12 @@ struct IdleProjectsFoldRow: View {
     /// the overlap reads as a clean edge.
     static let stackRingWidth = Space.s2
 
+    /// How much of the stacked tile at `index` hides under the tile before
+    /// it: the overlap plus that tile's ring. The first tile shows whole.
+    static func coveredWidth(index: Int) -> CGFloat {
+        index > 0 ? stackOverlap + stackRingWidth : 0
+    }
+
     /// The stack's last tile's face, "+N": the folded projects it doesn't
     /// show; nil when it shows them all.
     static func overflowLabel(count: Int) -> String? {
@@ -791,7 +797,8 @@ struct IdleProjectsFoldRow: View {
                     size: slot,
                     textSize: dials.tileTextSize(rail: false, letters: tile.monogram.count),
                     isEmpty: true,
-                    icon: tile.icon
+                    icon: tile.icon,
+                    coveredLeading: Self.coveredWidth(index: index)
                 )
                 .background(ringShape.fill(Color(SidebarColors.background(colorScheme))).padding(-ring))
                 .zIndex(Double(stack.count - index))
@@ -1283,6 +1290,18 @@ struct ProjectMonogramTileFace: View {
     /// The project's icon, filling the tile's shape in place of the
     /// monogram. Same frame, same shape: only the face changes.
     var icon: NSImage? = nil
+    /// In a stack (`IdleProjectsFoldRow`): how much of the tile's leading
+    /// edge another tile covers. The monogram centres in what shows and
+    /// shrinks to fit it ("+10"). Nil: a lone tile, centred in the whole.
+    var coveredLeading: CGFloat? = nil
+
+    /// The monogram's box in a tile `size` wide whose leading `covered`
+    /// points hide: as wide as what shows, its centre moved right by half
+    /// the hidden width.
+    static func visibleTextBox(size: CGFloat, covered: CGFloat) -> (width: CGFloat, offsetX: CGFloat) {
+        let hidden = min(max(covered, 0), size)
+        return (size - hidden, hidden / 2)
+    }
 
     /// Re-renders on every dial write; the fill reads "Selected tile fill".
     @AppStorage(SidebarDialTuning.epochKey, store: SidebarDialTuning.store) private var dialEpochTick = 0
@@ -1330,9 +1349,20 @@ struct ProjectMonogramTileFace: View {
             .scaleEffect(shapeScale)
             .overlay {
                 if icon == nil {
-                    Text(monogram)
+                    let text = Text(monogram)
                         .font(.icon(textSize, weight: .bold))
                         .foregroundStyle(isEmpty ? SidebarColors.dimmedProject(colorScheme) : (isFilled ? RailProjectTile.badgeText(colorScheme) : RailProjectTile.ink(colorScheme)))
+                    if let coveredLeading {
+                        let box = Self.visibleTextBox(size: size, covered: coveredLeading)
+                        text
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.5)
+                            .padding(.horizontal, Space.s2)
+                            .frame(width: box.width)
+                            .offset(x: box.offsetX)
+                    } else {
+                        text
+                    }
                 }
             }
             .frame(width: size, height: size)
