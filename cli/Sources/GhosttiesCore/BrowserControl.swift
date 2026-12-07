@@ -143,8 +143,12 @@ public enum BrowserControl {
         case .debugGateway:
             return text
         case .release:
-            let browser = (try? JSONSerialization.jsonObject(with: body) as? [String: Any])?["browser"] as? String
-            return "Opened \(label(for: target)) in \(browser ?? "a browser") beside this terminal"
+            let object = try? JSONSerialization.jsonObject(with: body) as? [String: Any]
+            let browser = object?["browser"] as? String
+            // Absent means shown: older apps always showed it beside the terminal.
+            let shown = object?["shown"] as? Bool ?? true
+            let opened = "Opened \(label(for: target)) in \(browser ?? "a browser")"
+            return shown ? "\(opened) beside this terminal" : "\(opened) \u{2014} it shows beside this terminal when you select it"
         }
     }
 

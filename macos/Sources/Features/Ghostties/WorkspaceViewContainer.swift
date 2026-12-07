@@ -2625,6 +2625,27 @@ class WorkspaceViewContainer: NSView {
     /// collapsed. `gt browser open` waits for this before replying.
     var browserPanelWidth: CGFloat { browserPanelView.frame.width }
 
+    #if DEBUG
+    /// Keeps `manager`'s page in a window, hidden, so it initializes (CEF only
+    /// creates a browser once its view is in a window) and can report a
+    /// DevTools target, without taking the panel from what is shown. The panel
+    /// re-parents the page when the browser is later shown.
+    func hostBrowserHidden(_ manager: BrowserTabManager) {
+        guard let tabId = manager.activeTabId,
+              let view = manager.browserViews[tabId],
+              view.window == nil else { return }
+        if hiddenBrowserHost.superview == nil {
+            hiddenBrowserHost.isHidden = true
+            hiddenBrowserHost.frame = NSRect(x: 0, y: 0, width: 800, height: 600)
+            addSubview(hiddenBrowserHost)
+        }
+        view.frame = hiddenBrowserHost.bounds
+        hiddenBrowserHost.addSubview(view)
+    }
+
+    private let hiddenBrowserHost = NSView()
+    #endif
+
     /// Restore terminal-only display (collapse browser side panel).
     /// Called by SessionCoordinator when switching from a browser session to a terminal session.
     func showTerminalContent() {

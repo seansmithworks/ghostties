@@ -604,9 +604,10 @@ final class SessionCoordinator: ObservableObject {
     /// Create a browser session. Instead of a Ghostty surface, this initializes CEF
     /// and shows a browser panel in the terminal area.
     ///
-    /// `activate: false` is for a browser an agent opens: it appears beside
-    /// the terminal and in the sidebar but never takes the user's selection
-    /// (`activeSessionId`), history view or per-project "last session".
+    /// `activate: false` is for a browser an agent opens: it appears in the
+    /// sidebar and beside its terminal once that terminal is the active
+    /// session, but never takes the user's selection (`activeSessionId`),
+    /// history view or per-project "last session".
     ///
     /// `route` is how the browser was asked for; `BrowserPlacement` turns it
     /// into where the browser goes, and the session record keeps that.
@@ -747,6 +748,10 @@ final class SessionCoordinator: ObservableObject {
         let browserId: UUID
         /// The browser's name in the sidebar ("Browser 2").
         let name: String
+        /// Whether it is on screen now. False when the requesting terminal is
+        /// not the active session: the browser waits until that terminal is
+        /// selected.
+        let shown: Bool
     }
 
     enum AgentBrowserOpenOutcome {
@@ -825,7 +830,10 @@ final class SessionCoordinator: ObservableObject {
             localContentServers[browserId] = server
         }
         let shownName = sessionStore.sessions.first(where: { $0.id == browserId })?.name ?? AgentTemplate.browser.name
-        return .opened(AgentBrowserOpened(manager: manager, browserId: browserId, name: shownName))
+        return .opened(AgentBrowserOpened(
+            manager: manager, browserId: browserId, name: shownName,
+            shown: shownBrowserSessionId == browserId
+        ))
     }
 
     /// The panel animates open; CEF needs real width before it can render.
@@ -845,8 +853,8 @@ final class SessionCoordinator: ObservableObject {
         case .failed(let response):
             return response
         case .opened(let opened):
-            await waitForBrowserPanelWidth()
-            return .json(200, ["browser": opened.name])
+            if opened.shown { await waitForBrowserPanelWidth() }
+            return .json(200, ["browser": opened.name, "shown": opened.shown])
         }
     }
 
@@ -873,9 +881,14 @@ final class SessionCoordinator: ObservableObject {
             return response
         case .opened(let opened):
             manager = opened.manager
+            if opened.shown {
+                await waitForBrowserPanelWidth()
+            } else {
+                // Not on screen, but CEF only makes the page once it is in a
+                // window: host it hidden so it still reports a target.
+                (containerView as? WorkspaceViewContainer)?.hostBrowserHidden(manager)
+            }
         }
-
-        await waitForBrowserPanelWidth()
 
         guard let view = manager.activeBrowserView as? CEFBrowserView else {
             return .json(503, ["error": "the browser could not start"])
@@ -931,7 +944,7 @@ final class SessionCoordinator: ObservableObject {
     /// session: a standalone browser row shows itself; a terminal shows its
     /// paired browser (`gt browser open`) if it has one; anything else shows
     /// the terminal alone. Call after every change to `activeSessionId`.
-    private func syncBrowserPanelToActiveSession() {
+    func syncBrowserPanelToActiveSession() {
         guard let id = activeSessionId else {
             showTerminalInContainer()
             return

@@ -363,6 +363,28 @@ final class PairedBrowserOneRowTests: XCTestCase {
         XCTAssertNil(coordinator.shownBrowserSessionId)
     }
 
+    // 4e. After an agent opens a browser for a terminal, only the active terminal shows it
+    func testAnAgentOpenedBrowserShowsOnlyWhenItsTerminalIsActive() {
+        let a = session("a"), b = session("b")
+        let browserB = browserSession("Browser B")
+        let store = makeStore([a, b, browserB])
+        let coordinator = makeCoordinator(store)
+        for s in [a, b] {
+            coordinator.seedEmptySessionTreeForTesting(id: s.id)
+            coordinator.seedRunningSessionForTesting(id: s.id)
+        }
+        coordinator.seedBrowserSessionForTesting(id: browserB.id)
+        coordinator.setActiveSessionIdForTesting(a.id)
+        coordinator.seedPairedBrowserForTesting(terminal: b.id, browser: browserB.id)
+
+        coordinator.syncBrowserPanelToActiveSession()
+        XCTAssertNil(coordinator.shownBrowserSessionId, "a background terminal's browser took the active terminal's pane")
+
+        coordinator.setActiveSessionIdForTesting(b.id)
+        coordinator.syncBrowserPanelToActiveSession()
+        XCTAssertEqual(coordinator.shownBrowserSessionId, browserB.id)
+    }
+
     // 5. Shell exit / surface close
     func testASurfaceCloseOfTheActiveTerminalClosesItsPairedBrowser() {
         let w = pairScene()
