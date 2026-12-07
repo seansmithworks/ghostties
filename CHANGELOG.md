@@ -32,6 +32,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
 
 - **Closing one thread no longer hides another thread's browser.**
 - **Help text, first-run hints and empty states are readable.** They now clear 4.5:1 contrast in light and dark, and so do two terminal palette colors, bright black in Dark and white in Light.
+- **The Settings preview no longer cuts off its bottom row.** The preview strip in Settings and Appearance is tall enough for every Icons and Text option, and changing an option no longer moves the controls below it.
 - **The rail's count badge is round again**, and a single thread reads "1 needs you".
 
 ---
