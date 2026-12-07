@@ -608,8 +608,11 @@ enum SidebarIdleFold {
 /// own ink. On the rail it is the tile alone. Clicking anywhere on it shows
 /// or hides the idle projects.
 struct IdleProjectsFoldRow: View {
-    /// The tile's face: more projects are behind it.
-    static let tileText = "…"
+    /// The rail tile's face, "+N": every project the fold holds, drawn
+    /// like the stack's "+N" tile.
+    static func railLabel(count: Int) -> String {
+        "+\(count)"
+    }
 
     /// One folded project's tile in the stack: its face as its header
     /// draws it.
@@ -624,7 +627,7 @@ struct IdleProjectsFoldRow: View {
     /// How many folded projects the stack shows; the rest read as "+N".
     static let stackLimit = 3
     /// How far each tile in the stack sits over the one before it.
-    static let stackOverlap = Space.s8
+    static let stackOverlap = Space.s4
     /// The ring in the sidebar's background around each stacked tile, so
     /// the overlap reads as a clean edge.
     static let stackRingWidth = Space.s2
@@ -693,6 +696,7 @@ struct IdleProjectsFoldRow: View {
         // the row keeps its words.
         let stack = slot > 0 && !tiles.isEmpty ? Self.stack(tiles, count: count) : []
         let words = stack.isEmpty ? label.uppercased() : nil
+        let railFace = Self.railLabel(count: count)
         // A tap gesture and a focus stop, like a project header.
         HStack(spacing: 0) {
             ZStack(alignment: .leading) {
@@ -700,7 +704,7 @@ struct IdleProjectsFoldRow: View {
                     tileStack(stack, slot: slot, dials: dials)
                         .modifier(MorphLabelFade(element: .names, staggerIndex: staggerIndex))
                 }
-                // The rail's tile: the fold's "…", alone. On the sidebar it
+                // The rail's tile: the fold's "+N", alone. On the sidebar it
                 // shows only while there is no stack.
                 Color.clear
                     .frame(width: slot, height: slot)
@@ -709,14 +713,17 @@ struct IdleProjectsFoldRow: View {
                             progress: progress,
                             sizes: (dials.sidebarTileSize, dials.railTileSize),
                             textSizes: (
-                                dials.tileTextSize(rail: false, letters: 1),
-                                dials.tileTextSize(rail: true, letters: 1)
+                                dials.tileTextSize(rail: false, letters: railFace.count),
+                                dials.tileTextSize(rail: true, letters: railFace.count)
                             ),
-                            monogram: Self.tileText,
+                            monogram: railFace,
                             isEmpty: true,
                             isSelectedProject: false,
                             redlineID: RedlineID.header(SidebarIdleFold.rowId) + ".tile",
-                            badgeCount: nil
+                            badgeCount: nil,
+                            // Nothing covers it, but "+10" and up still
+                            // shrink to fit the tile.
+                            coveredLeading: 0
                         )
                         .modifier(RailOnlyWhen(active: !stack.isEmpty))
                     }
@@ -1291,8 +1298,9 @@ struct ProjectMonogramTileFace: View {
     /// monogram. Same frame, same shape: only the face changes.
     var icon: NSImage? = nil
     /// In a stack (`IdleProjectsFoldRow`): how much of the tile's leading
-    /// edge another tile covers. The monogram centres in what shows and
-    /// shrinks to fit it ("+10"). Nil: a lone tile, centred in the whole.
+    /// edge another tile covers. The monogram centres in what shows of the
+    /// drawn shape and shrinks to fit it ("+10"); 0 fits it to the whole
+    /// shape. Nil: a lone tile, centred in the whole, unfitted.
     var coveredLeading: CGFloat? = nil
 
     /// The monogram's box in a tile `size` wide whose leading `covered`
@@ -1353,7 +1361,7 @@ struct ProjectMonogramTileFace: View {
                         .font(.icon(textSize, weight: .bold))
                         .foregroundStyle(isEmpty ? SidebarColors.dimmedProject(colorScheme) : (isFilled ? RailProjectTile.badgeText(colorScheme) : RailProjectTile.ink(colorScheme)))
                     if let coveredLeading {
-                        let box = Self.visibleTextBox(size: size, covered: coveredLeading)
+                        let box = Self.visibleTextBox(size: size * shapeScale, covered: coveredLeading)
                         text
                             .lineLimit(1)
                             .minimumScaleFactor(0.5)
@@ -1385,6 +1393,8 @@ struct MorphTileFace: View, Animatable {
     let badgeCount: Int?
     /// The project's icon; nil draws the monogram.
     var icon: NSImage? = nil
+    /// `ProjectMonogramTileFace.coveredLeading`.
+    var coveredLeading: CGFloat? = nil
 
     @ChromeScheme private var colorScheme
 
@@ -1406,7 +1416,8 @@ struct MorphTileFace: View, Animatable {
             isEmpty: isEmpty,
             isSelectedProject: isSelectedProject,
             redlineID: redlineID,
-            icon: icon
+            icon: icon,
+            coveredLeading: coveredLeading
         )
         // A zero-size tile (Icons: None, on the sidebar) draws nothing,
         // its monogram included.
