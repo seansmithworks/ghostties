@@ -110,6 +110,57 @@ final class BrowserControlTests: XCTestCase {
         }
     }
 
+    func testABareDomainBecomesHTTPS() throws {
+        XCTAssertEqual(try BrowserControl.resolve("seansmith.works", currentDirectory: scratch.path), .url("https://seansmith.works"))
+    }
+
+    func testABareDomainKeepsItsPathAndQuery() throws {
+        XCTAssertEqual(try BrowserControl.resolve("seansmith.works/about", currentDirectory: scratch.path), .url("https://seansmith.works/about"))
+        XCTAssertEqual(try BrowserControl.resolve("example.com:8443/a?b=1", currentDirectory: scratch.path), .url("https://example.com:8443/a?b=1"))
+    }
+
+    func testLoopbackHostsGetHTTP() throws {
+        for (arg, url) in [
+            ("localhost:3000", "http://localhost:3000"),
+            ("127.0.0.1:4173/quiz.html", "http://127.0.0.1:4173/quiz.html"),
+            ("[::1]:8080", "http://[::1]:8080"),
+            ("0.0.0.0:80", "http://0.0.0.0:80"),
+        ] {
+            XCTAssertEqual(try BrowserControl.resolve(arg, currentDirectory: scratch.path), .url(url))
+        }
+    }
+
+    func testAnIPAddressThatIsNotLoopbackGetsHTTPS() throws {
+        XCTAssertEqual(try BrowserControl.resolve("192.168.1.5:8080", currentDirectory: scratch.path), .url("https://192.168.1.5:8080"))
+    }
+
+    func testAFileNamedLikeADomainWinsOverTheURL() throws {
+        let file = try makeFile("seansmith.works")
+        XCTAssertEqual(try BrowserControl.resolve("seansmith.works", currentDirectory: scratch.path), .path(file))
+    }
+
+    func testRelativeAndHomePathsStayPaths() throws {
+        let docs = try makeDirectory("docs")
+        let file = try makeFile("x.png", in: docs)
+        XCTAssertEqual(try BrowserControl.resolve("docs/x.png", currentDirectory: scratch.path), .path(file))
+        let home = NSHomeDirectory()
+        let inHome = FileManager.default.temporaryDirectory.appendingPathComponent("gt-home-\(UUID().uuidString).png")
+        try Data("x".utf8).write(to: inHome)
+        defer { try? FileManager.default.removeItem(at: inHome) }
+        if inHome.path.hasPrefix(home + "/") {
+            let tilde = "~" + inHome.path.dropFirst(home.count)
+            XCTAssertEqual(try BrowserControl.resolve(tilde, currentDirectory: "/"), .path(inHome.path))
+        }
+    }
+
+    func testMissingPathsThatLookLikePathsStillError() {
+        for arg in ["docs/qa/x.png", "~/gt-nope-x.png", "./a.b.com", "../seansmith.works", "foo", "foo.x", "a b.com", "foo.123", "report.html", "shot.png"] {
+            XCTAssertThrowsError(try BrowserControl.resolve(arg, currentDirectory: scratch.path), arg) { error in
+                XCTAssertTrue((error as? CLIError)?.errorDescription?.hasPrefix("error: no such file or directory: ") == true, arg)
+            }
+        }
+    }
+
     func testAFileURLIsNotAPath() {
         XCTAssertThrowsError(try BrowserControl.resolve("file:///etc/passwd", currentDirectory: scratch.path)) { error in
             XCTAssertTrue((error as? CLIError)?.errorDescription?.contains("only http, https and about: URLs") == true)
