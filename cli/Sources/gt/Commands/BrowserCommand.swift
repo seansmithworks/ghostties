@@ -7,7 +7,8 @@ struct BrowserCommand: ParsableCommand {
         commandName: "browser",
         abstract: "Open pages in the browser inside Ghostties.",
         subcommands: [OpenSubcommand.self],
-        defaultSubcommand: OpenSubcommand.self
+        defaultSubcommand: OpenSubcommand.self,
+        aliases: ["b"]
     )
 
     struct OpenSubcommand: ParsableCommand {
