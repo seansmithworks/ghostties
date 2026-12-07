@@ -669,7 +669,11 @@ final class SessionCoordinator: ObservableObject {
 
         let presentation = BrowserPlacement.presentation(for: route)
         sessionStore.setBrowserPresentation(id: session.id, presentation: presentation)
-        showBrowserInContainer(manager, presentation: presentation)
+        // An agent's browser (`activate: false`) is shown by the caller once
+        // it is paired, and only if its terminal is the active session.
+        if activate {
+            showBrowserInContainer(manager, presentation: presentation)
+        }
 
         // Sidebar smart-sections (plan unit 4): browser-session creation is a
         // structural change too — release any held freeze snapshot.
@@ -792,7 +796,6 @@ final class SessionCoordinator: ObservableObject {
            let existing = browserManagers[pairedId],
            let view = existing.activeBrowserView as? CEFBrowserView {
             view.loadURL(url)
-            showBrowserInContainer(existing, route: .agentOpen)
             manager = existing
             browserId = pairedId
         } else {
@@ -816,6 +819,7 @@ final class SessionCoordinator: ObservableObject {
             browserId = session.id
             NSLog("[BrowserAgent] opened browser session %@ for terminal %@", session.id.uuidString, sessionId.uuidString)
         }
+        syncBrowserPanelToActiveSession()
         if let server {
             localContentServers[browserId]?.stop()
             localContentServers[browserId] = server
@@ -1529,7 +1533,7 @@ final class SessionCoordinator: ObservableObject {
             return
         }
         // Try browser sessions.
-        if let (nextId, nextManager) = browserManagers.first(where: { statuses[$0.key] == .running }) {
+        if let (nextId, _) = browserManagers.first(where: { statuses[$0.key] == .running }) {
             activeSessionId = nextId
             // Selection moved to this browser's row after a close.
             syncBrowserPanelToActiveSession()
