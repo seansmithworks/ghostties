@@ -392,6 +392,14 @@ final class ClaudeStateStore {
         return state
     }
 
+    /// Whether Claude Code is running in this session right now: a state
+    /// exists and has not ended. Unlike `state(for:)` there is no age limit,
+    /// so a session idle for hours still counts.
+    func isClaudeAlive(for id: UUID) -> Bool {
+        guard let state = states[id] else { return false }
+        return state.state != .ended
+    }
+
     /// Attention payload for a session, or nil unless the session's current
     /// state is `needsInput`/`needsPermission`. Not consumed anywhere yet —
     /// Phases 3-5 read this to render the second row line / Approve button.
