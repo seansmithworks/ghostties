@@ -343,7 +343,8 @@ final class SessionCoordinator: ObservableObject {
         sourceTaskFilePath: String? = nil,
         extraEnvironment: [String: String] = [:],
         commandOverride: String? = nil,
-        browserRoute: BrowserEntryRoute = .quickCreate
+        browserRoute: BrowserEntryRoute = .quickCreate,
+        takesFocus: Bool = true
     ) async -> Bool {
         // Browser sessions bypass the terminal path entirely.
         if template.kind == .browser {
@@ -462,16 +463,18 @@ final class SessionCoordinator: ObservableObject {
         let newTree = SplitTree(view: newView)
 
         // Snapshot the outgoing session's tree (captures any user-created splits).
-        snapshotActiveTree()
+        if takesFocus { snapshotActiveTree() }
 
         sessionTrees[session.id] = newTree
         sessionIdsStartedThisLaunch.insert(session.id)
         setStatus(.running, for: session.id)
         subscribeToOutput(surface: newView, sessionId: session.id)
-        noteSelectionCause(.newTab, for: session.id)
-        activeSessionId = session.id
-        isHistoryPresented = false
-        lastActiveSessionPerProject[session.projectId] = session.id
+        if takesFocus {
+            noteSelectionCause(.newTab, for: session.id)
+            activeSessionId = session.id
+            isHistoryPresented = false
+            lastActiveSessionPerProject[session.projectId] = session.id
+        }
 
         // Session-hybrid: register an anonymous draft row in the sidebar
         // unless the spawn originated from an existing task (which already
@@ -495,8 +498,14 @@ final class SessionCoordinator: ObservableObject {
             isOutput: true
         )
 
-        syncBrowserPanelToActiveSession()
-        showSession(newTree, focusView: newView)
+        // A background tab (`takesFocus: false`, a dispatcher's thread) runs
+        // in its surface like any tab not on screen, and is shown the first
+        // time its row is selected; the selection and the first responder
+        // stay where they are.
+        if takesFocus {
+            syncBrowserPanelToActiveSession()
+            showSession(newTree, focusView: newView)
+        }
 
         // Sidebar smart-sections (plan unit 4): session creation / relaunch is a
         // user action and a fresh layout commit point. Release any held freeze
@@ -559,7 +568,10 @@ final class SessionCoordinator: ObservableObject {
             template: thread.template,
             project: thread.project,
             extraEnvironment: ThreadLaunch.environment(dispatcher: thread.dispatcherId, thread: thread.session.id),
-            commandOverride: ThreadLaunch.command(claudePath: claudePath, name: request.name, worktree: request.worktree, brief: thread.brief)
+            commandOverride: ThreadLaunch.command(claudePath: claudePath, name: request.name, worktree: request.worktree, brief: thread.brief),
+            // Like `gt browser open`: the thread appears under its dispatcher
+            // and the user's selection and focus are not touched.
+            takesFocus: false
         )
         guard created else {
             store.removeSession(id: thread.session.id)
