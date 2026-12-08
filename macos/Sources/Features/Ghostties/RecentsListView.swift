@@ -505,7 +505,11 @@ struct RecentsListView: View {
         // A row is one line unless its thread needs you, and a row that
         // needs you draws an action line (card 01), so drag reflow measures
         // each at its drawn height.
-        let dropSlots = ProjectDragReflow.slots(groups: groups, items: items) { drawnRowHeight($0) }
+        let dropSlots = ProjectDragReflow.slots(
+            groups: groups, items: items,
+            rowHeight: { drawnRowHeight($0) },
+            headerHeight: { ProjectAccordionHeader.height(.sidebar, needYouCount: headerNeedYouCount($0)) }
+        )
         let gapHeight = draggedRowHeight
         // Option D: each header leads with its project's monogram tile (the
         // rail's), and the group holding the selected session sits on one
@@ -769,6 +773,17 @@ struct RecentsListView: View {
         return Set(idleArrangement(active).idle.map(\.id))
     }
 
+    /// How many of `group`'s threads genuinely need the user: its header's
+    /// "N need you" line (`SessionNeedsYou`).
+    private func headerNeedYouCount(_ group: SidebarProjectGroup) -> Int {
+        group.sessions.filter {
+            SessionNeedsYou.isGenuine(
+                indicator: store.globalIndicatorStates[$0.id] ?? .inactive,
+                state: coordinator.claudeStateStore.state(for: $0.id)
+            )
+        }.count
+    }
+
     /// One project's accordion header. A real project's header is a
     /// project drop target; a pinned one is also a drag source, with Move
     /// Up/Down for VoiceOver (`SidebarProjectGroup.isReorderable`: the
@@ -782,12 +797,7 @@ struct RecentsListView: View {
         let captureHover = Self.captureHeaderHover(group.name)
         let header = withProjectContextMenu(projectId: group.projectId) { ProjectAccordionHeader(
             name: group.name, monogram: monogram, count: group.sessions.count,
-            needYouCount: group.sessions.filter {
-                SessionNeedsYou.isGenuine(
-                    indicator: store.globalIndicatorStates[$0.id] ?? .inactive,
-                    state: coordinator.claudeStateStore.state(for: $0.id)
-                )
-            }.count,
+            needYouCount: headerNeedYouCount(group),
             isCollapsed: isCollapsed, isEmpty: group.isEmpty, isSelectedProject: isSelectedProject,
             icon: group.projectId.flatMap { projectIcons[$0] },
             redlineID: RedlineID.header(group.id), staggerIndex: staggerIndex,
