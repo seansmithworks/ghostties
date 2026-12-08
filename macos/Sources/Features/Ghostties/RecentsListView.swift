@@ -522,8 +522,6 @@ struct RecentsListView: View {
         // where it lands, not below it among the alphabetical projects.
         // Every other gap opens directly above its header.
         let gapAbovePinnedBreak = pinnedBreakId != nil && projectGapBefore == .some(pinnedBreakId)
-        // A drop at the end of Pinned with only the fold's row below it
-        // (no other project is listed) opens its gap above the row's break.
         // Each idle header's place in the fold, for its part in an open or
         // close (`IdleFoldHeaderMotionScope`).
         let idleIndex = Dictionary(
@@ -536,6 +534,8 @@ struct RecentsListView: View {
                 icon: group.projectId.flatMap { projectIcons[$0] }
             )
         })
+        // A drop at the end of Pinned with only the fold's row below it
+        // (no other project is listed) opens its gap above the row's break.
         let gapAboveIdleFold = arrangement.row.map { row in
             projectGapBefore == .some(nil) || (row.beforeGroupId != nil && projectGapBefore == .some(row.beforeGroupId))
         } ?? false
@@ -841,11 +841,8 @@ struct RecentsListView: View {
         }
     }
 
-    /// DEBUG capture hook: the idle fold starts held, as if the pointer had
-    /// entered the list while only the named projects were outside it
-    /// (`CaptureFixture.idleFoldHeldProjects`). Nil in a normal launch.
     /// DEBUG capture hook: the fold held still part way through an open or
-    /// close (`CaptureFixture.idleFoldFrame`).
+    /// close (`CaptureFixture.idleFoldFrame`). Nil in a normal launch.
     private static var captureIdleFoldRun: SidebarFoldMotion.Run? {
         #if DEBUG
         return CaptureFixture.idleFoldFrame
@@ -854,6 +851,9 @@ struct RecentsListView: View {
         #endif
     }
 
+    /// DEBUG capture hook: the idle fold starts held, as if the pointer had
+    /// entered the list while only the named projects were outside it
+    /// (`CaptureFixture.idleFoldHeldProjects`). Nil in a normal launch.
     private static var captureIdleFoldHeld: Set<UUID>? {
         #if DEBUG
         return CaptureFixture.idleFoldHeldProjects
