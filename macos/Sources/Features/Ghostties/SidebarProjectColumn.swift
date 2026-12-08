@@ -245,7 +245,9 @@ struct ProjectGroupCard: View {
                             progress: metrics.progress,
                             hasRows: items.count > 1,
                             lastRowBand: lastRow?.rowBand,
-                            headerLineExtra: items.first { $0.rowBand == nil }?.headerLineExtra ?? 0,
+                            // Only the header reports a nonzero extra, so the order of
+                            // anchors (header, rows, "+N more") doesn't matter.
+                            headerLineExtra: items.map(\.headerLineExtra).max() ?? 0,
                             unionMinY: union.minY,
                             unionMaxY: union.maxY,
                             originX: proxy.frame(in: .named(Self.sidebarSpace)).minX,
