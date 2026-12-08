@@ -45,6 +45,9 @@ struct RecentsListView: View {
     @AppStorage(ProjectAccordionState.collapsedKey, store: SidebarDialTuning.store) private var collapsedProjectsRaw = ""
     /// Folded dispatchers in the one-view list (`ThreadOutline`).
     @AppStorage(ThreadOutline.collapsedKey, store: SidebarDialTuning.store) private var collapsedDispatchersRaw = ""
+    /// Dispatchers showing all their threads ("+M more" clicked). In memory
+    /// only: a relaunch starts capped.
+    @State private var expandedDispatchers: Set<UUID> = captureExpandedDispatchers
     #if DEBUG
     /// The "Dispatcher folder" panel's "Demo threads" (`DispatcherDemo`):
     /// an in-memory dispatcher, drawn here and never stored.
@@ -632,7 +635,12 @@ struct RecentsListView: View {
                     .railGroupColumn(group.id, isLit: cardGroups.contains(group.id), rowBand: rowBand)
                 }
             case .threadMore(let dispatcherId, let count, let group):
-                ThreadMoreLine(count: count, staggerIndex: cascade.rows[dispatcherId] ?? cascadeStart)
+                ThreadMoreLine(
+                    count: count,
+                    isExpanded: expandedDispatchers.contains(dispatcherId),
+                    staggerIndex: cascade.rows[dispatcherId] ?? cascadeStart,
+                    onToggle: { ThreadOutline.toggleCap(dispatcherId, expanded: $expandedDispatchers) }
+                )
                     .railGroupColumn(group.id, isLit: cardGroups.contains(group.id))
             }
         }
@@ -692,7 +700,9 @@ struct RecentsListView: View {
             extras: sections.inactive,
             needsYou: { [self] in
                 SessionNeedsYou.isGenuine(indicator: indicator(for: $0.id), state: coordinator.claudeStateStore.state(for: $0.id))
-            }
+            },
+            expanded: expandedDispatchers,
+            selectedId: coordinator.activeSessionId
         )
     }
 
@@ -917,6 +927,15 @@ struct RecentsListView: View {
         return CaptureFixture.idleFoldFrame
         #else
         return nil
+        #endif
+    }
+
+    /// DEBUG capture hook: dispatchers that launch showing all their threads.
+    private static var captureExpandedDispatchers: Set<UUID> {
+        #if DEBUG
+        return CaptureFixture.expandedDispatchers
+        #else
+        return []
         #endif
     }
 

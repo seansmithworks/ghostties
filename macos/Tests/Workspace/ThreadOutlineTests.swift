@@ -155,6 +155,67 @@ final class ThreadOutlineTests: XCTestCase {
         )
     }
 
+    func testMoreExpandsToEveryThreadThenShowLessCollapsesBack() {
+        let d = session("dispatch", switchboard)
+        let threads = (1...8).map { session("t\($0)", switchboard, parent: d) }
+        let needing: Set<String> = ["t6", "t8"]
+        var context = ThreadOutline.Context(needsYou: { needing.contains($0.name) })
+        var expanded: Set<UUID> = []
+        let binding = Binding(get: { expanded }, set: { expanded = $0 })
+
+        // "+3 more" clicked: all eight, same order, the toggle last.
+        ThreadOutline.toggleCap(d.id, expanded: binding)
+        context.expanded = expanded
+        XCTAssertEqual(
+            words(ThreadOutline.lines([d] + threads, context: context)),
+            ["dispatch [8 threads · 2 need you]", "› t6", "› t8", "› t1", "› t2", "› t3", "› t4", "› t5", "› t7", "+3"]
+        )
+        // "Show less": capped again.
+        ThreadOutline.toggleCap(d.id, expanded: binding)
+        context.expanded = expanded
+        XCTAssertEqual(
+            words(ThreadOutline.lines([d] + threads, context: context)),
+            ["dispatch [8 threads · 2 need you]", "› t6", "› t8", "› t1", "› t2", "› t3", "+3"]
+        )
+        // Per dispatcher: another dispatcher's expansion changes nothing here.
+        context.expanded = [UUID()]
+        XCTAssertEqual(words(ThreadOutline.lines([d] + threads, context: context)).last, "+3")
+        // At or under the cap there is no toggle, expanded or not.
+        context.expanded = [d.id]
+        XCTAssertEqual(words(ThreadOutline.lines([d] + Array(threads.prefix(5)), context: context)).last, "› t5")
+    }
+
+    func testTheToggleReadsAsAButtonLabel() {
+        XCTAssertEqual(ThreadOutline.moreLabel(count: 4), "+4 more")
+        XCTAssertEqual(ThreadOutline.moreLabel(count: 4, isExpanded: true), "Show less")
+        XCTAssertEqual(ThreadOutline.moreAccessibilityLabel(count: 4, isExpanded: false), "Show 4 more threads")
+        XCTAssertEqual(ThreadOutline.moreAccessibilityLabel(count: 1, isExpanded: false), "Show 1 more thread")
+        XCTAssertEqual(ThreadOutline.moreAccessibilityLabel(count: 4, isExpanded: true), "Show fewer threads")
+    }
+
+    func testASelectedThreadPastTheCapShowsInItsPlace() {
+        let d = session("dispatch", switchboard)
+        let threads = (1...8).map { session("t\($0)", switchboard, parent: d) }
+        let context = ThreadOutline.Context(selectedId: threads[6].id)
+        XCTAssertEqual(
+            words(ThreadOutline.lines([d] + threads, context: context)),
+            ["dispatch [8 threads]", "› t1", "› t2", "› t3", "› t4", "› t5", "› t7", "+2"]
+        )
+    }
+
+    func testAFoldedDispatcherWithTheSelectedThreadDrawsUnfolded() {
+        let d = session("dispatch", switchboard)
+        let t1 = session("t1", switchboard, parent: d)
+        let t2 = session("t2", switchboard, parent: d)
+        var context = ThreadOutline.Context(collapsed: [d.id], selectedId: t2.id)
+        XCTAssertEqual(words(ThreadOutline.lines([d, t1, t2], context: context)), ["dispatch [2 threads]", "› t1", "› t2"])
+        // Selecting the dispatcher itself, or nothing, keeps it folded.
+        context.selectedId = d.id
+        XCTAssertEqual(words(ThreadOutline.lines([d, t1, t2], context: context)), ["dispatch [2 threads, folded]"])
+        context.selectedId = nil
+        XCTAssertEqual(words(ThreadOutline.lines([d, t1, t2], context: context)), ["dispatch [2 threads, folded]"])
+    }
+
     func testToggleFoldsAndUnfoldsThroughTheStoredSet() {
         let id = UUID()
         var raw = ""

@@ -131,6 +131,14 @@ enum CaptureFixture {
     /// "flaky ci" launches with its threads folded (`ThreadOutline`).
     static var dispatcherFolded: Bool { env("GHOSTTIES_CAPTURE_DISPATCHER_FOLDED") == "1" }
 
+    /// `GHOSTTIES_CAPTURE_DISPATCHER_EXPANDED=1`: with the dispatcher knob,
+    /// "flaky ci" launches showing all its threads ("+M more" clicked).
+    static var expandedDispatchers: Set<UUID> {
+        guard isActive, env("GHOSTTIES_CAPTURE_DISPATCHER_EXPANDED") == "1",
+              let id = sessions.first(where: { $0.name == dispatcherName })?.id else { return [] }
+        return [id]
+    }
+
     /// Writes the folded dispatcher into `suite` (the fixture's per-pid
     /// one, never `.standard`); false leaves every dispatcher expanded.
     static func seedDispatcherFolded(_ folded: Bool, into suite: UserDefaults) {

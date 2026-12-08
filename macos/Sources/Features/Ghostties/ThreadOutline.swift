@@ -89,7 +89,10 @@ enum ThreadOutline {
     /// One line of a project's outline.
     enum Line: Equatable {
         case session(AgentSession, Role)
-        /// "+M more" under a dispatcher's capped threads.
+        /// The cap's toggle under a dispatcher with more threads than
+        /// `visibleChildLimit`: "+M more" (`count` hidden) while capped,
+        /// "Show less" at the end of the full list once its dispatcher is in
+        /// `Context.expanded` (`count` is then how many showing it would hide).
         case more(dispatcherId: UUID, count: Int)
     }
 
@@ -103,6 +106,12 @@ enum ThreadOutline {
         var extras: [AgentSession] = []
         /// Whether a thread genuinely needs the user (`SessionNeedsYou`).
         var needsYou: (AgentSession) -> Bool = { _ in false }
+        /// Dispatchers whose "+M more" was clicked: all their threads show,
+        /// then "Show less". In memory only; a relaunch starts capped.
+        var expanded: Set<UUID> = []
+        /// The selected session. A selected thread always shows: its
+        /// dispatcher draws unfolded and the cap lets it through.
+        var selectedId: UUID? = nil
     }
 
     /// The dispatcher `session` nests under, among `listed` by id: its
@@ -137,20 +146,49 @@ enum ThreadOutline {
                 continue
             }
             let needing = children.filter(context.needsYou)
-            let isCollapsed = context.collapsed.contains(row.id)
+            let holdsSelection = context.selectedId.map { id in children.contains { $0.id == id } } ?? false
+            let isCollapsed = context.collapsed.contains(row.id) && !holdsSelection
             lines.append(.session(row, .dispatcher(Summary(threads: children.count, needYou: needing.count, isCollapsed: isCollapsed))))
             guard !isCollapsed else { continue }
             let ordered = needing + children.filter { !context.needsYou($0) }
-            lines += ordered.prefix(limit).map { .session($0, .child) }
-            if ordered.count > limit {
+            guard ordered.count > limit else {
+                lines += ordered.map { .session($0, .child) }
+                continue
+            }
+            if context.expanded.contains(row.id) {
+                lines += ordered.map { .session($0, .child) }
                 lines.append(.more(dispatcherId: row.id, count: ordered.count - limit))
+                continue
+            }
+            // Capped: the first `limit`, plus the selected thread in its
+            // place when the cap would hide it.
+            let shown = ordered.enumerated().filter { $0.offset < limit || $0.element.id == context.selectedId }.map(\.element)
+            lines += shown.map { .session($0, .child) }
+            if ordered.count > shown.count {
+                lines.append(.more(dispatcherId: row.id, count: ordered.count - shown.count))
             }
         }
         return lines
     }
 
-    /// "+3 more".
-    static func moreLabel(count: Int) -> String { "+\(count) more" }
+    /// "+3 more", or "Show less" once expanded.
+    static func moreLabel(count: Int, isExpanded: Bool = false) -> String {
+        isExpanded ? "Show less" : "+\(count) more"
+    }
+
+    /// What VoiceOver reads for the cap's toggle.
+    static func moreAccessibilityLabel(count: Int, isExpanded: Bool) -> String {
+        isExpanded ? "Show fewer threads" : "Show \(count) more \(count == 1 ? "thread" : "threads")"
+    }
+
+    /// The cap's toggle: lifts or restores `dispatcherId`'s cap in `expanded`
+    /// (the list's in-memory set), on the fold's spring. Reduce Motion: instant.
+    static func toggleCap(_ dispatcherId: UUID, expanded: Binding<Set<UUID>>) {
+        let opening = !expanded.wrappedValue.contains(dispatcherId)
+        withAnimation(ProjectAccordionState.toggleAnimation(unfolding: opening)) {
+            if opening { expanded.wrappedValue.insert(dispatcherId) } else { expanded.wrappedValue.remove(dispatcherId) }
+        }
+    }
 
     /// A click on a dispatcher's chevron: folds or unfolds its threads on
     /// the fold's spring, written through `collapsedRaw` (the list's
@@ -193,7 +231,9 @@ struct ThreadGuideRail: View {
 /// the guide rail running beside it.
 struct ThreadMoreLine: View {
     let count: Int
+    var isExpanded = false
     var staggerIndex: Int = 0
+    var onToggle: () -> Void = {}
 
     @ChromeScheme private var colorScheme
     @EnvironmentObject private var widthModel: SidebarWidthModel
@@ -204,15 +244,21 @@ struct ThreadMoreLine: View {
     var body: some View {
         let progress = morphOverride ?? widthModel.morph
         let dials = widthModel.metrics(progress, dials: morphDials).dials
-        Text(ThreadOutline.moreLabel(count: count))
+        Button(action: onToggle) {
+            Text(ThreadOutline.moreLabel(count: count, isExpanded: isExpanded))
             .typeRamp(.label, tuned: SidebarDialTuning.rowSubtitleSize())
             .monospacedDigit()
             .foregroundStyle(SidebarColors.secondaryText(colorScheme))
             .lineLimit(1)
             .padding(.leading, SidebarDialTuning.rowLeadingPadding() + ThreadOutline.indent + dials.sidebarTileSize + dials.sidebarLabelSpacing)
             .frame(maxWidth: .infinity, minHeight: ThreadOutline.moreLineHeight, maxHeight: ThreadOutline.moreLineHeight, alignment: .leading)
-            .background(alignment: .leading) { ThreadGuideRail() }
-            .modifier(MorphLabelFade(staggerIndex: staggerIndex))
-            .accessibilityLabel("\(count) more \(count == 1 ? "thread" : "threads")")
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .background(alignment: .leading) { ThreadGuideRail() }
+        .modifier(MorphLabelFade(staggerIndex: staggerIndex))
+        // On the rail the line has faded out; nothing to click there.
+        .allowsHitTesting(progress < 0.5)
+        .accessibilityLabel(ThreadOutline.moreAccessibilityLabel(count: count, isExpanded: isExpanded))
     }
 }
