@@ -5,9 +5,9 @@ import SwiftUI
 /// of 2026-12-07 (`drafts/2026-12-07-sidebar-motion-study/`), variants A to
 /// E, picked between live in the Dev build's "Fold motion" DialKit panel.
 ///
-/// Folded, the fold's row shows the first projects' tiles as a stack.
-/// Opening, each of those tiles travels from its place in the stack to its
-/// project header's tile slot, the row's "N Projects" fades in, the chevron
+/// Folded, the fold's row shows up to three projects' tiles as a stack
+/// (`IdleProjectsFoldRow.stacked`). Opening, each of those tiles travels
+/// from its place in the stack to its own project header's tile slot, the row's "N Projects" fades in, the chevron
 /// turns down, and each header's name and count rise in over the last 40%
 /// of its tile's travel. Closing plays it back. How the tiles travel is the
 /// variant:
@@ -573,6 +573,26 @@ struct IdleFoldHeaderMotion: Equatable {
 
     var labelReveal: Double { SidebarFoldMotion.labelReveal(progress: progress, opening: opening) }
 
+    /// The header at `index` of the fold's `count` projects, `t` seconds
+    /// into `run`. Its timing follows `index`; on A to C its tile flies
+    /// from `stackSlot`, its own project's place in the stack, and a
+    /// header with no slot fades in.
+    static func during(
+        _ run: SidebarFoldMotion.Run, index: Int, count: Int, stackSlot: Int?, stackCenters: [Int: CGPoint], at t: Double
+    ) -> IdleFoldHeaderMotion {
+        let kind = run.settings.variant.kind
+        let slot = kind == .fly ? stackSlot : nil
+        return IdleFoldHeaderMotion(
+            kind: kind,
+            progress: run.progress(index: index, count: count, at: t),
+            opening: run.opening,
+            stackCenter: slot.flatMap { stackCenters[$0] },
+            dropFromY: stackCenters[0].map { $0.y - SidebarFoldMotion.dropRise },
+            arc: run.settings.arc,
+            coveredWidth: slot.map { IdleProjectsFoldRow.coveredWidth(index: $0) } ?? 0
+        )
+    }
+
     /// The tile's covered width as drawn: the stack's at the start of a
     /// flight, none on arrival.
     var coveredLeading: CGFloat? {
@@ -595,8 +615,9 @@ extension EnvironmentValues {
     }
 }
 
-/// The stack's tile centres, by index, in `SidebarFoldMotion.space`: where
-/// a travelling header's tile starts from and lands back on.
+/// The stack's tile centres, by place in the stack, in
+/// `SidebarFoldMotion.space`: where a travelling header's tile starts from
+/// and lands back on.
 struct IdleFoldStackCentersKey: PreferenceKey {
     static let defaultValue: [Int: CGPoint] = [:]
     static func reduce(value: inout [Int: CGPoint], nextValue: () -> [Int: CGPoint]) {
@@ -608,9 +629,13 @@ struct IdleFoldStackCentersKey: PreferenceKey {
 /// environment (`\.idleFoldHeaderMotion`). Outside a run, nothing.
 struct IdleFoldHeaderMotionScope: ViewModifier {
     let run: SidebarFoldMotion.Run?
-    /// The header's place among the fold's `count` projects.
+    /// The header's place among the fold's `count` projects, which sets
+    /// its timing.
     let index: Int
     let count: Int
+    /// Its project's place in the stack (`IdleProjectsFoldRow.stacked`);
+    /// nil for a project the stack doesn't show, whose header fades in.
+    let stackSlot: Int?
     let stackCenters: [Int: CGPoint]
 
     func body(content: Content) -> some View {
@@ -618,26 +643,16 @@ struct IdleFoldHeaderMotionScope: ViewModifier {
             TimelineView(.animation(paused: run.frozenElapsed != nil)) { context in
                 content.environment(\.idleFoldHeaderMotion, motion(run, at: context.date))
             }
-            // A travelling tile passes over the headers after it, first
+            // A travelling tile passes over the other headers, first
             // tile on top, as the stack draws them.
-            .zIndex(run.settings.variant.kind == .fly ? Double(IdleProjectsFoldRow.stackLimit - index) : 0)
+            .zIndex(run.settings.variant.kind == .fly ? stackSlot.map { Double(IdleProjectsFoldRow.stackLimit - $0) } ?? 0 : 0)
         } else {
             content
         }
     }
 
     private func motion(_ run: SidebarFoldMotion.Run, at date: Date) -> IdleFoldHeaderMotion {
-        let kind = run.settings.variant.kind
-        let travels = kind == .fly && index < IdleProjectsFoldRow.stackLimit
-        return IdleFoldHeaderMotion(
-            kind: kind,
-            progress: run.progress(index: index, count: count, at: run.elapsed(at: date)),
-            opening: run.opening,
-            stackCenter: travels ? stackCenters[index] : nil,
-            dropFromY: stackCenters[0].map { $0.y - SidebarFoldMotion.dropRise },
-            arc: run.settings.arc,
-            coveredWidth: IdleProjectsFoldRow.coveredWidth(index: index)
-        )
+        .during(run, index: index, count: count, stackSlot: stackSlot, stackCenters: stackCenters, at: run.elapsed(at: date))
     }
 }
 

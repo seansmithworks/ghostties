@@ -1,3 +1,4 @@
+import AppKit
 import XCTest
 import SwiftUI
 import GhosttiesCore
@@ -395,6 +396,53 @@ final class SidebarIdleFoldTests: XCTestCase {
 
         let nine = IdleProjectsFoldRow.stack(stackTiles(9), count: 9)
         XCTAssertEqual(nine.map(\.monogram), ["P0", "P1", "P2", "+6"])
+    }
+
+    // MARK: Which projects stack: icons first
+
+    /// Tiles named for their projects; those in `icons` carry an image.
+    private func tiles(_ names: [String], icons: Set<String>) -> [IdleProjectsFoldRow.StackTile] {
+        names.map { name in
+            IdleProjectsFoldRow.StackTile(
+                id: name, monogram: String(name.prefix(1)).uppercased(),
+                icon: icons.contains(name) ? NSImage(size: NSSize(width: 1, height: 1)) : nil
+            )
+        }
+    }
+
+    private let fold = ["annotie", "atlas-api", "brukas", "fieldwork", "ghostties", "switchboard"]
+
+    func testWithNoIconsTheStackIsTheFirstThreeAsBefore() {
+        let stacked = IdleProjectsFoldRow.stacked(tiles(fold, icons: []))
+        XCTAssertEqual(stacked.map(\.id), ["annotie", "atlas-api", "brukas"])
+    }
+
+    func testProjectsWithIconsStackFirstInListOrder() {
+        let stacked = IdleProjectsFoldRow.stacked(tiles(fold, icons: ["switchboard", "brukas", "ghostties"]))
+        XCTAssertEqual(stacked.map(\.id), ["brukas", "ghostties", "switchboard"])
+    }
+
+    func testFewerThanThreeIconsFillWithLettersInListOrder() {
+        let stacked = IdleProjectsFoldRow.stacked(tiles(fold, icons: ["ghostties"]))
+        XCTAssertEqual(stacked.map(\.id), ["ghostties", "annotie", "atlas-api"])
+        let two = IdleProjectsFoldRow.stacked(tiles(fold, icons: ["switchboard", "fieldwork"]))
+        XCTAssertEqual(two.map(\.id), ["fieldwork", "switchboard", "annotie"])
+    }
+
+    func testMoreThanThreeIconsStackTheFirstThreeOfThem() {
+        let stacked = IdleProjectsFoldRow.stacked(tiles(fold, icons: ["atlas-api", "brukas", "fieldwork", "ghostties", "switchboard"]))
+        XCTAssertEqual(stacked.map(\.id), ["atlas-api", "brukas", "fieldwork"])
+    }
+
+    func testTheOverflowCountIsUnchangedByWhichProjectsStack() {
+        let stack = IdleProjectsFoldRow.stack(tiles(fold, icons: ["switchboard"]), count: fold.count)
+        XCTAssertEqual(stack.map(\.id), ["switchboard", "annotie", "atlas-api", IdleProjectsFoldRow.overflowTileId])
+        XCTAssertEqual(stack.last?.monogram, "+3")
+    }
+
+    func testFewerProjectsThanTheLimitStackThemAllIconsFirst() {
+        let stacked = IdleProjectsFoldRow.stacked(tiles(["annotie", "brukas"], icons: ["brukas"]))
+        XCTAssertEqual(stacked.map(\.id), ["brukas", "annotie"])
     }
 
     func testStackedTilesOverlapByAUniformFourPoints() {

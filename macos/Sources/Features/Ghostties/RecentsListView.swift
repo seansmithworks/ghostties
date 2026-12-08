@@ -531,6 +531,17 @@ struct RecentsListView: View {
         let idleIndex = Dictionary(
             arrangement.idle.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first }
         )
+        // The fold's stack (`IdleProjectsFoldRow.stacked`), and each stacked
+        // project's place in it: its header's tile flies from there.
+        let idleStack = IdleProjectsFoldRow.stacked(arrangement.idle.map { group in
+            IdleProjectsFoldRow.StackTile(
+                id: group.id, monogram: monograms[group.id] ?? "?",
+                icon: group.projectId.flatMap { projectIcons[$0] }
+            )
+        })
+        let idleStackSlot = Dictionary(
+            idleStack.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first }
+        )
         let gapAboveIdleFold = arrangement.row.map { row in
             projectGapBefore == .some(nil) || (row.beforeGroupId != nil && projectGapBefore == .some(row.beforeGroupId))
         } ?? false
@@ -554,12 +565,7 @@ struct RecentsListView: View {
                 }
                 IdleProjectsFoldRow(
                     count: row.count,
-                    tiles: arrangement.idle.prefix(IdleProjectsFoldRow.stackLimit).map { group in
-                        IdleProjectsFoldRow.StackTile(
-                            id: group.id, monogram: monograms[group.id] ?? "?",
-                            icon: group.projectId.flatMap { projectIcons[$0] }
-                        )
-                    },
+                    tiles: idleStack,
                     // Read from the threads as they are now, not as the
                     // hold left the fold.
                     needYouCount: SidebarIdleFold.needYouCount(arrangement.idle) {
@@ -588,7 +594,7 @@ struct RecentsListView: View {
                 .modifier(IdleFoldHeaderMotionScope(
                     run: idleFoldRun.flatMap { run in idleIndex[group.id] == nil ? nil : run },
                     index: idleIndex[group.id] ?? 0, count: arrangement.idle.count,
-                    stackCenters: idleFoldStackCenters
+                    stackSlot: idleStackSlot[group.id], stackCenters: idleFoldStackCenters
                 ))
             case .row(let session, let group):
                 if session.id != dragState.draggingSessionId {

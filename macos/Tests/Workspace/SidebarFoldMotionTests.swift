@@ -56,6 +56,48 @@ final class SidebarFoldMotionTests: PrivateDefaultsTestCase {
         XCTAssertEqual(end, Motion.Place())
     }
 
+    // MARK: Which header each stack tile flies to
+
+    /// A fold whose stack shows projects at rows 1, 4 and 5 (those with
+    /// icons) flies each stacked tile to its own row, by project id; the
+    /// rows before and between them fade, as headers past the stack do.
+    func testEachStackTileFliesToItsOwnProjectsRow() {
+        let rows = ["annotie", "brukas", "fieldwork", "pendulum", "ghostties", "switchboard"]
+        let stacked = ["brukas", "ghostties", "switchboard"]
+        let slot = Dictionary(uniqueKeysWithValues: stacked.enumerated().map { ($1, $0) })
+        let centers: [Int: CGPoint] = [0: CGPoint(x: 20, y: 400), 1: CGPoint(x: 38, y: 400), 2: CGPoint(x: 56, y: 400)]
+        for variant in Motion.travelling {
+            for opening in [true, false] {
+                let r = run(variant, opening: opening)
+                for (index, id) in rows.enumerated() {
+                    let m = IdleFoldHeaderMotion.during(
+                        r, index: index, count: rows.count, stackSlot: slot[id], stackCenters: centers, at: 0.1
+                    )
+                    let label = "\(variant) \(opening ? "open" : "close") \(id)"
+                    XCTAssertEqual(m.stackCenter, slot[id].flatMap { centers[$0] }, label)
+                    XCTAssertEqual(m.showsRing, slot[id] != nil, label)
+                    XCTAssertEqual(m.coveredWidth, slot[id].map { IdleProjectsFoldRow.coveredWidth(index: $0) } ?? 0, label)
+                    // Timing follows the row, as before.
+                    XCTAssertEqual(m.progress, r.progress(index: index, count: rows.count, at: 0.1), label)
+                }
+            }
+        }
+    }
+
+    /// D and E never fly: no header takes a stack centre, and D still
+    /// drops from above the stack's first tile.
+    func testDropdownAndFadeSwapIgnoreTheStackSlot() {
+        let centers: [Int: CGPoint] = [0: CGPoint(x: 20, y: 400), 1: CGPoint(x: 38, y: 400)]
+        for variant in [Motion.Variant.dropdown, .fadeSwap] {
+            let m = IdleFoldHeaderMotion.during(
+                run(variant, opening: true), index: 3, count: 5, stackSlot: 1, stackCenters: centers, at: 0.1
+            )
+            XCTAssertNil(m.stackCenter, "\(variant)")
+            XCTAssertFalse(m.showsRing, "\(variant)")
+            XCTAssertEqual(m.dropFromY, 400 - Motion.dropRise, "\(variant)")
+        }
+    }
+
     // MARK: Stagger and order
 
     func testOpenStaggerIsZeroOneAndOnePointSixSteps() {

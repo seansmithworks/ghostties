@@ -605,8 +605,8 @@ enum SidebarIdleFold {
 }
 
 /// The idle fold's row (`SidebarIdleFold`): `[ab][kf][ss][+N] ⌄`, drawn as a
-/// quiet project header: the dimmed tiles of the first folded projects,
-/// overlapping like a stack of avatars, then a last tile, "+N", for how many
+/// quiet project header: the dimmed tiles of up to three folded projects
+/// (`stacked`), overlapping like a stack of avatars, then a last tile, "+N", for how many
 /// more the fold holds, and its chevron. While a thread behind it needs
 /// the user it ends with a project header's "N need you", in the header's
 /// own ink. On the rail it is the tile alone. Clicking anywhere on it shows
@@ -651,19 +651,28 @@ struct IdleProjectsFoldRow: View {
     /// The overflow tile's id, apart from every project group's.
     static let overflowTileId = "idle-fold.overflow"
 
-    /// The tiles the row stacks for a fold of `count` projects: the first
-    /// `stackLimit` of `tiles`, then, past that, one more whose face is
-    /// `overflowLabel`, drawn like an empty project's tile.
+    /// The folded projects the stack shows, up to `stackLimit` of `tiles`
+    /// (the fold's projects in their open order): those with an icon
+    /// first, then those drawing letters, each kept in that order. Its
+    /// tiles fly to their own projects' headers (`IdleFoldHeaderMotion`).
+    static func stacked(_ tiles: [StackTile]) -> [StackTile] {
+        let iconsFirst = tiles.filter { $0.icon != nil } + tiles.filter { $0.icon == nil }
+        return Array(iconsFirst.prefix(stackLimit))
+    }
+
+    /// The tiles the row stacks for a fold of `count` projects: `stacked`'s,
+    /// then, past `stackLimit`, one more whose face is `overflowLabel`,
+    /// drawn like an empty project's tile.
     static func stack(_ tiles: [StackTile], count: Int) -> [StackTile] {
-        let shown = Array(tiles.prefix(stackLimit))
+        let shown = stacked(tiles)
         guard let overflow = overflowLabel(count: count) else { return shown }
         return shown + [StackTile(id: overflowTileId, monogram: overflow)]
     }
 
     let count: Int
-    /// The first folded projects, in the order they draw when the fold
-    /// opens (`SidebarIdleFold.Arrangement.idle`); the row shows up to
-    /// `stackLimit` of them.
+    /// The folded projects, in the order they draw when the fold opens
+    /// (`SidebarIdleFold.Arrangement.idle`); the row stacks up to
+    /// `stackLimit` of them (`stacked`).
     var tiles: [StackTile] = []
     /// How many threads in the folded projects need the user
     /// (`SidebarIdleFold.needYouCount`).
