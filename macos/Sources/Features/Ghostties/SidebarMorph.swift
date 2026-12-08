@@ -212,7 +212,9 @@ struct SidebarMorphMetrics: Equatable {
     /// with the plate, so its size never depends on which row is selected;
     /// a header alone sits the card inset round its tile. The top is the
     /// card inset above the tile either way.
-    func sidebarCard(hasRows: Bool) -> Card {
+    /// `headerLineExtra` is the header's "N need you" room
+    /// (`ProjectAccordionHeader.needYouExtra`), which lowers its tile by half.
+    func sidebarCard(hasRows: Bool, headerLineExtra: CGFloat = 0) -> Card {
         let gap = ProjectGroupCard.plateGap
         let outset = ProjectGroupCard.horizontalOutset(
             hasRows: hasRows, cardInset: dials.groupCardInset, rowLeadingPadding: dials.rowLeadingPadding
@@ -223,7 +225,7 @@ struct SidebarMorphMetrics: Equatable {
             topInset: dials.groupCardInset,
             verticalInset: hasRows ? gap : dials.groupCardInset,
             cornerRadius: SelectedRowOutline.cornerRadius + gap,
-            tileTrim: (dials.sidebarHeaderHeight - SidebarTileSizes.cardAnchor(tile: dials.sidebarTileSize)) / 2,
+            tileTrim: (dials.sidebarHeaderHeight + headerLineExtra - SidebarTileSizes.cardAnchor(tile: dials.sidebarTileSize)) / 2,
             chipTrim: 0
         )
     }
@@ -250,8 +252,8 @@ struct SidebarMorphMetrics: Equatable {
 
     /// The card narrowing into the column: every edge on a straight line
     /// between the two.
-    func card(hasRows: Bool, lastRowBand: CGFloat? = nil) -> Card {
-        let from = sidebarCard(hasRows: hasRows)
+    func card(hasRows: Bool, lastRowBand: CGFloat? = nil, headerLineExtra: CGFloat = 0) -> Card {
+        let from = sidebarCard(hasRows: hasRows, headerLineExtra: headerLineExtra)
         let to = railColumn(hasRows: hasRows, lastRowBand: lastRowBand)
         return Card(
             minX: lerp(from.minX, to.minX),
@@ -364,8 +366,8 @@ struct MorphHeight: ViewModifier, Animatable {
     var from: CGFloat
     var to: CGFloat
     var progress: CGFloat
-    /// Where the content sits in the frame (a header's "N need you" line
-    /// hangs below its tile's band, `.top`).
+    /// Where the content sits in the frame (a header's tile band centres
+    /// in the room its "N need you" line adds, `.center`).
     var alignment: Alignment = .center
 
     var animatableData: CGFloat {

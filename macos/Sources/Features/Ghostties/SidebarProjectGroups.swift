@@ -1042,7 +1042,16 @@ struct ProjectAccordionHeader: View {
     /// it draws the "N need you" line under its name (`needYouLineExtra`);
     /// the rail's header is its tile alone, so never.
     static func height(_ context: SidebarTileContext, needYouCount: Int) -> CGFloat {
-        height(context) + (context == .sidebar && needYouCount > 0 ? needYouLineExtra : 0)
+        height(context) + needYouExtra(context, needYouCount: needYouCount)
+    }
+
+    /// How much taller than `height(context)` the header is for
+    /// `needYouCount`: `needYouLineExtra` on the sidebar while it draws the
+    /// "N need you" line, else 0. The tile stays centred in the whole
+    /// header, so it sits half this lower; the group card's tile trim reads
+    /// it too (`SidebarMorphMetrics.sidebarCard`).
+    static func needYouExtra(_ context: SidebarTileContext, needYouCount: Int) -> CGFloat {
+        context == .sidebar && needYouCount > 0 ? needYouLineExtra : 0
     }
 
     /// How much taller the expanded header grows for its "N need you" line
@@ -1258,7 +1267,7 @@ struct ProjectAccordionHeader: View {
         // The "N need you" line's room, split above and below the tile's
         // band so the tile and the two lines sit centred; gone on the rail.
         .modifier(MorphHeight(
-            from: dials.sidebarHeaderHeight + (needYouCount > 0 ? Self.needYouLineExtra : 0),
+            from: dials.sidebarHeaderHeight + Self.needYouExtra(.sidebar, needYouCount: needYouCount),
             to: dials.railHeaderHeight, progress: progress, alignment: .center
         ))
         .contentShape(Rectangle())

@@ -128,8 +128,9 @@ enum RailProjectColumn {
     /// the rail, `ProjectGroupCard.plateGap` past the last row's frame (the
     /// plate's box) expanded, and `inset` below the tile when the header is
     /// alone (Sean, 2026-10-09; the expanded bottom, Amendment 5, 2026-10-20).
-    static func verticalExtent(union: CGRect, anchorCount: Int, inset: CGFloat, context: SidebarTileContext) -> ClosedRange<CGFloat> {
-        let tileTrim = (ProjectAccordionHeader.height(context) - SidebarTileSizes.cardAnchor(tile: RailProjectTile.size(context))) / 2
+    static func verticalExtent(union: CGRect, anchorCount: Int, inset: CGFloat, context: SidebarTileContext, needYouCount: Int = 0) -> ClosedRange<CGFloat> {
+        let header = ProjectAccordionHeader.height(context, needYouCount: needYouCount)
+        let tileTrim = (header - SidebarTileSizes.cardAnchor(tile: RailProjectTile.size(context))) / 2
         let chipTrim = max(0, (SidebarDialTuning.rowHeight() - chipSize(context)) / 2)
         let top = union.minY + tileTrim - inset
         let bottom: CGFloat
@@ -154,6 +155,9 @@ struct RailGroupColumnKey: PreferenceKey {
     struct Item {
         var bounds: Anchor<CGRect>
         var rowBand: CGFloat?
+        /// The header's "N need you" room (`ProjectAccordionHeader.needYouExtra`);
+        /// 0 for a row.
+        var headerLineExtra: CGFloat = 0
     }
 
     static var defaultValue: [SidebarProjectGroup.ID: [Item]] = [:]
@@ -163,12 +167,13 @@ struct RailGroupColumnKey: PreferenceKey {
 }
 
 extension View {
-    /// `rowBand` is a row's title band; nil for the group's header.
+    /// `rowBand` is a row's title band; nil for the group's header, which
+    /// passes its `headerLineExtra` instead.
     @ViewBuilder
-    func railGroupColumn(_ group: SidebarProjectGroup.ID, isLit: Bool, rowBand: CGFloat? = nil) -> some View {
+    func railGroupColumn(_ group: SidebarProjectGroup.ID, isLit: Bool, rowBand: CGFloat? = nil, headerLineExtra: CGFloat = 0) -> some View {
         if isLit {
             anchorPreference(key: RailGroupColumnKey.self, value: .bounds) {
-                [group: [RailGroupColumnKey.Item(bounds: $0, rowBand: rowBand)]]
+                [group: [RailGroupColumnKey.Item(bounds: $0, rowBand: rowBand, headerLineExtra: headerLineExtra)]]
             }
         } else {
             self
@@ -240,6 +245,7 @@ struct ProjectGroupCard: View {
                             progress: metrics.progress,
                             hasRows: items.count > 1,
                             lastRowBand: lastRow?.rowBand,
+                            headerLineExtra: items.first { $0.rowBand == nil }?.headerLineExtra ?? 0,
                             unionMinY: union.minY,
                             unionMaxY: union.maxY,
                             originX: proxy.frame(in: .named(Self.sidebarSpace)).minX,
@@ -265,6 +271,8 @@ private struct ProjectGroupCardShape: View, Animatable {
     let hasRows: Bool
     /// The title band of the group's last row, which its chip centres in.
     let lastRowBand: CGFloat?
+    /// The header's "N need you" room, which lowers its tile.
+    let headerLineExtra: CGFloat
     /// The group's laid-out top and bottom, in the card's local space.
     let unionMinY: CGFloat
     let unionMaxY: CGFloat
@@ -284,7 +292,7 @@ private struct ProjectGroupCardShape: View, Animatable {
     var body: some View {
         let card = SidebarMorphMetrics(
             dials: metrics.dials, expandedWidth: metrics.expandedWidth, railWidth: metrics.railWidth, progress: progress
-        ).card(hasRows: hasRows, lastRowBand: lastRowBand)
+        ).card(hasRows: hasRows, lastRowBand: lastRowBand, headerLineExtra: headerLineExtra)
         let top = unionMinY + card.tileTrim - card.topInset
         let bottom = max(top, unionMaxY - (hasRows ? card.chipTrim : card.tileTrim) + card.verticalInset)
         RoundedRectangle(cornerRadius: card.cornerRadius, style: .continuous)
