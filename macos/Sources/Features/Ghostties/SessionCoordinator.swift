@@ -879,7 +879,9 @@ final class SessionCoordinator: ObservableObject {
         if let pairedId = pairedBrowserByTerminal[id], browserManagers[pairedId] != nil {
             syncBrowserPanelToActiveSession()
         } else {
-            _ = openAgentBrowserTarget(sessionId: id, target: .url(Self.defaultBrowserStartURL))
+            if case .failed(let response) = openAgentBrowserTarget(sessionId: id, target: .url(Self.defaultBrowserStartURL)) {
+                NSLog("[Browser] Cmd+B could not open the thread's browser: %@", String(describing: response))
+            }
         }
         return true
     }
