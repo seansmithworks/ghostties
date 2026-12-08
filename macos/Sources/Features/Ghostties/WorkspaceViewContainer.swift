@@ -2095,8 +2095,10 @@ class WorkspaceViewContainer: NSView {
         } else if isBrowserVisible {
             // Collapse the side panel.
             applyBrowserPresentation(nil)
+        } else if coordinator.showPairedBrowserForActiveTerminal() {
+            // A terminal thread is selected: its paired browser is up.
         } else {
-            // Ensure we have a browser session with a CEFBrowserView.
+            // No terminal thread selected (a browser-only session).
             // Check for an existing live browser session first.
             let existingManager: BrowserTabManager? = coordinator.browserManagers.values.first { manager in
                 coordinator.browserManagers.contains { (id, m) in
@@ -2659,6 +2661,9 @@ class WorkspaceViewContainer: NSView {
 
     /// Weak reference to the active browser manager for navigation actions.
     private weak var _activeBrowserManager: BrowserTabManager?
+
+    /// Test-only: the browser the side panel is wired to.
+    var panelBrowserManagerForTesting: BrowserTabManager? { _activeBrowserManager }
 
     /// The CEFBrowserView for the active tab, if any.
     private var activeCEFView: CEFBrowserView? {
