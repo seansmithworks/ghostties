@@ -738,9 +738,10 @@ struct IdleProjectsFoldRow: View {
     /// The row's sidebar height: a header's (`base`), its first line,
     /// `firstLine` tall (the stack's tile, or the words' line), centred in
     /// it as a header's name is. While something in the fold needs you,
-    /// "N need you" hangs a line under that, and the row grows to the next
+    /// "N need you" adds a line under that, and the row grows to the next
     /// 8pt step that holds it: 48 under the words or a 24pt stack, as a
-    /// header does, 56 under a 32pt one.
+    /// header does, 56 under a 32pt one. The two lines then centre in the
+    /// row as one block.
     static func height(_ base: CGFloat, firstLine: CGFloat, needYouCount: Int) -> CGFloat {
         guard needYouCount > 0 else { return base }
         let bottom = base / 2 + firstLine / 2 + TypeRole.label.lineHeight
@@ -768,8 +769,9 @@ struct IdleProjectsFoldRow: View {
         TimelineView(.animation(paused: motion == nil || motion?.frozenElapsed != nil)) { context in
             let face = currentFace(at: context.date)
             HStack(alignment: .headerNameCenter, spacing: 0) {
-                // The stack (or the words), and under it "N need you", as
-                // a project header's name and its second line.
+                // The stack (or the words), and under it "N need you",
+                // centred in the row as one block; the chevron stays on the
+                // stack's line, as a header's stays on its tile.
                 VStack(alignment: .leading, spacing: 0) {
                     HStack(spacing: 0) {
                         ZStack(alignment: .leading) {
@@ -829,6 +831,11 @@ struct IdleProjectsFoldRow: View {
                             .foregroundStyle(SidebarColors.secondaryText(colorScheme))
                             .redlineFrame(RedlineID.header(SidebarIdleFold.rowId) + ".needYou")
                             .modifier(MorphLabelFade(element: .names, staggerIndex: staggerIndex))
+                            // Its room closes on the rail, so the rail's tile
+                            // centres alone.
+                            .modifier(MorphHeight(
+                                from: TypeRole.label.lineHeight, to: 0, progress: progress, alignment: .top
+                            ))
                     }
                 }
                 // The count column stays empty; the chevron sits in the
@@ -851,17 +858,17 @@ struct IdleProjectsFoldRow: View {
         .padding(.leading, SidebarDialTuning.rowLeadingPadding())
         .padding(.trailing, SidebarDialTuning.rowTrailingPadding())
         // The stack holds the headers' name line; "N need you" grows the
-        // row by a line's step below it, as it does a header.
+        // row by a line's step, and the block centres in it, as a header's
+        // does.
         .modifier(MorphHeight(
-            from: dials.sidebarHeaderHeight, to: dials.railHeaderHeight, progress: progress,
-            alignment: Alignment(horizontal: .center, vertical: .headerNameCenter)
+            from: dials.sidebarHeaderHeight, to: dials.railHeaderHeight, progress: progress
         ))
         .modifier(MorphHeight(
             from: Self.height(
                 dials.sidebarHeaderHeight, firstLine: stack.isEmpty ? TypeRole.caption.lineHeight : slot,
                 needYouCount: needYouCount
             ),
-            to: dials.railHeaderHeight, progress: progress, alignment: .top
+            to: dials.railHeaderHeight, progress: progress, alignment: .center
         ))
         .redlineFrame(RedlineID.header(SidebarIdleFold.rowId))
         .contentShape(Rectangle())
@@ -1021,10 +1028,10 @@ struct ProjectAccordionHeader: View {
         height(context) + (context == .sidebar && needYouCount > 0 ? needYouLineExtra : 0)
     }
 
-    /// How much taller the expanded header grows for its "N need you" line,
-    /// which hangs under the name (the name stays centred on the tile). The
-    /// two lines stack on their 16pt line heights: the name 12 to 28, the
-    /// line 28 to 44, in a 48pt header.
+    /// How much taller the expanded header grows for its "N need you" line
+    /// under the name. The two lines centre on the tile as one block, on
+    /// their 16pt line heights: the name 8 to 24, the line 24 to 40, around
+    /// a tile centred at 24, in a 48pt header.
     static let needYouLineExtra: CGFloat = Space.s8
 
     let name: String
@@ -1162,16 +1169,15 @@ struct ProjectAccordionHeader: View {
                 .modifier(MorphTravel(distance: metrics.tileTravel, progress: progress))
                 .padding(.trailing, dials.sidebarLabelSpacing)
             HStack(alignment: .headerNameCenter, spacing: 0) {
-                // "N need you" hangs under the name, which stays centred on
-                // the tile (`headerNameCenter`); the header grows to hold it
-                // (`height(_:needYouCount:)`).
+                // "N need you" sits under the name, and the two lines centre
+                // on the tile as one block (`headerNameCenter`); the header
+                // grows to hold it (`height(_:needYouCount:)`).
                 VStack(alignment: .leading, spacing: 0) {
                     Text(name.uppercased())
                         .typeRamp(.caption, .medium)
                         .lineLimit(1)
                         .truncationMode(.tail)
                         .redlineFrame(redlineID.map { $0 + ".label" })
-                        .alignmentGuide(.headerNameCenter) { $0[VerticalAlignment.center] }
                     if needYouCount > 0 {
                         Text(SessionNeedsYou.needYouPhrase(needYouCount))
                             .typeRamp(.label, .medium)
@@ -1232,11 +1238,11 @@ struct ProjectAccordionHeader: View {
             from: dials.sidebarHeaderHeight, to: dials.railHeaderHeight, progress: progress,
             alignment: Alignment(horizontal: .center, vertical: .headerNameCenter)
         ))
-        // The "N need you" line's room, below the tile's band; gone on the
-        // rail.
+        // The "N need you" line's room, split above and below the tile's
+        // band so the tile and the two lines sit centred; gone on the rail.
         .modifier(MorphHeight(
             from: dials.sidebarHeaderHeight + (needYouCount > 0 ? Self.needYouLineExtra : 0),
-            to: dials.railHeaderHeight, progress: progress, alignment: .top
+            to: dials.railHeaderHeight, progress: progress, alignment: .center
         ))
         .contentShape(Rectangle())
         .onTapGesture(perform: onToggle)
@@ -1340,9 +1346,9 @@ struct ProjectAccordionHeader: View {
 }
 
 extension VerticalAlignment {
-    /// A project header's name's centre: the tile, count and chevron line
-    /// up on it, and its band centres on it, with or without the "N need
-    /// you" line under it.
+    /// A project header's text block's centre (the name, and the "N need
+    /// you" line under it when there is one): the tile, count and chevron
+    /// line up on it, and its band centres on it.
     private enum HeaderNameCenter: AlignmentID {
         static func defaultValue(in d: ViewDimensions) -> CGFloat { d[VerticalAlignment.center] }
     }
