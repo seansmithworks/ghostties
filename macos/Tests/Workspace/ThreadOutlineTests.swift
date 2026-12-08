@@ -29,6 +29,27 @@ final class ThreadOutlineTests: XCTestCase {
         }
     }
 
+    // MARK: - Guide rail and card
+
+    /// A selected thread's card starts past the guide rail with a seam
+    /// between, for every tile size and row padding the dials reach, and
+    /// only the card moves: the content's leading edge is the indent plus
+    /// the row padding, as it was before the card moved.
+    func testAThreadsCardStartsRightOfTheGuideRail() {
+        for padding: CGFloat in [0, 4, 8, 12] {
+            for tile: CGFloat in [0, 16, 24, 32, 40] {
+                let shift = ThreadOutline.cardShift(rowLeadingPadding: padding, tileSize: tile)
+                let cardLeading = ThreadOutline.indent + shift
+                let railTrailing = ThreadOutline.guideX(rowLeadingPadding: padding, tileSize: tile) + ThreadOutline.guideWidth
+                XCTAssertGreaterThan(cardLeading, railTrailing, "padding \(padding), tile \(tile)")
+                XCTAssertGreaterThanOrEqual(cardLeading - railTrailing, ThreadOutline.cardGap, "padding \(padding), tile \(tile)")
+                XCTAssertGreaterThanOrEqual(shift, 0)
+                let contentLeading = cardLeading + (padding - shift)
+                XCTAssertEqual(contentLeading, ThreadOutline.indent + padding, accuracy: 0.001)
+            }
+        }
+    }
+
     // MARK: - Model
 
     func testParentIdIsTheCallerOrItsDispatcher() {

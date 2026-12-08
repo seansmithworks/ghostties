@@ -613,6 +613,12 @@ struct SidebarListRowChrome<Title: View, Glyph: View>: View {
         // (where the line itself fades out), so no tile or glyph below a
         // needs-you row ever moves across the morph or the hover reveal.
         let actionsHeight = SidebarListRowHeight.actionLine(hasActions: actions != nil)
+        // A thread's indent, and how much further right its card starts so
+        // it clears the guide rail (`ThreadOutline.cardShift`); both close
+        // on the rail, so every glyph and chip there is where it always was.
+        let threadOpen = isThreadChild ? 1 - min(max(progress, 0), 1) : 0
+        let threadIndent = ThreadOutline.indent * threadOpen
+        let cardShift = ThreadOutline.cardShift() * threadOpen
         // The selection (`SelectedRowMix`): this instant's outline, tint,
         // and, for a new row, its growing slot and fading-in content.
         SelectedRowMixRowReader(id: mixID, isActive: isActive) { look in
@@ -676,7 +682,9 @@ struct SidebarListRowChrome<Title: View, Glyph: View>: View {
             }
             .opacity(look.content)
             .redlineFrame(redlineID + ".content")
-            .padding(.leading, SidebarDialTuning.rowLeadingPadding())
+            // Less the card's shift, so the glyph and title stay put while
+            // the card's leading edge moves past the rail.
+            .padding(.leading, SidebarDialTuning.rowLeadingPadding() - cardShift)
             .padding(.trailing, SidebarDialTuning.rowTrailingPadding())
             // Two lines: 48pt + the enclosing `VStack`'s 4pt row gap = a 52pt
             // pitch; one line: 32pt, a 36pt pitch; plus a needs-you row's
@@ -696,8 +704,9 @@ struct SidebarListRowChrome<Title: View, Glyph: View>: View {
                 SelectedRowOutlineSurface(
                     look: look,
                     progress: progress,
-                    chipCenterX: dials.rowLeadingPadding + dials.sidebarTileSize / 2,
-                    chipTravel: metrics.tileTravel,
+                    // In the card's frame, which a thread shifts right.
+                    chipCenterX: dials.rowLeadingPadding + dials.sidebarTileSize / 2 - ThreadOutline.cardShift() * (isThreadChild ? 1 : 0),
+                    chipTravel: metrics.tileTravel + ThreadOutline.cardShift() * (isThreadChild ? 1 : 0),
                     chipSizes: chipSizes,
                     // The content centres in the row, so the band's centre
                     // sits half the action line above the row's.
@@ -706,8 +715,8 @@ struct SidebarListRowChrome<Title: View, Glyph: View>: View {
             }
             .padding(.top, look.height == 1 ? 0 : SidebarDialTuning.rowGap() * (look.height - 1))
             // Outside the row's tint and outline, so a selected thread's
-            // outline starts at its indent.
-            .padding(.leading, isThreadChild ? ThreadOutline.indent * (1 - min(max(progress, 0), 1)) : 0)
+            // card starts past the guide rail.
+            .padding(.leading, threadIndent + cardShift)
             .background(alignment: .leading) {
                 if isThreadChild {
                     ThreadGuideRail().modifier(MorphLabelFade(staggerIndex: staggerIndex))

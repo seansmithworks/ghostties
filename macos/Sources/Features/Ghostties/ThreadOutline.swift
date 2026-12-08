@@ -26,6 +26,26 @@ enum ThreadOutline {
     /// The guide rail's width.
     static let guideWidth: CGFloat = 1
 
+    /// The guide rail's leading x in a row, on the sidebar: under the
+    /// dispatcher's glyph, the centre of its tile-wide slot.
+    static func guideX(rowLeadingPadding: CGFloat = SidebarDialTuning.rowLeadingPadding(),
+                       tileSize: CGFloat = RailProjectTile.size(.sidebar)) -> CGFloat {
+        rowLeadingPadding + tileSize / 2
+    }
+
+    /// The clear gap between the guide rail and a thread's card.
+    static let cardGap: CGFloat = Space.s4
+
+    /// How far past `indent` a thread's card (its selection outline and
+    /// tint) starts, so the card begins right of the guide rail and the
+    /// rail runs unbroken beside it. Only the card moves: the row's
+    /// content keeps its place (`RecentsRowView` takes this back off the
+    /// content's leading padding). 0 when the indent already clears the rail.
+    static func cardShift(rowLeadingPadding: CGFloat = SidebarDialTuning.rowLeadingPadding(),
+                          tileSize: CGFloat = RailProjectTile.size(.sidebar)) -> CGFloat {
+        max(0, guideX(rowLeadingPadding: rowLeadingPadding, tileSize: tileSize) + guideWidth + cardGap - indent)
+    }
+
     /// The "+M more" line's height.
     static let moreLineHeight: CGFloat = Space.s24
 
@@ -163,7 +183,7 @@ struct ThreadGuideRail: View {
             .fill(SidebarColors.tileFill(colorScheme))
             .frame(width: ThreadOutline.guideWidth)
             .padding(.top, -SidebarDialTuning.rowGap())
-            .padding(.leading, SidebarDialTuning.rowLeadingPadding() + RailProjectTile.size(.sidebar) / 2)
+            .padding(.leading, ThreadOutline.guideX())
             .allowsHitTesting(false)
             .accessibilityHidden(true)
     }
