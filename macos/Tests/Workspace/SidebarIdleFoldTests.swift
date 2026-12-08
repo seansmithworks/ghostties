@@ -466,6 +466,22 @@ final class SidebarIdleFoldTests: XCTestCase {
         XCTAssertEqual(ProjectAccordionHeader.height(.rail, needYouCount: 2), ProjectAccordionHeader.height(.rail))
     }
 
+    /// The fold's row grows only while "N need you" shows, to the next 8pt
+    /// step that holds that second line under its first: a header's 48
+    /// under the words (Icons: None) or a 24pt stack, 56 under a 32pt one.
+    func testTheIdleRowGrowsByALineOnlyWhileSomethingNeedsYou() {
+        let base = ProjectAccordionHeader.height(.sidebar)
+        XCTAssertEqual(base, 40)
+        for tile: CGFloat in [0, 16, 24, 32] {
+            XCTAssertEqual(IdleProjectsFoldRow.height(base, firstLine: tile, needYouCount: 0), base)
+        }
+        XCTAssertEqual(
+            IdleProjectsFoldRow.height(base, firstLine: 16, needYouCount: 1), ProjectAccordionHeader.height(.sidebar, needYouCount: 1)
+        )
+        XCTAssertEqual(IdleProjectsFoldRow.height(base, firstLine: 24, needYouCount: 2), 48)
+        XCTAssertEqual(IdleProjectsFoldRow.height(base, firstLine: 32, needYouCount: 1), 56)
+    }
+
     func testStackedTilesOverlapByAUniformFourPoints() {
         XCTAssertEqual(IdleProjectsFoldRow.stackOverlap, 4)
         XCTAssertEqual(IdleProjectsFoldRow.stackRingWidth, 2)
