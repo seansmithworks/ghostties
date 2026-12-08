@@ -461,7 +461,9 @@ enum CaptureFixture {
     /// changed when a row was picked.
     static var spawnedSessionIds: [UUID] {
         let focused = focusedSessionId
-        return zip(fixtureSessions, sessions).compactMap { fs, session in
+        // The seeded cast, not the base list: the dispatcher knob adds
+        // threads, and a zip against the base list would pair the wrong rows.
+        return zip(seededCast(seedKnobs), sessions).compactMap { fs, session in
             let live = fs.state != .inactive && fs.state != .error
             return live || session.id == focused ? session.id : nil
         }
