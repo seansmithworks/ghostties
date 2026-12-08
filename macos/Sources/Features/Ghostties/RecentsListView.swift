@@ -584,7 +584,10 @@ struct RecentsListView: View {
                     staggerIndex: cascade.headers[group.id] ?? cascadeStart
                 )
                 .environment(\.selectedRowMixGroup, group.id)
-                .railGroupColumn(group.id, isLit: cardGroups.contains(group.id))
+                .railGroupColumn(
+                    group.id, isLit: cardGroups.contains(group.id),
+                    headerLineExtra: ProjectAccordionHeader.needYouExtra(.sidebar, needYouCount: headerNeedYouCount(group))
+                )
                 .modifier(IdleFoldHeaderMotionScope(
                     run: idleFoldRun.flatMap { run in idleIndex[group.id] == nil ? nil : run },
                     index: idleIndex[group.id] ?? 0, count: arrangement.idle.count
