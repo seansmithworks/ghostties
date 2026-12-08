@@ -538,6 +538,36 @@ final class SessionCoordinator: ObservableObject {
         return created
     }
 
+    // MARK: - Threads (`gt thread`)
+
+    /// Opens a dispatcher's thread as a real tab: a Claude session in the
+    /// caller's project running `claude --name <name> [--worktree <slug>]
+    /// <brief>`, interactive, nested under the caller's dispatcher
+    /// (`ThreadOutline.parentId(forChildOpenedBy:)`, so a thread's own
+    /// thread lands beside it, never a third level). Answers
+    /// `{"sessionId": <new id>}`.
+    func openThread(_ request: ThreadControl.Request) async -> BrowserAgentHTTP.Response {
+        let store = WorkspaceStore.shared
+        let thread: ThreadLaunch.Prepared
+        switch ThreadLaunch.prepare(request, store: store) {
+        case .ready(let prepared): thread = prepared
+        case .refused(let response): return response
+        }
+        let claudePath = await _Concurrency.Task.detached(priority: .userInitiated) { Self.resolveCommand("claude") }.value
+        let created = await createSession(
+            session: thread.session,
+            template: thread.template,
+            project: thread.project,
+            extraEnvironment: ThreadLaunch.environment(dispatcher: thread.dispatcherId, thread: thread.session.id),
+            commandOverride: ThreadLaunch.command(claudePath: claudePath, name: request.name, worktree: request.worktree, brief: thread.brief)
+        )
+        guard created else {
+            store.removeSession(id: thread.session.id)
+            return .json(500, ["error": "could not open the thread's tab"])
+        }
+        return .json(200, ["sessionId": thread.session.id.uuidString])
+    }
+
     // MARK: - Relaunch
 
     /// Resume a prior agent conversation, or start over — the single path

@@ -854,7 +854,9 @@ final class WorkspaceStore: ObservableObject {
     // MARK: - Session Actions
 
     @discardableResult
-    func addSession(name: String, templateId: UUID, projectId: UUID) -> AgentSession {
+    /// `parentSessionId`: the dispatcher a thread opened from
+    /// (`ThreadOutline.parentId(forChildOpenedBy:)`); nil for every other session.
+    func addSession(name: String, templateId: UUID, projectId: UUID, parentSessionId: UUID? = nil) -> AgentSession {
         let maxOrder = sessions.filter { $0.projectId == projectId }
             .compactMap(\.sortOrder).max() ?? -1
         let session = AgentSession(
@@ -862,7 +864,8 @@ final class WorkspaceStore: ObservableObject {
             templateId: templateId,
             projectId: projectId,
             sortOrder: maxOrder + 1,
-            ghostCharacter: GhostCharacter.randomUnused(excluding: allAssignedGhosts())
+            ghostCharacter: GhostCharacter.randomUnused(excluding: allAssignedGhosts()),
+            parentSessionId: parentSessionId
         )
         sessions.append(session)
         // Session creation is a user action and a fresh layout commit point —

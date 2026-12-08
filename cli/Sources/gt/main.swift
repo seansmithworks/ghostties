@@ -14,6 +14,7 @@ struct GT: ParsableCommand {
             DoneCommand.self,
             NotesCommand.self,
             BrowserCommand.self,
+            ThreadCommand.self,
             MCPCommand.self,
             SmokeCommand.self
         ]
