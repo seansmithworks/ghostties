@@ -686,7 +686,7 @@ enum SidebarDialTuning {
         motionOpenResponseKey, motionOpenBounceKey, motionCollapseResponseKey, motionCollapseBounceKey,
         motionCloseResponseKey, motionReopenResponseKey, motionReopenBounceKey,
         uiSpringResponseKey, uiSpringBounceKey, uiSpringHoverResponseKey
-    ] + railKeys + trayShadowStateKeys + colorKeys + canvasKeys
+    ] + railKeys + trayShadowStateKeys + colorKeys + canvasKeys + canvasFocusKeys
 
     /// The "Sidebar colors" panel's keys (`SidebarColorTuning.allKeys`),
     /// DEBUG only: a Release build has no colour dials to clear.
@@ -702,6 +702,15 @@ enum SidebarDialTuning {
     static var canvasKeys: [String] {
         #if DEBUG
         CanvasTuning.allKeys
+        #else
+        []
+        #endif
+    }
+
+    /// The "Canvas focus" panel's keys (`CanvasFocusTuning.allKeys`), DEBUG only.
+    static var canvasFocusKeys: [String] {
+        #if DEBUG
+        CanvasFocusTuning.allKeys
         #else
         []
         #endif
@@ -1646,6 +1655,7 @@ enum SidebarDialInspector {
     private static var colorsCoordinator: FocusedDialKitCoordinator<SidebarColorsDialPanel>?
     private static var canvasCoordinator: FocusedDialKitCoordinator<CanvasDialPanel>?
     private static var terminalTypeCoordinator: FocusedDialKitCoordinator<TerminalTypeDialPanel>?
+    private static var canvasFocusCoordinator: FocusedDialKitCoordinator<CanvasFocusDialPanel>?
 
     private static var started = false
 
@@ -1660,7 +1670,7 @@ enum SidebarDialInspector {
             WorkspaceStore.shared.objectWillChange.send()
             NotificationCenter.default.post(name: SidebarDialTuning.didChangeNotification, object: nil)
         }
-        // Parked panels: only Terminal Type registers by default. Glass &
+        // Parked panels: only Terminal Type and Canvas focus register by default. Glass &
         // Layout, Sidebar list, Rail, Tray shadow, Colors and Canvas come
         // back with GHOSTTIES_DIALKIT_PANELS=all set at launch. Their
         // tuned values still apply either way (readers use
@@ -1676,6 +1686,9 @@ enum SidebarDialInspector {
         // The terminal's look is Ghostty config, so a change reloads it.
         terminalTypeCoordinator = FocusedDialKitCoordinator(defaults: SidebarDialTuning.store, onChange: { TerminalTypeTuning.scheduleReload() })
         TerminalTypeTuning.runCaptureSequence()
+        // The paired canvases' focus treatment (`CanvasFocus`): a change
+        // repaints the cards (`didChangeNotification`).
+        canvasFocusCoordinator = FocusedDialKitCoordinator(defaults: SidebarDialTuning.store, onChange: onChange)
         DialKitAgent.shared.start(appName: "Ghostties")
     }
 }

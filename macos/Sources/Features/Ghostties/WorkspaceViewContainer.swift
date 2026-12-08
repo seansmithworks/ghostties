@@ -754,7 +754,13 @@ class WorkspaceViewContainer: NSView {
     /// Where the browser is on the canvas right now; nil while it is hidden.
     /// Written by `applyBrowserPresentation`, and by the overlay transition
     /// when it collapses a split.
-    private(set) var browserPresentation: BrowserPresentation?
+    private(set) var browserPresentation: BrowserPresentation? {
+        didSet { updateCanvasFocus() }
+    }
+
+    /// Watches the window's first responder, so the canvas-focus treatment
+    /// follows a click or a keyboard focus move (`updateCanvasFocus`).
+    private var firstResponderObservation: NSKeyValueObservation?
 
     /// Whether the browser is on the canvas at all.
     private var isBrowserVisible: Bool { browserPresentation != nil }
@@ -1010,6 +1016,8 @@ class WorkspaceViewContainer: NSView {
         terminalShadowHost.applyShadow()
         browserShadowHost.applyShadow()
         redlineOverlay.refresh()
+        // A "Canvas focus" dial: the new treatment animates in.
+        updateCanvasFocus()
         #endif
     }
 
@@ -1097,7 +1105,12 @@ class WorkspaceViewContainer: NSView {
         NotificationCenter.default.removeObserver(self, name: .workspaceSelectNextProject, object: nil)
         NotificationCenter.default.removeObserver(self, name: .workspaceSelectPreviousProject, object: nil)
 
+        firstResponderObservation = nil
         guard let window = window else { return }
+        // The canvas-focus treatment follows the keys between the cards.
+        firstResponderObservation = window.observe(\.firstResponder, options: [.new]) { [weak self] _, _ in
+            MainActor.assumeIsolated { self?.updateCanvasFocus() }
+        }
         // Give the coordinator a reference to this view so it can discover
         // the window controller through the responder chain.
         coordinator.containerView = self
@@ -2211,6 +2224,18 @@ class WorkspaceViewContainer: NSView {
         case nil:
             break
         }
+    }
+
+    /// Marks the canvas that holds the keys while the terminal and its
+    /// browser share the canvas (`CanvasFocus`). One canvas on screen, or
+    /// the keys elsewhere, leaves both cards as they were.
+    private func updateCanvasFocus() {
+        let treatment = CanvasFocusStyle.treatment(
+            focused: CanvasFocus.card(holding: keyHolder),
+            bothCanvasesShown: browserPresentation == .split
+        )
+        terminalShadowHost.setFocusCard(treatment.terminal)
+        browserShadowHost.setFocusCard(treatment.browser)
     }
 
     /// VoiceOver skips the terminal card while nobody can see it: under a
@@ -4751,17 +4776,96 @@ private final class CardShadowHostView: NSView {
         applyShadow()
     }
 
+    /// The canvas-focus treatment this card draws (`CanvasFocus`): plain
+    /// unless the study is on and both canvases show.
+    private(set) var focusCard = CanvasFocusTreatment.Card.plain
+
+    /// Fades the card's content for `focusCard.contentOpacity`: the card's
+    /// own fill laid over everything in it, which reads exactly as the
+    /// content at that opacity over the fill. A layer of its own, so the
+    /// card's `alphaValue` (the browser's fade, a concealed terminal) stays
+    /// theirs. Made the first time a card dims; Release never makes it.
+    private var dimLayer: CALayer?
+
+    /// Moves the card to `card`, animated on the quick UI spring (snaps
+    /// under Reduce Motion).
+    func setFocusCard(_ card: CanvasFocusTreatment.Card) {
+        guard card != focusCard else { return }
+        focusCard = card
+        applyShadow(animated: true)
+    }
+
+    override func layout() {
+        super.layout()
+        guard let dimLayer, let layer else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        dimLayer.frame = bounds
+        dimLayer.cornerRadius = layer.cornerRadius
+        CATransaction.commit()
+    }
+
     /// Also called on a theme change and a live "Canvas" dial change (DEBUG).
     /// The side is the active theme's polarity (the store, not
     /// `effectiveAppearance`, which can lag the forced appearance by a pass).
-    func applyShadow() {
+    func applyShadow(animated: Bool = false) {
         guard let layer else { return }
         let scheme: ColorScheme = ChromeThemeStore.shared.current?.polarity.colorScheme
             ?? (effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? .dark : .light)
         layer.shadowColor = CanvasStyle.shadowColor(scheme)
         layer.shadowRadius = CanvasStyle.shadowRadius(scheme)
         layer.shadowOffset = CanvasStyle.shadowOffset(scheme)
-        layer.shadowOpacity = castsShadow ? Float(CanvasStyle.shadowOpacity(scheme)) : 0
+        let shadowOpacity: Float = castsShadow && focusCard.castsShadow ? Float(CanvasStyle.shadowOpacity(scheme)) : 0
+        set(layer, \.shadowOpacity, "shadowOpacity", to: shadowOpacity, animated: animated)
+
+        // Edge: the colour holds while the width animates to or from 0.
+        let edgeWidth: CGFloat
+        switch focusCard.edge {
+        case .none:
+            edgeWidth = 0
+        case .hairline:
+            edgeWidth = 1 / (window?.backingScaleFactor ?? 2)
+            layer.borderColor = CanvasFocusStyle.hairlineColor(scheme)
+        case .ring(let width):
+            edgeWidth = width
+            layer.borderColor = CanvasFocusStyle.ringColor(scheme)
+        }
+        set(layer, \.borderWidth, "borderWidth", to: edgeWidth, animated: animated)
+
+        let dim = Float(1 - focusCard.contentOpacity)
+        if dimLayer == nil, dim > 0 {
+            let made = CALayer()
+            made.cornerCurve = .continuous
+            made.opacity = 0
+            // Above every subview's layer, whatever is added later (History).
+            made.zPosition = 1_000
+            made.frame = bounds
+            made.cornerRadius = layer.cornerRadius
+            layer.addSublayer(made)
+            dimLayer = made
+        }
+        guard let dimLayer else { return }
+        dimLayer.backgroundColor = layer.backgroundColor ?? CanvasStyle.background(scheme).cgColor
+        set(dimLayer, \.opacity, "opacity", to: dim, animated: animated)
+    }
+
+    /// Sets a layer value, springing from what's on screen when `animated`.
+    private func set<Value: Equatable>(
+        _ target: CALayer, _ property: ReferenceWritableKeyPath<CALayer, Value>, _ keyPath: String,
+        to value: Value, animated: Bool
+    ) {
+        let from = target.presentation()?[keyPath: property] ?? target[keyPath: property]
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        target[keyPath: property] = value
+        CATransaction.commit()
+        guard animated, from != value, let spring = CanvasFocusStyle.animation(keyPath: keyPath) else {
+            target.removeAnimation(forKey: "canvasFocus.\(keyPath)")
+            return
+        }
+        spring.fromValue = from
+        spring.toValue = value
+        target.add(spring, forKey: "canvasFocus.\(keyPath)")
     }
 }
 

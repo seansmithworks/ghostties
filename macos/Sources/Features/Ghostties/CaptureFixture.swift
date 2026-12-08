@@ -115,6 +115,11 @@ enum CaptureFixture {
         }
         #if DEBUG
         if let suite { seedIdleFold(idleFoldExpanded, into: suite) }
+        // `GHOSTTIES_CAPTURE_CANVAS_FOCUS=off|lift|dim|ring`: the "Canvas
+        // focus" panel's treatment for this launch.
+        if let suite, let mode = env("GHOSTTIES_CAPTURE_CANVAS_FOCUS").flatMap(CanvasFocusMode.init(rawValue:)) {
+            suite.set(mode.rawValue, forKey: CanvasFocusTuning.modeKey)
+        }
         #endif
         return suite
     }()
