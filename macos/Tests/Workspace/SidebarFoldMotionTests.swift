@@ -306,5 +306,82 @@ final class SidebarFoldMotionTests: PrivateDefaultsTestCase {
             XCTAssertEqual(back.close, transition)
         }
     }
+
+    /// Untuned, Open shows Ease in-out and Close shows Settle (app).
+    @MainActor
+    func testPanelShowsTheShippedTemplates() throws {
+        guard #available(macOS 14, *) else { throw XCTSkip("DialKit is macOS 14+") }
+        let shipped = FoldMotionDialPanel.read(defaults)
+        XCTAssertEqual(shipped.openTemplate, Motion.Template.easeInOut.rawValue)
+        XCTAssertEqual(shipped.closeTemplate, Motion.Template.settleApp.rawValue)
+    }
+
+    /// Each template picked writes its curve into the editor (against the
+    /// "UI springs" fold for the springs) and reads back as that template.
+    @MainActor
+    func testPickingEachTemplateWritesItsCurve() throws {
+        guard #available(macOS 14, *) else { throw XCTSkip("DialKit is macOS 14+") }
+        typealias Panel = FoldMotionDialPanel
+        let spring = SidebarUISpring.fold.parameters(defaults: defaults)
+        for template in Motion.Template.allCases {
+            for side in [\FoldMotionDialKitTuningModel.openTemplate, \.closeTemplate] {
+                let old = Panel.read(defaults)
+                var new = old
+                new[keyPath: side] = template.rawValue
+                Panel.write(defaults, from: old, to: new)
+                var shown = new
+                Panel.derive(&shown, defaults: defaults)
+                let curve = Motion.CurveSetting(side == \.openTemplate ? shown.open : shown.close)
+                let label = "\(template) \(side == \.openTemplate ? "open" : "close")"
+                XCTAssertTrue(curve.isClose(to: template.setting(replacing: curve, spring: spring)), label)
+                XCTAssertEqual(shown[keyPath: side], template.rawValue, label)
+                XCTAssertEqual(Panel.read(defaults)[keyPath: side], template.rawValue, label)
+            }
+        }
+        // The springs run on the app's fold spring.
+        XCTAssertEqual(
+            Motion.Template.springApp.setting(duration: 1, spring: spring),
+            .spring(duration: spring.safeResponse, bounce: 1 - spring.dampingFraction)
+        )
+        XCTAssertEqual(Motion.Template.settleApp.setting(duration: 1, spring: spring), .settle(response: spring.safeResponse))
+    }
+
+    /// An ease template keeps the curve's duration; a spring curve gives
+    /// way to 0.3 s.
+    func testEaseTemplatesKeepTheDuration() {
+        let spring = SidebarUISpring.Parameters(response: 0.3, bounce: 0.25)
+        let slow = Motion.CurveSetting.bezier(x1: 0.1, y1: 0.2, x2: 0.3, y2: 0.4, duration: 0.8)
+        XCTAssertEqual(Motion.Template.easeOut.setting(replacing: slow, spring: spring).duration, 0.8)
+        XCTAssertEqual(Motion.Template.linear.setting(replacing: .spring(duration: 0.5, bounce: 0), spring: spring).duration, 0.3)
+        // Still Ease in-out at another duration.
+        XCTAssertEqual(
+            Motion.Template.matching(.bezier(x1: 0.77, y1: 0, x2: 0.175, y2: 1, duration: 0.6), spring: spring), .easeInOut
+        )
+    }
+
+    /// A curve edited off its template reads as Custom.
+    @MainActor
+    func testAnEditedCurveReadsAsCustom() throws {
+        guard #available(macOS 14, *) else { throw XCTSkip("DialKit is macOS 14+") }
+        typealias Panel = FoldMotionDialPanel
+        let old = Panel.read(defaults)
+        var new = old
+        new.open = .easing(duration: 0.3, bezier: DialBezier(x1: 0.7, y1: 0, x2: 0.175, y2: 1))
+        new.close = .spring(.time(duration: SidebarUISpring.defaultResponse, bounce: 0.1))
+        Panel.write(defaults, from: old, to: new)
+        var shown = new
+        Panel.derive(&shown, defaults: defaults)
+        XCTAssertEqual(shown.openTemplate, Motion.Template.customLabel)
+        XCTAssertEqual(shown.closeTemplate, Motion.Template.customLabel)
+        XCTAssertEqual(shown.open, new.open, "the edit stays as drawn")
+        XCTAssertEqual(Panel.read(defaults).openTemplate, Motion.Template.customLabel)
+        // Picking "Custom" writes nothing.
+        var custom = shown
+        custom.openTemplate = Motion.Template.customLabel
+        let before = defaults.string(forKey: Motion.openCurveKey)
+        Panel.write(defaults, from: shown, to: custom)
+        XCTAssertEqual(defaults.string(forKey: Motion.openCurveKey), before)
+        XCTAssertNil(Motion.Template.matching(.physics(stiffness: 200, damping: 20, mass: 1), spring: SidebarUISpring.fold.parameters(defaults: defaults)))
+    }
     #endif
 }

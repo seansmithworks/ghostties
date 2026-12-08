@@ -23,8 +23,12 @@ struct FoldMotionDialKitTuningModel: Codable, Equatable {
 
     var variant: String
     var slowMo: String
+    /// The open curve's template (`SidebarFoldMotion.Template`), or
+    /// "Custom": read from the curve, never stored.
+    var openTemplate: String
     var open: DialTransition
     var closeSameAsOpen: Bool
+    var closeTemplate: String
     var close: DialTransition
     var shareCurve: Bool
     var flat: Travel
@@ -50,8 +54,10 @@ enum FoldMotionDialPanel: FocusedDialPanel {
         return Model(
             variant: s.variant.rawValue,
             slowMo: Motion.slowMoOptions.first { $0.factor == s.slowMo }?.label ?? Motion.slowMoOptions[0].label,
+            openTemplate: templateLabel(s.open, defaults),
             open: DialTransition(s.open),
             closeSameAsOpen: s.closeSameAsOpen,
+            closeTemplate: templateLabel(s.close, defaults),
             close: DialTransition(s.close),
             shareCurve: s.shareCurve,
             flat: travel(s.flat),
@@ -70,6 +76,16 @@ enum FoldMotionDialPanel: FocusedDialPanel {
         set(Motion.openCurveKey, old.open, new.open, Motion.CurveSetting(new.open).stored)
         set(Motion.closeSameAsOpenKey, old.closeSameAsOpen, new.closeSameAsOpen, new.closeSameAsOpen)
         set(Motion.closeCurveKey, old.close, new.close, Motion.CurveSetting(new.close).stored)
+        // A template picked writes its curve over the one shown; "Custom"
+        // writes nothing (`derive` shows what the curve is).
+        let spring = SidebarUISpring.fold.parameters(defaults: defaults)
+        for (key, a, b, curve) in [
+            (Motion.openCurveKey, old.openTemplate, new.openTemplate, new.open),
+            (Motion.closeCurveKey, old.closeTemplate, new.closeTemplate, new.close),
+        ] where a != b {
+            guard let template = Motion.Template(rawValue: b) else { continue }
+            defaults.set(template.setting(replacing: Motion.CurveSetting(curve), spring: spring).stored, forKey: key)
+        }
         set(Motion.shareCurveKey, old.shareCurve, new.shareCurve, new.shareCurve)
         for (variant, a, b) in [
             (Motion.Variant.flat, old.flat, new.flat),
@@ -80,6 +96,25 @@ enum FoldMotionDialPanel: FocusedDialPanel {
             set(Motion.staggerKey(variant), a.stagger, b.stagger, b.stagger)
         }
     }
+
+    /// Each curve and its template as stored: a picked template's curve
+    /// lands in the editor, and an edited curve reads as "Custom".
+    static func derive(_ model: inout Model, defaults: UserDefaults) {
+        let s = Motion.settings(defaults: defaults)
+        model.open = DialTransition(s.open)
+        model.openTemplate = templateLabel(s.open, defaults)
+        model.close = DialTransition(s.close)
+        model.closeTemplate = templateLabel(s.close, defaults)
+    }
+
+    /// The template that draws `curve` against the "UI springs" panel's
+    /// fold, or "Custom".
+    static func templateLabel(_ curve: Motion.CurveSetting, _ defaults: UserDefaults) -> String {
+        Motion.Template.matching(curve, spring: SidebarUISpring.fold.parameters(defaults: defaults))?.rawValue
+            ?? Motion.Template.customLabel
+    }
+
+    private static var templateOptions: [String] { Motion.Template.allCases.map(\.rawValue) + [Motion.Template.customLabel] }
 
     private static func travel(_ variant: Motion.Variant, _ keyPath: WritableKeyPath<Model, Model.Travel>) -> DialControl<Model> {
         let id = Motion.arcKey(variant).components(separatedBy: ".").dropLast().last ?? "travel"
@@ -94,10 +129,12 @@ enum FoldMotionDialPanel: FocusedDialPanel {
             .select("variant", keyPath: \.variant, label: "Variant", options: Motion.Variant.allCases.map(\.rawValue)),
             .select("slowMo", keyPath: \.slowMo, label: "Slow-mo", options: Motion.slowMoOptions.map(\.label)),
             .group("open", label: "Open", children: [
+                .select("openTemplate", keyPath: \.openTemplate, label: "Template", options: templateOptions),
                 .transition("openCurve", keyPath: \.open, label: "Curve"),
             ]),
             .group("close", label: "Close", children: [
                 .toggle("closeSameAsOpen", keyPath: \.closeSameAsOpen, label: "Same as open"),
+                .select("closeTemplate", keyPath: \.closeTemplate, label: "Template", options: templateOptions),
                 .transition("closeCurve", keyPath: \.close, label: "Curve"),
             ]),
             // Off: D runs 250/150 ms and E 180/120 ms on ease-out, as specced.

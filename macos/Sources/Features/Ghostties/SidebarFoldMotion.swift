@@ -208,6 +208,26 @@ enum SidebarFoldMotion {
             }
         }
 
+        /// A bezier's duration; nil for a spring.
+        var duration: Double? {
+            if case let .bezier(_, _, _, _, duration) = self { return duration }
+            return nil
+        }
+
+        /// The same curve, within the panel's rounding.
+        func isClose(to other: CurveSetting) -> Bool {
+            let a = numbers, b = other.numbers
+            return a.name == b.name && zip(a.values, b.values).allSatisfy { abs($0 - $1) < 1e-3 }
+        }
+
+        private var numbers: (name: String, values: [Double]) {
+            switch self {
+            case let .bezier(x1, y1, x2, y2, duration): ("bezier", [x1, y1, x2, y2, duration])
+            case let .spring(duration, bounce): ("spring", [duration, bounce])
+            case let .physics(stiffness, damping, mass): ("physics", [stiffness, damping, mass])
+            }
+        }
+
         /// What the open ships: ease in-out over 0.3 s.
         static let shippedOpen = CurveSetting.bezier(x1: 0.77, y1: 0, x2: 0.175, y2: 1, duration: 0.3)
 
@@ -215,6 +235,55 @@ enum SidebarFoldMotion {
         /// the fold spring's response, critically damped.
         static func settle(response: Double) -> CurveSetting {
             .spring(duration: response, bounce: 0)
+        }
+    }
+
+    /// The panel's curve templates, open and close alike: the presets the
+    /// panel picked from before it edited curves. Picking one writes its
+    /// curve, which stays editable; which template a curve is reads back
+    /// from the curve itself (`matching`), so an edited one is "Custom".
+    enum Template: String, CaseIterable, Equatable {
+        /// The fold's spring (`SidebarUISpring.fold`): overshoots by the
+        /// "UI springs" panel's bounce.
+        case springApp = "Spring (app)"
+        /// The same spring critically damped (`SidebarUISpring.settle`).
+        case settleApp = "Settle (app)"
+        case easeOut = "Ease out"
+        case easeInOut = "Ease in-out"
+        case easeIn = "Ease in"
+        case ease = "Ease"
+        case linear = "Linear"
+
+        /// What the panel shows for a curve no template draws.
+        static let customLabel = "Custom"
+
+        /// The template's curve. The springs run on `spring` (the "UI
+        /// springs" panel's fold); the eases run over `duration`.
+        func setting(duration: Double, spring: SidebarUISpring.Parameters) -> CurveSetting {
+            switch self {
+            case .springApp: .spring(duration: spring.safeResponse, bounce: 1 - spring.dampingFraction)
+            case .settleApp: .settle(response: spring.safeResponse)
+            case .easeOut: .bezier(x1: 0.23, y1: 1, x2: 0.32, y2: 1, duration: duration)
+            case .easeInOut: .bezier(x1: 0.77, y1: 0, x2: 0.175, y2: 1, duration: duration)
+            case .easeIn: .bezier(x1: 0.55, y1: 0, x2: 1, y2: 0.45, duration: duration)
+            case .ease: .bezier(x1: 0.25, y1: 0.1, x2: 0.25, y2: 1, duration: duration)
+            case .linear: .bezier(x1: 0, y1: 0, x2: 1, y2: 1, duration: duration)
+            }
+        }
+
+        /// The template's curve in place of `current`: an ease keeps
+        /// `current`'s duration when that is an ease too, else runs 0.3 s.
+        func setting(replacing current: CurveSetting, spring: SidebarUISpring.Parameters) -> CurveSetting {
+            setting(duration: current.duration ?? CurveSetting.shippedOpen.duration ?? 0.3, spring: spring)
+        }
+
+        /// The template that draws `setting`, or nil (Custom). An ease
+        /// matches on its shape at any duration; a spring on its duration
+        /// and bounce. Settle wins over Spring when the app's spring has
+        /// no bounce, as they are then the same curve.
+        static func matching(_ setting: CurveSetting, spring: SidebarUISpring.Parameters) -> Template? {
+            let order: [Template] = [.settleApp] + allCases.filter { $0 != .settleApp }
+            return order.first { $0.setting(replacing: setting, spring: spring).isClose(to: setting) }
         }
     }
 
