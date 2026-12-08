@@ -2227,12 +2227,12 @@ class WorkspaceViewContainer: NSView {
     }
 
     /// Rings the canvas that holds the keys while the terminal and its
-    /// browser share the canvas (`CanvasFocus`). One canvas on screen, or
-    /// the keys elsewhere, draws no ring.
+    /// browser share the canvas (`CanvasFocus`). One canvas on screen, the
+    /// keys elsewhere, or a window that isn't key, draws no ring.
     private func updateCanvasFocus() {
         let treatment = CanvasFocusStyle.treatment(
             focused: CanvasFocus.card(holding: keyHolder),
-            bothCanvasesShown: browserPresentation == .split
+            bothCanvasesShown: browserPresentation == .split && window?.isKeyWindow == true
         )
         terminalShadowHost.setFocusRing(treatment.terminal)
         browserShadowHost.setFocusRing(treatment.browser)
@@ -3624,6 +3624,7 @@ class WorkspaceViewContainer: NSView {
     // MARK: - Window Focus
 
     @objc private func windowDidResignKey() {
+        updateCanvasFocus()
         // A drag whose mouse-up never arrives (the window lost key mid-drag)
         // ends here, so it can't hold any overlay open later.
         if sidebarDragPointerWidth != nil {
@@ -3701,6 +3702,7 @@ class WorkspaceViewContainer: NSView {
     }
 
     @objc private func windowDidBecomeKey() {
+        updateCanvasFocus()
         // Sidebar smart-sections freeze-on-focus (plan unit 4):
         // freeze the section layout while this window is the user's focus.
         // No-op if already frozen — `freezeSnapshot()` guards against clobber.
