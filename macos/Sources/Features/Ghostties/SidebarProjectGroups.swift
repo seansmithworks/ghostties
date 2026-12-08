@@ -653,8 +653,7 @@ struct IdleProjectsFoldRow: View {
 
     /// The folded projects the stack shows, up to `stackLimit` of `tiles`
     /// (the fold's projects in their open order): those with an icon
-    /// first, then those drawing letters, each kept in that order. Its
-    /// tiles fly to their own projects' headers (`IdleFoldHeaderMotion`).
+    /// first, then those drawing letters, each kept in that order.
     static func stacked(_ tiles: [StackTile]) -> [StackTile] {
         let iconsFirst = tiles.filter { $0.icon != nil } + tiles.filter { $0.icon == nil }
         return Array(iconsFirst.prefix(stackLimit))
@@ -683,7 +682,7 @@ struct IdleProjectsFoldRow: View {
     /// The open or close in flight (`SidebarFoldMotion`); nil at rest.
     var motion: SidebarFoldMotion.Run?
     /// A click, Space or Return: `onSidebar` is false on the rail and mid
-    /// morph, where nothing travels.
+    /// morph, where the fold snaps.
     let onToggle: (_ onSidebar: Bool) -> Void
 
     @ChromeScheme private var colorScheme
@@ -695,10 +694,7 @@ struct IdleProjectsFoldRow: View {
 
     /// The row's faces at one moment of a run, or at rest.
     struct Face: Equatable {
-        /// The stack's project tiles: hidden while their headers carry
-        /// them (A to C), fading on D and E.
-        var travellingTileOpacity: Double
-        /// The stack's other tiles ("+N", and every tile on D and E).
+        /// The stack's tiles, "+N" included.
         var stackOpacity: Double
         /// "N Projects".
         var header: Double
@@ -707,8 +703,8 @@ struct IdleProjectsFoldRow: View {
 
         static func resting(isExpanded: Bool) -> Face {
             isExpanded
-                ? Face(travellingTileOpacity: 0, stackOpacity: 0, header: 1, chevronAngle: 0)
-                : Face(travellingTileOpacity: 1, stackOpacity: 1, header: 0, chevronAngle: -90)
+                ? Face(stackOpacity: 0, header: 1, chevronAngle: 0)
+                : Face(stackOpacity: 1, header: 0, chevronAngle: -90)
         }
 
         /// The faces `t` seconds of motion into `run`, for a fold of
@@ -716,10 +712,8 @@ struct IdleProjectsFoldRow: View {
         static func during(_ run: SidebarFoldMotion.Run, at t: Double, count: Int) -> Face {
             let shown = (0..<min(count, IdleProjectsFoldRow.stackLimit)).map { run.progress(index: $0, count: count, at: t) }
             let first = shown.first ?? (run.opening ? 1 : 0)
-            let fading = SidebarFoldMotion.stackOpacity(shown)
             return Face(
-                travellingTileOpacity: run.settings.variant.kind == .fly ? 0 : fading,
-                stackOpacity: fading,
+                stackOpacity: SidebarFoldMotion.stackOpacity(shown),
                 header: SidebarFoldMotion.clamp(first),
                 chevronAngle: SidebarFoldMotion.chevronAngle(first)
             )
@@ -731,7 +725,7 @@ struct IdleProjectsFoldRow: View {
         return .during(motion, at: motion.elapsed(at: date), count: count)
     }
 
-    /// Fully on the sidebar: the only place the fold's tiles travel.
+    /// Fully on the sidebar: the only place the fold runs its fade swap.
     private func toggle() {
         onToggle((morphOverride ?? widthModel.morph) <= 0 && !widthModel.isMorphing)
     }
@@ -874,8 +868,7 @@ struct IdleProjectsFoldRow: View {
 
     /// The folded projects' tiles, each the face its header draws (an
     /// empty project's, dimmed), overlapping left over right, each ringed in
-    /// the sidebar's background. Each project tile reports its centre
-    /// (`IdleFoldStackCentersKey`), where its header's tile travels from.
+    /// the sidebar's background.
     private func tileStack(_ stack: [StackTile], slot: CGFloat, dials: SidebarMorphMetrics.Dials, face: Face) -> some View {
         let ring = Self.stackRingWidth
         let ringShape = RoundedRectangle(cornerRadius: RailProjectTile.cornerRadius + ring, style: .continuous)
@@ -890,17 +883,7 @@ struct IdleProjectsFoldRow: View {
                     coveredLeading: Self.coveredWidth(index: index)
                 )
                 .background(ringShape.fill(Color(SidebarColors.background(colorScheme))).padding(-ring))
-                .background {
-                    if tile.id != Self.overflowTileId {
-                        GeometryReader { proxy in
-                            let frame = proxy.frame(in: .named(SidebarFoldMotion.space))
-                            Color.clear.preference(
-                                key: IdleFoldStackCentersKey.self, value: [index: CGPoint(x: frame.midX, y: frame.midY)]
-                            )
-                        }
-                    }
-                }
-                .opacity(tile.id == Self.overflowTileId ? face.stackOpacity : face.travellingTileOpacity)
+                .opacity(face.stackOpacity)
                 .zIndex(Double(stack.count - index))
             }
         }
@@ -1110,9 +1093,6 @@ struct ProjectAccordionHeader: View {
     @FocusState private var isFocused: Bool
     @FocusState private var isNewThreadFocused: Bool
     @State private var isHovered = false
-    /// An idle header's part in the fold's open or close
-    /// (`IdleFoldHeaderMotionScope`); nil for every other header.
-    @Environment(\.idleFoldHeaderMotion) private var foldMotion
     /// The chevron's and count's resting trailing edges in the header's own
     /// space, measured outside their ride (`MorphTrailingClusterRide`), and
     /// the count text's own width, which with the count's trailing edge
@@ -1153,10 +1133,9 @@ struct ProjectAccordionHeader: View {
                         isSelectedProject: isSelectedProject,
                         redlineID: redlineID.map { $0 + ".tile" },
                         badgeCount: isCollapsed ? count : nil,
-                        icon: icon,
-                        coveredLeading: foldMotion?.coveredLeading
+                        icon: icon
                     )
-                    .modifier(IdleFoldTileFlight())
+                    .modifier(IdleFoldTileFade())
                 }
                 .modifier(MorphTravel(distance: metrics.tileTravel, progress: progress))
                 .padding(.trailing, dials.sidebarLabelSpacing)

@@ -51,8 +51,6 @@ struct RecentsListView: View {
     /// The idle fold's open or close in flight (`SidebarFoldMotion`); nil
     /// at rest. A close keeps the idle headers drawn until it lands.
     @State private var idleFoldRun: SidebarFoldMotion.Run? = captureIdleFoldRun
-    /// Where the fold's stack draws each tile (`IdleFoldStackCentersKey`).
-    @State private var idleFoldStackCenters: [Int: CGPoint] = [:]
     /// The sidebar's mode, which ends a hold when it changes.
     @Environment(\.sidebarMode) private var sidebarMode
     @AppStorage("ghostties.sidebarTab", store: AppDefaults.store) private var sidebarTab: SidebarTab = .projects
@@ -301,10 +299,6 @@ struct RecentsListView: View {
                 slotContent(slot, sections)
             }
         }
-        // The idle fold's stack and headers measure in one space, so a
-        // header's tile knows where its stack tile is (`SidebarFoldMotion`).
-        .coordinateSpace(name: SidebarFoldMotion.space)
-        .onPreferenceChange(IdleFoldStackCentersKey.self) { idleFoldStackCenters = $0 }
         // Option D: the selected session's project group on one card,
         // narrowing into the rail's column; a project switch cross-fades it
         // from the old group to the new one (`SelectedRowMix`).
@@ -535,17 +529,13 @@ struct RecentsListView: View {
         let idleIndex = Dictionary(
             arrangement.idle.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first }
         )
-        // The fold's stack (`IdleProjectsFoldRow.stacked`), and each stacked
-        // project's place in it: its header's tile flies from there.
+        // The fold's stack (`IdleProjectsFoldRow.stacked`).
         let idleStack = IdleProjectsFoldRow.stacked(arrangement.idle.map { group in
             IdleProjectsFoldRow.StackTile(
                 id: group.id, monogram: monograms[group.id] ?? "?",
                 icon: group.projectId.flatMap { projectIcons[$0] }
             )
         })
-        let idleStackSlot = Dictionary(
-            idleStack.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first }
-        )
         let gapAboveIdleFold = arrangement.row.map { row in
             projectGapBefore == .some(nil) || (row.beforeGroupId != nil && projectGapBefore == .some(row.beforeGroupId))
         } ?? false
@@ -597,8 +587,7 @@ struct RecentsListView: View {
                 .railGroupColumn(group.id, isLit: cardGroups.contains(group.id))
                 .modifier(IdleFoldHeaderMotionScope(
                     run: idleFoldRun.flatMap { run in idleIndex[group.id] == nil ? nil : run },
-                    index: idleIndex[group.id] ?? 0, count: arrangement.idle.count,
-                    stackSlot: idleStackSlot[group.id], stackCenters: idleFoldStackCenters
+                    index: idleIndex[group.id] ?? 0, count: arrangement.idle.count
                 ))
             case .row(let session, let group):
                 if session.id != dragState.draggingSessionId {
@@ -695,8 +684,8 @@ struct RecentsListView: View {
     }
 
     /// A click on the idle fold's row (`SidebarFoldMotion`): on the
-    /// sidebar, the tiles travel between the stack and the headers on the
-    /// variant the "Fold motion" dials pick; on the rail or under Reduce
+    /// sidebar, the stack and the headers fade swap on the "Fold motion"
+    /// dials; on the rail or under Reduce
     /// Motion, the fold's spring as before (`SidebarIdleFold.rowClicked`).
     /// The state persists at once; a close keeps the headers until it
     /// lands. A click mid-run starts the other way from the top.

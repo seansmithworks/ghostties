@@ -1,108 +1,26 @@
 import AppKit
 import SwiftUI
 
-/// The idle fold's open and close (`SidebarIdleFold`): Sean's motion study
-/// of 2026-12-07 (`drafts/2026-12-07-sidebar-motion-study/`), variants A to
-/// E, picked between live in the Dev build's "Fold motion" DialKit panel.
+/// The idle fold's open and close (`SidebarIdleFold`): the fade swap Sean
+/// picked from his motion study of 2026-12-07
+/// (`drafts/2026-12-07-sidebar-motion-study/`, variant E).
 ///
-/// Folded, the fold's row shows up to three projects' tiles as a stack
-/// (`IdleProjectsFoldRow.stacked`). Opening, each of those tiles travels
-/// from its place in the stack to its own project header's tile slot, the row's "N Projects" fades in, the chevron
-/// turns down, and each header's name and count rise in over the last 40%
-/// of its tile's travel. Closing plays it back: by default ("Reverse of
-/// open") the open exactly, backwards in time; with that off, each
-/// variant's own close below. How the tiles travel is the variant:
-///
-/// - A · Flat: a straight path, a short stagger; the close returns them
-///   together.
-/// - B · Fan out: a slight arc, a longer stagger; the close returns them
-///   together.
-/// - C · Fan out, fan in: a wider arc; the close plays the fan-out
-///   backwards, last out, first in.
-/// - D · Dropdown: the stack fades; the headers drop from the row like a
-///   menu, ease-out, 250 ms open, 150 ms close.
-/// - E · Fade swap: nothing travels; the stack fades and the headers fade
-///   in where they live, 180 ms open, 120 ms close.
+/// Nothing travels. Opening, the folded row's tile stack fades out as "N
+/// Projects" fades in where it was, the chevron turns down, and each idle
+/// header fades in where it lives, rising 4pt and growing from 96%, on the
+/// open curve, one stagger step after the header before it; its name and
+/// count rise in over the last 40% of its progress. The close is the open
+/// played backwards in time ("Reverse of open"); with that off, every
+/// header leaves together on the app's settle spring and the labels go at
+/// once.
 ///
 /// Everything here is pure: it maps a time to where things are. The views
 /// read it through a `Run`, one click's motion (`IdleProjectsFoldRow`,
-/// `ProjectAccordionHeader`, `RecentsListView`). Reduce Motion: there is no
-/// run, so the fold snaps, as `SidebarUISpring` does.
+/// `ProjectAccordionHeader`, `RecentsListView`). The Dev build tunes the
+/// open curve, the reverse and a slow-mo in the "Fold motion" DialKit
+/// panel. Reduce Motion, or the rail: there is no run, so the fold snaps,
+/// as `SidebarUISpring` does.
 enum SidebarFoldMotion {
-    /// The coordinate space the stack and the headers measure in: the
-    /// list's content, which scrolls with both.
-    static let space = "ghostties.sidebar.idleFoldMotion"
-
-    // MARK: Variants
-
-    enum Variant: String, CaseIterable, Equatable {
-        case flat = "A · Flat"
-        case fanOut = "B · Fan out"
-        case fanOutFanIn = "C · Fan out, fan in"
-        case dropdown = "D · Dropdown"
-        case fadeSwap = "E · Fade swap"
-
-        /// What ships: C, the study's pick to try first.
-        static let shipped: Variant = .fanOutFanIn
-
-        enum Kind: Equatable {
-            /// The stack's tiles travel to their headers.
-            case fly
-            /// The headers drop from the fold's row.
-            case drop
-            /// The headers fade in where they live.
-            case fade
-        }
-
-        var kind: Kind {
-            switch self {
-            case .flat, .fanOut, .fanOutFanIn: .fly
-            case .dropdown: .drop
-            case .fadeSwap: .fade
-            }
-        }
-
-        /// The close plays the open's stagger backwards (C); every other
-        /// variant closes everything together.
-        var staggersClose: Bool { self == .fanOutFanIn }
-
-        /// D and E's own timing (the study's "spec"), unless the panel's
-        /// "share curve" is on; nil for A to C, which run on the curves.
-        var spec: Spec? {
-            switch self {
-            case .dropdown: Spec(open: 0.25, close: 0.15, stagger: 0.03)
-            case .fadeSwap: Spec(open: 0.18, close: 0.12, stagger: 0.025)
-            case .flat, .fanOut, .fanOutFanIn: nil
-            }
-        }
-
-        /// A to C's shipped arc: how far the path bows, as a fraction of
-        /// its length (0 is straight; positive bows away from the list's
-        /// leading edge).
-        var defaultArc: Double {
-            switch self {
-            case .flat: 0
-            case .fanOut: 0.15
-            case .fanOutFanIn, .dropdown, .fadeSwap: 0.25
-            }
-        }
-
-        /// A to C's shipped stagger step, in seconds.
-        var defaultStagger: Double {
-            switch self {
-            case .flat: 0.015
-            case .fanOut: 0.03
-            case .fanOutFanIn, .dropdown, .fadeSwap: 0.05
-            }
-        }
-    }
-
-    /// D and E's fixed timing, in seconds, on the ease-out curve.
-    struct Spec: Equatable {
-        var open: Double
-        var close: Double
-        var stagger: Double
-    }
 
     // MARK: Curves
 
@@ -114,9 +32,6 @@ enum SidebarFoldMotion {
         /// Apple's terms (`SidebarUISpring.Parameters`): `response` is the
         /// undamped period in seconds, `dampingFraction` 1 never overshoots.
         case spring(response: Double, dampingFraction: Double)
-
-        /// D and E's spec curve.
-        static let easeOut = Curve.bezier(x1: 0.23, y1: 1, x2: 0.32, y2: 1, duration: 1)
 
         /// Progress `t` seconds in: 0 before the start.
         func value(at t: Double) -> Double {
@@ -229,11 +144,13 @@ enum SidebarFoldMotion {
             }
         }
 
-        /// What the open ships: ease in-out over 0.3 s.
-        static let shippedOpen = CurveSetting.bezier(x1: 0.77, y1: 0, x2: 0.175, y2: 1, duration: 0.3)
+        /// What the open ships (Sean, 2026-12-08): bezier (0.75, 0, 0.175, 1)
+        /// over 0.2 s.
+        static let shippedOpen = CurveSetting.bezier(x1: 0.75, y1: 0, x2: 0.175, y2: 1, duration: 0.2)
 
-        /// What the close ships: the app's settle (`SidebarUISpring.settle`),
-        /// the fold spring's response, critically damped.
+        /// The close with "Reverse of open" off: the app's settle
+        /// (`SidebarUISpring.settle`), the fold spring's response,
+        /// critically damped.
         static func settle(response: Double) -> CurveSetting {
             .spring(duration: response, bounce: 0)
         }
@@ -338,56 +255,20 @@ enum SidebarFoldMotion {
     /// Every dial the panel tunes, read once per run so a dial change lands
     /// on the next click.
     struct Settings: Equatable {
-        /// A to C's own path and stagger.
-        struct Choreography: Equatable {
-            var arc: Double
-            /// Seconds between one tile and the next.
-            var stagger: Double
-        }
-
-        var variant: Variant = .shipped
         var open: CurveSetting = .shippedOpen
-        var close: CurveSetting = .settle(response: SidebarUISpring.defaultResponse)
-        var closeSameAsOpen = false
-        /// The close is the open played backwards in time (`Run.reversesOpen`),
-        /// on every variant: it overrides the close curve, "Same as open"
-        /// and D and E's close timing.
+        /// The close is the open played backwards in time (`Run.reversesOpen`).
         var closeReversesOpen = true
-        /// D and E run on the open and close curves instead of their spec.
-        var shareCurve = false
-        var flat = Choreography(arc: Variant.flat.defaultArc, stagger: Variant.flat.defaultStagger)
-        var fanOut = Choreography(arc: Variant.fanOut.defaultArc, stagger: Variant.fanOut.defaultStagger)
-        var fanOutFanIn = Choreography(arc: Variant.fanOutFanIn.defaultArc, stagger: Variant.fanOutFanIn.defaultStagger)
+        /// The close with `closeReversesOpen` off: the fold spring's settle.
+        var close: CurveSetting = .settle(response: SidebarUISpring.defaultResponse)
         /// Plays every run this many times slower, for review.
         var slowMo: Double = 1
 
         var openCurve: Curve { open.curve }
-        var closeCurve: Curve { closeSameAsOpen ? openCurve : close.curve }
-
-        /// The variant's spec, unless D and E share the curves.
-        var spec: Spec? { shareCurve ? nil : variant.spec }
-
-        /// The variant's arc: A to C's dial; D and E don't travel.
-        var arc: Double {
-            switch variant {
-            case .flat: flat.arc
-            case .fanOut: fanOut.arc
-            case .fanOutFanIn: fanOutFanIn.arc
-            case .dropdown, .fadeSwap: 0
-            }
-        }
-
-        /// The stagger step on the curves: A to C's dial; D and E sharing
-        /// the curves take the widest of the three, as the study does.
-        var stagger: Double {
-            switch variant {
-            case .flat: flat.stagger
-            case .fanOut: fanOut.stagger
-            case .fanOutFanIn: fanOutFanIn.stagger
-            case .dropdown, .fadeSwap: max(flat.stagger, fanOut.stagger, fanOutFanIn.stagger)
-            }
-        }
+        var closeCurve: Curve { close.curve }
     }
+
+    /// Seconds between one header's start and the next's.
+    static let stagger = 0.05
 
     // MARK: Timing
 
@@ -396,13 +277,6 @@ enum SidebarFoldMotion {
     /// (the study's `[0, s, 1.6·s]`, carried on past three).
     static func delay(index: Int, step: Double) -> Double {
         index <= 0 ? 0 : step * (1 + 0.6 * Double(index - 1))
-    }
-
-    /// The close's delay for the header at `index` of `count`: the open's
-    /// stagger backwards (the last header out is the first one in) when
-    /// `reversed`, else none.
-    static func closeDelay(index: Int, count: Int, step: Double, reversed: Bool) -> Double {
-        reversed ? delay(index: count - 1 - index, step: step) : 0
     }
 
     /// One click's motion: open or close, from `start`, with the dials as
@@ -431,34 +305,22 @@ enum SidebarFoldMotion {
         func progress(index: Int, count: Int, at t: Double) -> Double {
             if reversesOpen { return openProgress(index: index, at: openDuration(count: count) - t) }
             if opening { return openProgress(index: index, at: t) }
-            let s = settings
-            if let spec = s.spec { return 1 - Curve.easeOut.value(at: t / spec.close) }
-            let wait = closeDelay(index: index, count: count, step: s.stagger, reversed: s.variant.staggersClose)
-            return 1 - s.closeCurve.value(at: t - wait)
+            return 1 - settings.closeCurve.value(at: t)
         }
 
         /// The open's progress for the header at `index`, `t` seconds in.
         private func openProgress(index: Int, at t: Double) -> Double {
-            if let spec = settings.spec {
-                return Curve.easeOut.value(at: (t - delay(index: index, step: spec.stagger)) / spec.open)
-            }
-            return settings.openCurve.value(at: t - delay(index: index, step: settings.stagger))
+            settings.openCurve.value(at: t - delay(index: index, step: SidebarFoldMotion.stagger))
         }
 
         /// The open's length for `count` headers.
         private func openDuration(count: Int) -> Double {
-            let last = max(count - 1, 0)
-            if let spec = settings.spec { return spec.open + delay(index: last, step: spec.stagger) }
-            return settings.openCurve.duration + delay(index: last, step: settings.stagger)
+            settings.openCurve.duration + delay(index: max(count - 1, 0), step: SidebarFoldMotion.stagger)
         }
 
         /// Motion time until each of `count` headers has arrived.
         func duration(count: Int) -> Double {
-            if opening || reversesOpen { return openDuration(count: count) }
-            let s = settings
-            let last = max(count - 1, 0)
-            if let spec = s.spec { return spec.close }
-            return s.closeCurve.duration + (s.variant.staggersClose ? delay(index: last, step: s.stagger) : 0)
+            opening || reversesOpen ? openDuration(count: count) : settings.closeCurve.duration
         }
 
         /// Wall time until the run ends.
@@ -467,38 +329,14 @@ enum SidebarFoldMotion {
 
     // MARK: Placement
 
-    /// A point `progress` along the quadratic arc from `a` to `b`, whose
-    /// control point is the midpoint pushed off the line by `arc` times
-    /// the distance, at right angles to it (the study's sign: a path
-    /// running down the list bows toward its trailing edge).
-    static func arcPoint(from a: CGPoint, to b: CGPoint, progress p: Double, arc: Double) -> CGPoint {
-        let dx = b.x - a.x, dy = b.y - a.y
-        let control = CGPoint(x: (a.x + b.x) / 2 + dy * arc, y: (a.y + b.y) / 2 - dx * arc)
-        let q = 1 - p
-        return CGPoint(
-            x: q * q * a.x + 2 * q * p * control.x + p * p * b.x,
-            y: q * q * a.y + 2 * q * p * control.y + p * p * b.y
-        )
-    }
-
-    /// How far a tile lifts toward the pointer mid-flight: 0 at rest, 1
-    /// half way.
-    static func lift(_ p: Double) -> Double { p > 0 && p < 1 ? 4 * p * (1 - p) : 0 }
-
-    /// A travelling tile's scale at full lift.
-    static let liftScale = 0.06
     /// How far a fading header rises into place, in points.
     static let fadeRise: CGFloat = 4
     /// A fading header's scale as it starts.
     static let fadeStartScale = 0.96
-    /// Where D's headers drop from: this far above the stack's centre.
-    static let dropRise: CGFloat = 10
-    /// A header's name and count reveal over its tile's last 40%.
+    /// A header's name and count reveal over its last 40%.
     static let labelRevealStart = 0.6
-    /// The stack fades out this many times faster than the tiles travel.
+    /// The stack fades out this many times faster than the headers fade in.
     static let stackFadeRate = 1.8
-    /// D's dropping tile reaches full opacity this many times faster.
-    static let dropFadeRate = 1.6
     /// The chevron's turn may overshoot by a tenth on a spring, no more.
     static let chevronOvershoot = 1.1
 
@@ -511,42 +349,27 @@ enum SidebarFoldMotion {
         var opacity: Double = 1
     }
 
-    /// A header's tile at progress `p`. `rest` is its resting centre;
-    /// `stack` the centre of its tile in the fold's stack (travelling
-    /// variants only; a header past the stack fades in); `dropFromY` where
-    /// D drops from.
-    static func place(
-        _ kind: Variant.Kind, progress p: Double, rest: CGPoint, stack: CGPoint?, dropFromY: CGFloat?, arc: Double
-    ) -> Place {
-        switch kind {
-        case .fly:
-            guard let stack else { return place(.fade, progress: p, rest: rest, stack: nil, dropFromY: nil, arc: 0) }
-            let at = arcPoint(from: stack, to: rest, progress: p, arc: arc)
-            return Place(offset: CGSize(width: at.x - rest.x, height: at.y - rest.y), scale: 1 + liftScale * lift(p))
-        case .drop:
-            let from = dropFromY ?? rest.y
-            return Place(offset: CGSize(width: 0, height: (from - rest.y) * (1 - p)), opacity: clamp(p * dropFadeRate))
-        case .fade:
-            let c = clamp(p)
-            return Place(
-                offset: CGSize(width: 0, height: fadeRise * (1 - c)),
-                scale: fadeStartScale + (1 - fadeStartScale) * c,
-                opacity: c
-            )
-        }
+    /// A header's tile at progress `p`: rising and growing in as it fades in.
+    static func place(progress p: Double) -> Place {
+        let c = clamp(p)
+        return Place(
+            offset: CGSize(width: 0, height: fadeRise * (1 - c)),
+            scale: fadeStartScale + (1 - fadeStartScale) * c,
+            opacity: c
+        )
     }
 
-    /// A header's name and count: hidden until its tile is 60% of the way,
-    /// then in by the end; gone the moment a close starts.
-    static func labelReveal(progress p: Double, opening: Bool) -> Double {
-        opening ? clamp((p - labelRevealStart) / (1 - labelRevealStart)) : 0
+    /// A header's name and count: hidden until it is 60% in, then in by
+    /// the end; with `followsProgress` false (a close not reversing the
+    /// open), gone the moment the close starts.
+    static func labelReveal(progress p: Double, followsProgress: Bool) -> Double {
+        followsProgress ? clamp((p - labelRevealStart) / (1 - labelRevealStart)) : 0
     }
 
     /// How far below its place a revealing label sits.
     static func labelRise(_ reveal: Double) -> CGFloat { fadeRise * (1 - reveal) }
 
-    /// The stack's opacity while D or E run (and the "+N" tile's in every
-    /// variant): out well before the headers arrive.
+    /// The stack's opacity: out well before the headers arrive.
     static func stackOpacity(_ progresses: [Double]) -> Double {
         guard !progresses.isEmpty else { return 1 }
         return 1 - clamp(progresses.reduce(0, +) / Double(progresses.count) * stackFadeRate)
@@ -562,63 +385,26 @@ enum SidebarFoldMotion {
 // MARK: - Dials
 
 extension SidebarFoldMotion {
-    static let variantKey = "ghostties.sidebarDial.foldMotion.variant"
     static let openCurveKey = "ghostties.sidebarDial.foldMotion.openCurve"
-    static let closeCurveKey = "ghostties.sidebarDial.foldMotion.closeCurve"
-    static let closeSameAsOpenKey = "ghostties.sidebarDial.foldMotion.closeSameAsOpen"
     static let closeReversesOpenKey = "ghostties.sidebarDial.foldMotion.closeReversesOpen"
-    static let shareCurveKey = "ghostties.sidebarDial.foldMotion.shareCurve"
     static let slowMoKey = "ghostties.sidebarDial.foldMotion.slowMo"
 
-    static func arcKey(_ variant: Variant) -> String { "ghostties.sidebarDial.foldMotion.\(dialName(variant)).arc" }
-    static func staggerKey(_ variant: Variant) -> String { "ghostties.sidebarDial.foldMotion.\(dialName(variant)).staggerMs" }
-
-    /// A to C, whose path and stagger have dials.
-    static let travelling: [Variant] = [.flat, .fanOut, .fanOutFanIn]
-
-    private static func dialName(_ variant: Variant) -> String {
-        switch variant {
-        case .flat: "a"
-        case .fanOut: "b"
-        case .fanOutFanIn: "c"
-        case .dropdown: "d"
-        case .fadeSwap: "e"
-        }
-    }
-
     /// Every key the "Fold motion" panel writes.
-    static let allKeys: [String] = [
-        variantKey, openCurveKey, closeCurveKey,
-        closeSameAsOpenKey, closeReversesOpenKey, shareCurveKey, slowMoKey,
-    ] + travelling.flatMap { [arcKey($0), staggerKey($0)] }
+    static let allKeys: [String] = [openCurveKey, closeReversesOpenKey, slowMoKey]
 
     /// The slow-mo choices, as the panel names them.
     static let slowMoOptions: [(label: String, factor: Double)] = [("1×", 1), ("2×", 2), ("4×", 4), ("8×", 8)]
 
     /// The dials as stored, each falling back to what ships: a Release
-    /// build (or a Dev build nobody has tuned) reads exactly `Settings()`.
+    /// build (or a Dev build nobody has tuned) reads `Settings()`, its
+    /// close following the "UI springs" panel's fold response.
     static func settings(defaults: UserDefaults = SidebarDialTuning.store) -> Settings {
         var s = Settings()
-        // Untuned, the close follows the "UI springs" panel's fold response.
         s.close = .settle(response: SidebarUISpring.fold.parameters(defaults: defaults).safeResponse)
-        if let raw = defaults.string(forKey: variantKey), let v = Variant(rawValue: raw) { s.variant = v }
         if let raw = defaults.string(forKey: openCurveKey), let c = CurveSetting(stored: raw) { s.open = c }
-        if let raw = defaults.string(forKey: closeCurveKey), let c = CurveSetting(stored: raw) { s.close = c }
-        s.closeSameAsOpen = flag(closeSameAsOpenKey, defaults) ?? s.closeSameAsOpen
         s.closeReversesOpen = flag(closeReversesOpenKey, defaults) ?? s.closeReversesOpen
-        s.shareCurve = flag(shareCurveKey, defaults) ?? s.shareCurve
         s.slowMo = number(slowMoKey, defaults) ?? s.slowMo
-        s.flat = choreography(.flat, s.flat, defaults)
-        s.fanOut = choreography(.fanOut, s.fanOut, defaults)
-        s.fanOutFanIn = choreography(.fanOutFanIn, s.fanOutFanIn, defaults)
         return s
-    }
-
-    private static func choreography(_ v: Variant, _ fallback: Settings.Choreography, _ defaults: UserDefaults) -> Settings.Choreography {
-        Settings.Choreography(
-            arc: number(arcKey(v), defaults) ?? fallback.arc,
-            stagger: (number(staggerKey(v), defaults).map { $0 / 1000 }) ?? fallback.stagger
-        )
     }
 
     /// A stored number, or one passed as a launch argument (a string).
@@ -644,53 +430,21 @@ extension SidebarFoldMotion {
 /// One idle header's part in a run, handed to its `ProjectAccordionHeader`
 /// through the environment (`\.idleFoldHeaderMotion`); nil outside a run.
 struct IdleFoldHeaderMotion: Equatable {
-    var kind: SidebarFoldMotion.Variant.Kind
     var progress: Double
     /// The name and count follow `progress` (an open, or a close reversing
     /// it); false, they leave the moment a close starts.
     var labelsFollowProgress: Bool
-    /// The centre of this header's tile in the fold's stack, in
-    /// `SidebarFoldMotion.space`; nil for a header past the stack, which
-    /// fades in.
-    var stackCenter: CGPoint?
-    /// D: the height its tile drops from, in `SidebarFoldMotion.space`.
-    var dropFromY: CGFloat?
-    var arc: Double
-    /// The stack's covered width for this tile (`IdleProjectsFoldRow.coveredWidth`),
-    /// which the tile's letters let go of as it leaves.
-    var coveredWidth: CGFloat
 
-    var labelReveal: Double { SidebarFoldMotion.labelReveal(progress: progress, opening: labelsFollowProgress) }
+    var labelReveal: Double { SidebarFoldMotion.labelReveal(progress: progress, followsProgress: labelsFollowProgress) }
 
     /// The header at `index` of the fold's `count` projects, `t` seconds
-    /// into `run`. Its timing follows `index`; on A to C its tile flies
-    /// from `stackSlot`, its own project's place in the stack, and a
-    /// header with no slot fades in.
-    static func during(
-        _ run: SidebarFoldMotion.Run, index: Int, count: Int, stackSlot: Int?, stackCenters: [Int: CGPoint], at t: Double
-    ) -> IdleFoldHeaderMotion {
-        let kind = run.settings.variant.kind
-        let slot = kind == .fly ? stackSlot : nil
-        return IdleFoldHeaderMotion(
-            kind: kind,
+    /// into `run`.
+    static func during(_ run: SidebarFoldMotion.Run, index: Int, count: Int, at t: Double) -> IdleFoldHeaderMotion {
+        IdleFoldHeaderMotion(
             progress: run.progress(index: index, count: count, at: t),
-            labelsFollowProgress: run.opening || run.reversesOpen,
-            stackCenter: slot.flatMap { stackCenters[$0] },
-            dropFromY: stackCenters[0].map { $0.y - SidebarFoldMotion.dropRise },
-            arc: run.settings.arc,
-            coveredWidth: slot.map { IdleProjectsFoldRow.coveredWidth(index: $0) } ?? 0
+            labelsFollowProgress: run.opening || run.reversesOpen
         )
     }
-
-    /// The tile's covered width as drawn: the stack's at the start of a
-    /// flight, none on arrival.
-    var coveredLeading: CGFloat? {
-        stackCenter == nil || kind != .fly ? nil : coveredWidth * (1 - SidebarFoldMotion.clamp(progress))
-    }
-
-    /// A travelling tile wears the stack's ring, so it leaves and lands on
-    /// the stack's own edge.
-    var showsRing: Bool { kind == .fly && stackCenter != nil }
 }
 
 private struct IdleFoldHeaderMotionKey: EnvironmentKey {
@@ -704,16 +458,6 @@ extension EnvironmentValues {
     }
 }
 
-/// The stack's tile centres, by place in the stack, in
-/// `SidebarFoldMotion.space`: where a travelling header's tile starts from
-/// and lands back on.
-struct IdleFoldStackCentersKey: PreferenceKey {
-    static let defaultValue: [Int: CGPoint] = [:]
-    static func reduce(value: inout [Int: CGPoint], nextValue: () -> [Int: CGPoint]) {
-        value.merge(nextValue()) { $1 }
-    }
-}
-
 /// Puts one idle header in a run: each frame, its progress into the
 /// environment (`\.idleFoldHeaderMotion`). Outside a run, nothing.
 struct IdleFoldHeaderMotionScope: ViewModifier {
@@ -722,57 +466,33 @@ struct IdleFoldHeaderMotionScope: ViewModifier {
     /// its timing.
     let index: Int
     let count: Int
-    /// Its project's place in the stack (`IdleProjectsFoldRow.stacked`);
-    /// nil for a project the stack doesn't show, whose header fades in.
-    let stackSlot: Int?
-    let stackCenters: [Int: CGPoint]
 
     func body(content: Content) -> some View {
         if let run {
             TimelineView(.animation(paused: run.frozenElapsed != nil)) { context in
-                content.environment(\.idleFoldHeaderMotion, motion(run, at: context.date))
+                content.environment(
+                    \.idleFoldHeaderMotion,
+                    .during(run, index: index, count: count, at: run.elapsed(at: context.date))
+                )
             }
-            // A travelling tile passes over the other headers, first
-            // tile on top, as the stack draws them.
-            .zIndex(run.settings.variant.kind == .fly ? stackSlot.map { Double(IdleProjectsFoldRow.stackLimit - $0) } ?? 0 : 0)
         } else {
             content
         }
     }
-
-    private func motion(_ run: SidebarFoldMotion.Run, at date: Date) -> IdleFoldHeaderMotion {
-        .during(run, index: index, count: count, stackSlot: stackSlot, stackCenters: stackCenters, at: run.elapsed(at: date))
-    }
 }
 
-/// A header's tile in a run (`IdleFoldHeaderMotion`): drawn where the
-/// motion puts it, measured from its own resting place.
-struct IdleFoldTileFlight: ViewModifier {
+/// A header's tile in a run (`IdleFoldHeaderMotion`): fading in where it
+/// rests (`SidebarFoldMotion.place`).
+struct IdleFoldTileFade: ViewModifier {
     @Environment(\.idleFoldHeaderMotion) private var motion
-    @ChromeScheme private var colorScheme
 
     func body(content: Content) -> some View {
         if let motion {
-            GeometryReader { proxy in
-                let frame = proxy.frame(in: .named(SidebarFoldMotion.space))
-                let place = SidebarFoldMotion.place(
-                    motion.kind, progress: motion.progress, rest: CGPoint(x: frame.midX, y: frame.midY),
-                    stack: motion.stackCenter, dropFromY: motion.dropFromY, arc: motion.arc
-                )
-                let ring = IdleProjectsFoldRow.stackRingWidth
-                content
-                    .frame(width: proxy.size.width, height: proxy.size.height)
-                    .background {
-                        if motion.showsRing {
-                            RoundedRectangle(cornerRadius: RailProjectTile.cornerRadius + ring, style: .continuous)
-                                .fill(Color(SidebarColors.background(colorScheme)))
-                                .frame(width: proxy.size.width + ring * 2, height: proxy.size.height + ring * 2)
-                        }
-                    }
-                    .scaleEffect(place.scale)
-                    .opacity(place.opacity)
-                    .offset(place.offset)
-            }
+            let place = SidebarFoldMotion.place(progress: motion.progress)
+            content
+                .scaleEffect(place.scale)
+                .opacity(place.opacity)
+                .offset(place.offset)
         } else {
             content
         }
@@ -780,28 +500,17 @@ struct IdleFoldTileFlight: ViewModifier {
 }
 
 /// A header's name, chevron and count in a run: they rise in over the
-/// last 40% of the tile's travel and leave the moment a close starts; on
-/// D they ride down with the tile (macOS 14+; on 13 they rise in place).
+/// last 40% of its progress and, unless the close reverses the open,
+/// leave the moment a close starts.
 struct IdleFoldLabelReveal: ViewModifier {
     @Environment(\.idleFoldHeaderMotion) private var motion
 
     func body(content: Content) -> some View {
         if let motion {
             let reveal = motion.labelReveal
-            let rise = SidebarFoldMotion.labelRise(reveal)
-            if #available(macOS 14, *), motion.kind == .drop, let from = motion.dropFromY {
-                let p = motion.progress
-                content
-                    .opacity(reveal)
-                    .visualEffect { view, proxy in
-                        let midY = proxy.frame(in: .named(SidebarFoldMotion.space)).midY
-                        return view.offset(y: rise + (from - midY) * (1 - p))
-                    }
-            } else {
-                content
-                    .opacity(reveal)
-                    .offset(y: rise)
-            }
+            content
+                .opacity(reveal)
+                .offset(y: SidebarFoldMotion.labelRise(reveal))
         } else {
             content
         }
