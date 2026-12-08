@@ -754,7 +754,13 @@ class WorkspaceViewContainer: NSView {
     /// Where the browser is on the canvas right now; nil while it is hidden.
     /// Written by `applyBrowserPresentation`, and by the overlay transition
     /// when it collapses a split.
-    private(set) var browserPresentation: BrowserPresentation?
+    private(set) var browserPresentation: BrowserPresentation? {
+        didSet { updateCanvasFocus() }
+    }
+
+    /// Watches the window's first responder, so the canvas focus ring
+    /// follows a click or a keyboard focus move (`updateCanvasFocus`).
+    private var firstResponderObservation: NSKeyValueObservation?
 
     /// Whether the browser is on the canvas at all.
     private var isBrowserVisible: Bool { browserPresentation != nil }
@@ -1010,6 +1016,8 @@ class WorkspaceViewContainer: NSView {
         terminalShadowHost.applyShadow()
         browserShadowHost.applyShadow()
         redlineOverlay.refresh()
+        // A "Canvas focus" dial: the ring redraws at the new values.
+        updateCanvasFocus()
         #endif
     }
 
@@ -1097,7 +1105,12 @@ class WorkspaceViewContainer: NSView {
         NotificationCenter.default.removeObserver(self, name: .workspaceSelectNextProject, object: nil)
         NotificationCenter.default.removeObserver(self, name: .workspaceSelectPreviousProject, object: nil)
 
+        firstResponderObservation = nil
         guard let window = window else { return }
+        // The canvas focus ring follows the keys between the cards.
+        firstResponderObservation = window.observe(\.firstResponder, options: [.new]) { [weak self] _, _ in
+            MainActor.assumeIsolated { self?.updateCanvasFocus() }
+        }
         // Give the coordinator a reference to this view so it can discover
         // the window controller through the responder chain.
         coordinator.containerView = self
@@ -2213,6 +2226,18 @@ class WorkspaceViewContainer: NSView {
         case nil:
             break
         }
+    }
+
+    /// Rings the canvas that holds the keys while the terminal and its
+    /// browser share the canvas (`CanvasFocus`). One canvas on screen, the
+    /// keys elsewhere, or a window that isn't key, draws no ring.
+    private func updateCanvasFocus() {
+        let treatment = CanvasFocusStyle.treatment(
+            focused: CanvasFocus.card(holding: keyHolder),
+            bothCanvasesShown: browserPresentation == .split && window?.isKeyWindow == true
+        )
+        terminalShadowHost.setFocusRing(treatment.terminal)
+        browserShadowHost.setFocusRing(treatment.browser)
     }
 
     /// VoiceOver skips the terminal card while nobody can see it: under a
@@ -3604,6 +3629,7 @@ class WorkspaceViewContainer: NSView {
     // MARK: - Window Focus
 
     @objc private func windowDidResignKey() {
+        updateCanvasFocus()
         // A drag whose mouse-up never arrives (the window lost key mid-drag)
         // ends here, so it can't hold any overlay open later.
         if sidebarDragPointerWidth != nil {
@@ -3681,6 +3707,7 @@ class WorkspaceViewContainer: NSView {
     }
 
     @objc private func windowDidBecomeKey() {
+        updateCanvasFocus()
         // Sidebar smart-sections freeze-on-focus (plan unit 4):
         // freeze the section layout while this window is the user's focus.
         // No-op if already frozen — `freezeSnapshot()` guards against clobber.
@@ -4764,10 +4791,21 @@ private final class CardShadowHostView: NSView {
         applyShadow()
     }
 
+    /// The canvas focus ring this card draws (`CanvasFocus`), or nil.
+    private(set) var focusRing: CanvasFocusRing?
+
+    /// Moves the ring to or off this card, animated on the quick UI spring
+    /// (snaps under Reduce Motion).
+    func setFocusRing(_ ring: CanvasFocusRing?) {
+        guard ring != focusRing else { return }
+        focusRing = ring
+        applyShadow(animated: true)
+    }
+
     /// Also called on a theme change and a live "Canvas" dial change (DEBUG).
     /// The side is the active theme's polarity (the store, not
     /// `effectiveAppearance`, which can lag the forced appearance by a pass).
-    func applyShadow() {
+    func applyShadow(animated: Bool = false) {
         guard let layer else { return }
         let scheme: ColorScheme = ChromeThemeStore.shared.current?.polarity.colorScheme
             ?? (effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? .dark : .light)
@@ -4775,6 +4813,32 @@ private final class CardShadowHostView: NSView {
         layer.shadowRadius = CanvasStyle.shadowRadius(scheme)
         layer.shadowOffset = CanvasStyle.shadowOffset(scheme)
         layer.shadowOpacity = castsShadow ? Float(CanvasStyle.shadowOpacity(scheme)) : 0
+
+        // The focus ring is the layer's border, so it follows the card's
+        // corner. Its colour holds while the width animates to or from 0.
+        if let focusRing {
+            layer.borderColor = CanvasFocusStyle.ringColor(scheme, opacity: focusRing.opacity)
+        }
+        set(layer, \.borderWidth, "borderWidth", to: focusRing?.width ?? 0, animated: animated)
+    }
+
+    /// Sets a layer value, springing from what's on screen when `animated`.
+    private func set<Value: Equatable>(
+        _ target: CALayer, _ property: ReferenceWritableKeyPath<CALayer, Value>, _ keyPath: String,
+        to value: Value, animated: Bool
+    ) {
+        let from = target.presentation()?[keyPath: property] ?? target[keyPath: property]
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        target[keyPath: property] = value
+        CATransaction.commit()
+        guard animated, from != value, let spring = CanvasFocusStyle.animation(keyPath: keyPath) else {
+            target.removeAnimation(forKey: "canvasFocus.\(keyPath)")
+            return
+        }
+        spring.fromValue = from
+        spring.toValue = value
+        target.add(spring, forKey: "canvasFocus.\(keyPath)")
     }
 }
 
@@ -5080,6 +5144,9 @@ extension WorkspaceViewContainer: CaptureScript.Host {
         case .browserSelectTab(let index): manager.switchTab(id: try tab(index))
         case .browserCloseTab(let index): manager.closeTab(id: try tab(index))
         case .browserFocusURL: browserPanelView.navigationBar.focusURLField()
+        case .terminalFocus:
+            guard let terminalKeyTarget else { throw CaptureScript.Failure("terminalFocus: no terminal surface") }
+            window?.makeFirstResponder(terminalKeyTarget)
         case .browserCommitURL:
             let field = browserPanelView.navigationBar.urlField
             guard let editor = field.currentEditor() as? NSTextView else {
