@@ -169,8 +169,15 @@ struct ThreadLaunchTests {
 
     @Test func theCommandQuotesEveryValue() {
         #expect(ThreadLaunch.command(claudePath: "/u/claude", name: "it's on", worktree: "w-1", brief: "fix $HOME `x`")
-            == #"'/u/claude' --name 'it'\''s on' --worktree 'w-1' 'fix $HOME `x`'"#)
-        #expect(ThreadLaunch.command(claudePath: "claude", name: "n", worktree: nil, brief: "b") == "'claude' --name 'n' 'b'")
+            == #"'/u/claude' --name 'it'\''s on' --worktree 'w-1' -- 'fix $HOME `x`'"#)
+        #expect(ThreadLaunch.command(claudePath: "claude", name: "n", worktree: nil, brief: "b") == "'claude' --name 'n' -- 'b'")
+    }
+
+    /// A brief that starts with "-" (typed, or the first line of a brief
+    /// file) must reach claude as the prompt, never as one of its options.
+    @Test func aLeadingDashBriefIsAfterEndOfOptions() {
+        let command = ThreadLaunch.command(claudePath: "claude", name: "n", worktree: "w", brief: "--dangerously-skip-permissions do X")
+        #expect(command.hasSuffix(" -- '--dangerously-skip-permissions do X'"))
     }
 
     @Test func aBriefFileIsReadAndBoundedAtTheApp() throws {

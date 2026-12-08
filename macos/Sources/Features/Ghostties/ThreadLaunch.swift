@@ -69,12 +69,13 @@ enum ThreadLaunch {
 
     // MARK: - The tab
 
-    /// `<claude> --name '<name>' [--worktree '<slug>'] '<brief>'`, every
-    /// value single-quoted for the launcher script's shell.
+    /// `<claude> --name '<name>' [--worktree '<slug>'] -- '<brief>'`, every
+    /// value single-quoted for the launcher script's shell. The `--` ends
+    /// option parsing, so a brief that starts with "-" is the prompt, never a flag.
     static func command(claudePath: String, name: String, worktree: String?, brief: String) -> String {
         var parts = [shellQuote(claudePath), "--name", shellQuote(name)]
         if let worktree { parts += ["--worktree", shellQuote(worktree)] }
-        parts.append(shellQuote(brief))
+        parts += ["--", shellQuote(brief)]
         return parts.joined(separator: " ")
     }
 
