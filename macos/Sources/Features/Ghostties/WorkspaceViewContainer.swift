@@ -3743,7 +3743,15 @@ class WorkspaceViewContainer: NSView {
     }
 
     /// Cmd+W. See `handleSelectNextSession(_:)` for why it's handled here.
+    /// A focused browser with more than one tab closes its selected tab, the
+    /// way its close button does (`BrowserShortcut.closeTarget`).
     @objc private func handleCloseSession(_ notification: Notification) {
+        if let manager = _activeBrowserManager,
+           let tabId = manager.activeTabId,
+           BrowserShortcut.closeTarget(browserHasFocus: browserHasKeyboardFocus, tabCount: manager.tabCount) == .browserTab {
+            manager.closeTab(id: tabId)
+            return
+        }
         coordinator.closeCurrentSessionWithConfirmation()
     }
 
