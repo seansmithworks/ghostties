@@ -604,12 +604,13 @@ enum SidebarIdleFold {
     }
 }
 
-/// The idle fold's row (`SidebarIdleFold`): `[ab][kf][ss][+N] ⌄`, drawn as a
+/// The idle fold's row (`SidebarIdleFold`): `[ab][kf][ss][+N] … ›`, drawn as a
 /// quiet project header: the dimmed tiles of up to three folded projects
 /// (`stacked`), overlapping like a stack of avatars, then a last tile, "+N", for how many
-/// more the fold holds, and its chevron. While a thread behind it needs
-/// the user it ends with a project header's "N need you", in the header's
-/// own ink. On the rail it is the tile alone. Clicking anywhere on it shows
+/// more the fold holds; its chevron sits at the trailing edge, in the
+/// headers' count column. While a thread behind it needs the user, a
+/// project header's "N need you", in the header's own ink, sits just
+/// before the chevron. On the rail it is the tile alone. Clicking anywhere on it shows
 /// or hides the idle projects.
 struct IdleProjectsFoldRow: View {
     /// The rail tile's face, "+N": every project the fold holds, drawn
@@ -764,8 +765,7 @@ struct IdleProjectsFoldRow: View {
             HStack(spacing: 0) {
                 ZStack(alignment: .leading) {
                     if !stack.isEmpty {
-                        // Folded, the stack; open, "N Projects" where it was,
-                        // with the chevron sliding between their ends.
+                        // Folded, the stack; open, "N Projects" where it was.
                         IdleFoldFaceSwapLayout(fraction: face.header) {
                             tileStack(stack, slot: slot, dials: dials, face: face)
                             Text(SidebarIdleFold.openLabel(count: count))
@@ -810,30 +810,35 @@ struct IdleProjectsFoldRow: View {
                         .lineLimit(1)
                         .modifier(MorphLabelFade(element: .names, staggerIndex: staggerIndex))
                 }
-                Image(systemName: "chevron.down")
-                    .font(.icon(10, weight: .bold))
-                    .rotationEffect(.degrees(face.chevronAngle))
-                    .frame(width: ProjectAccordionHeader.chevronWidth)
-                    .padding(.leading, Space.s4)
-                    .modifier(MorphLabelFade(element: .trailingCluster, staggerIndex: staggerIndex))
-                Spacer(minLength: needYouLabel == nil ? 0 : Space.s8)
-                // A project header's trailing label: its type, ink and place.
+                Spacer(minLength: Space.s8)
+                // A project header's "N need you": its type and ink, just
+                // before the chevron.
                 if let needYouLabel {
                     Text(needYouLabel)
                         .typeRamp(.label, .medium)
                         .monospacedDigit()
                         .fixedSize()
-                        .frame(
-                            minWidth: SidebarMorphMetrics.trailingClusterWidth(
-                                resting: ProjectAccordionHeader.countMinWidth, progress: progress
-                            ),
-                            alignment: .trailing
-                        )
                         .foregroundStyle(SidebarColors.secondaryText(colorScheme))
+                        .padding(.trailing, Space.s4)
                         .modifier(MorphLabelFade(element: .trailingCluster, staggerIndex: staggerIndex))
                         .modifier(MorphTrailingClusterRide(metrics: metrics, slack: 0, progress: progress))
                         .layoutPriority(2)
                 }
+                // In the headers' count column: the count's own trailing
+                // frame and ride, so it ends where their counts end.
+                Image(systemName: "chevron.down")
+                    .font(.icon(10, weight: .bold))
+                    .rotationEffect(.degrees(face.chevronAngle))
+                    .frame(
+                        minWidth: SidebarMorphMetrics.trailingClusterWidth(
+                            resting: ProjectAccordionHeader.countMinWidth, progress: progress
+                        ),
+                        alignment: .trailing
+                    )
+                    .redlineFrame(RedlineID.header(SidebarIdleFold.rowId) + ".chevron")
+                    .modifier(MorphLabelFade(element: .trailingCluster, staggerIndex: staggerIndex))
+                    .modifier(MorphTrailingClusterRide(metrics: metrics, slack: 0, progress: progress))
+                    .layoutPriority(2)
             }
         }
         .foregroundStyle(SidebarColors.dimmedProject(colorScheme))

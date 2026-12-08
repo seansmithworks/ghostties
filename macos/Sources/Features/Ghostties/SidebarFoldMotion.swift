@@ -810,8 +810,7 @@ struct IdleFoldLabelReveal: ViewModifier {
 
 /// Lays out the fold row's two faces, the stack and "N Projects", over one
 /// another at their leading edges, `fraction` of the way from the first's
-/// width to the second's, so what follows (the chevron) slides between
-/// them.
+/// width to the second's.
 struct IdleFoldFaceSwapLayout: Layout {
     var fraction: CGFloat
 
