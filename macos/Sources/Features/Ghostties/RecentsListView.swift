@@ -261,15 +261,15 @@ struct RecentsListView: View {
         // pointer, or when the user leaves the window with the pointer
         // resting over the list (`SidebarIdleFold.held`).
         .onChange(of: sidebarMode) { _ in
-            idleFoldHeld = SidebarIdleFold.held(after: .sidebarModeChanged, live: [])
+            setIdleFoldHeld(SidebarIdleFold.held(after: .sidebarModeChanged, live: []))
         }
         .onReceive(NotificationCenter.default.publisher(for: .workspaceSidebarWillMorph)) { note in
             guard note.object as? NSWindow === coordinator.containerView?.window else { return }
-            idleFoldHeld = SidebarIdleFold.held(after: .sidebarModeChanged, live: [])
+            setIdleFoldHeld(SidebarIdleFold.held(after: .sidebarModeChanged, live: []))
         }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { note in
             guard note.object as? NSWindow === coordinator.containerView?.window else { return }
-            idleFoldHeld = SidebarIdleFold.held(after: .windowResignedKey, live: [])
+            setIdleFoldHeld(SidebarIdleFold.held(after: .windowResignedKey, live: []))
         }
     }
 
@@ -405,9 +405,9 @@ struct RecentsListView: View {
             // No project changes sides of the idle fold while the pointer
             // is in the list, so no row moves under it.
             .onHover { inside in
-                idleFoldHeld = SidebarIdleFold.held(
+                setIdleFoldHeld(SidebarIdleFold.held(
                     after: inside ? .pointerEntered : .pointerLeft, live: liveUnfoldedProjects(sections.active)
-                )
+                ))
             }
             // Rows scroll under the floating tray; the inset is where the
             // last one rests, clear of it.
@@ -860,6 +860,15 @@ struct RecentsListView: View {
         #else
         return nil
         #endif
+    }
+
+    /// Holds or releases the idle fold (`SidebarIdleFold.held`), unless a
+    /// capture launch pinned the hold (`captureIdleFoldHeld`): the launch's
+    /// own sidebar-mode change, a resign of key or a pointer crossing the
+    /// list would otherwise release it before the shot.
+    private func setIdleFoldHeld(_ held: Set<UUID>?) {
+        guard Self.captureIdleFoldHeld == nil else { return }
+        idleFoldHeld = held
     }
 
     /// DEBUG capture hook: draws a header's hover state without a pointer,

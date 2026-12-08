@@ -735,6 +735,18 @@ struct IdleProjectsFoldRow: View {
         "Projects with no threads, \(count)" + (SidebarIdleFold.needYouLabel(needYouCount).map { ", \($0)" } ?? "")
     }
 
+    /// The row's sidebar height: a header's (`base`), its first line,
+    /// `firstLine` tall (the stack's tile, or the words' line), centred in
+    /// it as a header's name is. While something in the fold needs you,
+    /// "N need you" hangs a line under that, and the row grows to the next
+    /// 8pt step that holds it: 48 under the words or a 24pt stack, as a
+    /// header does, 56 under a 32pt one.
+    static func height(_ base: CGFloat, firstLine: CGFloat, needYouCount: Int) -> CGFloat {
+        guard needYouCount > 0 else { return base }
+        let bottom = base / 2 + firstLine / 2 + TypeRole.label.lineHeight
+        return max(base, (bottom / Space.s8).rounded(.up) * Space.s8)
+    }
+
     static func accessibilityHint(isExpanded: Bool) -> String {
         isExpanded ? "Hides the idle projects" : "Shows the idle projects"
     }
@@ -755,75 +767,73 @@ struct IdleProjectsFoldRow: View {
         // by frame only while the fold opens or closes.
         TimelineView(.animation(paused: motion == nil || motion?.frozenElapsed != nil)) { context in
             let face = currentFace(at: context.date)
-            HStack(spacing: 0) {
-                ZStack(alignment: .leading) {
-                    if !stack.isEmpty {
-                        // Folded, the stack; open, "N Projects" where it was.
-                        IdleFoldFaceSwapLayout(fraction: face.header) {
-                            tileStack(stack, slot: slot, dials: dials, face: face)
-                            Text(SidebarIdleFold.openLabel(count: count))
-                                .typeRamp(.label, .medium)
+            HStack(alignment: .headerNameCenter, spacing: 0) {
+                // The stack (or the words), and under it "N need you", as
+                // a project header's name and its second line.
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(spacing: 0) {
+                        ZStack(alignment: .leading) {
+                            if !stack.isEmpty {
+                                // Folded, the stack; open, "N Projects" where it was.
+                                IdleFoldFaceSwapLayout(fraction: face.header) {
+                                    tileStack(stack, slot: slot, dials: dials, face: face)
+                                    Text(SidebarIdleFold.openLabel(count: count))
+                                        .typeRamp(.label, .medium)
+                                        .monospacedDigit()
+                                        .lineLimit(1)
+                                        .fixedSize()
+                                        .opacity(face.header)
+                                }
+                                .modifier(MorphLabelFade(element: .names, staggerIndex: staggerIndex))
+                            }
+                            // The rail's tile: the fold's "+N", alone. On the sidebar it
+                            // shows only while there is no stack.
+                            Color.clear
+                                .frame(width: slot, height: slot)
+                                .overlay {
+                                    MorphTileFace(
+                                        progress: progress,
+                                        sizes: (dials.sidebarTileSize, dials.railTileSize),
+                                        textSizes: (
+                                            dials.tileTextSize(rail: false, letters: railFace.count),
+                                            dials.tileTextSize(rail: true, letters: railFace.count)
+                                        ),
+                                        monogram: railFace,
+                                        isEmpty: true,
+                                        isSelectedProject: false,
+                                        redlineID: RedlineID.header(SidebarIdleFold.rowId) + ".tile",
+                                        badgeCount: nil,
+                                        // Nothing covers it, but "+10" and up still
+                                        // shrink to fit the tile.
+                                        coveredLeading: 0
+                                    )
+                                    .modifier(RailOnlyWhen(active: !stack.isEmpty))
+                                }
+                                .modifier(MorphTravel(distance: metrics.tileTravel, progress: progress))
+                        }
+                        .padding(.trailing, dials.sidebarLabelSpacing)
+                        if let words {
+                            Text(words)
+                                .typeRamp(.caption, .medium)
                                 .monospacedDigit()
                                 .lineLimit(1)
-                                .fixedSize()
-                                .opacity(face.header)
+                                .modifier(MorphLabelFade(element: .names, staggerIndex: staggerIndex))
                         }
-                        .modifier(MorphLabelFade(element: .names, staggerIndex: staggerIndex))
                     }
-                    // The rail's tile: the fold's "+N", alone. On the sidebar it
-                    // shows only while there is no stack.
-                    Color.clear
-                        .frame(width: slot, height: slot)
-                        .overlay {
-                            MorphTileFace(
-                                progress: progress,
-                                sizes: (dials.sidebarTileSize, dials.railTileSize),
-                                textSizes: (
-                                    dials.tileTextSize(rail: false, letters: railFace.count),
-                                    dials.tileTextSize(rail: true, letters: railFace.count)
-                                ),
-                                monogram: railFace,
-                                isEmpty: true,
-                                isSelectedProject: false,
-                                redlineID: RedlineID.header(SidebarIdleFold.rowId) + ".tile",
-                                badgeCount: nil,
-                                // Nothing covers it, but "+10" and up still
-                                // shrink to fit the tile.
-                                coveredLeading: 0
-                            )
-                            .modifier(RailOnlyWhen(active: !stack.isEmpty))
-                        }
-                        .modifier(MorphTravel(distance: metrics.tileTravel, progress: progress))
+                    .alignmentGuide(.headerNameCenter) { $0[VerticalAlignment.center] }
+                    if let needYouLabel {
+                        Text(needYouLabel)
+                            .typeRamp(.label, .medium)
+                            .monospacedDigit()
+                            .lineLimit(1)
+                            .foregroundStyle(SidebarColors.secondaryText(colorScheme))
+                            .redlineFrame(RedlineID.header(SidebarIdleFold.rowId) + ".needYou")
+                            .modifier(MorphLabelFade(element: .names, staggerIndex: staggerIndex))
+                    }
                 }
-                .padding(.trailing, dials.sidebarLabelSpacing)
-                if let words {
-                    Text(words)
-                        .typeRamp(.caption, .medium)
-                        .monospacedDigit()
-                        .lineLimit(1)
-                        .modifier(MorphLabelFade(element: .names, staggerIndex: staggerIndex))
-                }
+                // The count column stays empty; the chevron sits in the
+                // headers' chevron column, riding the edge on a morph.
                 Spacer(minLength: ProjectAccordionHeader.countLeadingSpacing)
-                // The headers' trailing columns: "N need you" (the row has
-                // no name line to hang it under) where their counts sit, in
-                // a header's type and ink, then the chevron in their
-                // chevron column. Both ride the edge together on a morph.
-                if let needYouLabel {
-                    Text(needYouLabel)
-                        .typeRamp(.label, .medium)
-                        .monospacedDigit()
-                        .fixedSize()
-                        .frame(
-                            minWidth: SidebarMorphMetrics.trailingClusterWidth(
-                                resting: ProjectAccordionHeader.countMinWidth, progress: progress
-                            ),
-                            alignment: .trailing
-                        )
-                        .foregroundStyle(SidebarColors.secondaryText(colorScheme))
-                        .modifier(MorphLabelFade(element: .trailingCluster, staggerIndex: staggerIndex))
-                        .modifier(MorphTrailingClusterRide(metrics: metrics, slack: 0, progress: progress))
-                        .layoutPriority(2)
-                }
                 Image(systemName: "chevron.down")
                     .font(.icon(10, weight: .bold))
                     .rotationEffect(.degrees(face.chevronAngle))
@@ -840,7 +850,19 @@ struct IdleProjectsFoldRow: View {
         .foregroundStyle(SidebarColors.dimmedProject(colorScheme))
         .padding(.leading, SidebarDialTuning.rowLeadingPadding())
         .padding(.trailing, SidebarDialTuning.rowTrailingPadding())
-        .modifier(MorphHeight(from: dials.sidebarHeaderHeight, to: dials.railHeaderHeight, progress: progress))
+        // The stack holds the headers' name line; "N need you" grows the
+        // row by a line's step below it, as it does a header.
+        .modifier(MorphHeight(
+            from: dials.sidebarHeaderHeight, to: dials.railHeaderHeight, progress: progress,
+            alignment: Alignment(horizontal: .center, vertical: .headerNameCenter)
+        ))
+        .modifier(MorphHeight(
+            from: Self.height(
+                dials.sidebarHeaderHeight, firstLine: stack.isEmpty ? TypeRole.caption.lineHeight : slot,
+                needYouCount: needYouCount
+            ),
+            to: dials.railHeaderHeight, progress: progress, alignment: .top
+        ))
         .redlineFrame(RedlineID.header(SidebarIdleFold.rowId))
         .contentShape(Rectangle())
         .onTapGesture(perform: toggle)
