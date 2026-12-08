@@ -758,7 +758,7 @@ class WorkspaceViewContainer: NSView {
         didSet { updateCanvasFocus() }
     }
 
-    /// Watches the window's first responder, so the canvas-focus treatment
+    /// Watches the window's first responder, so the canvas focus ring
     /// follows a click or a keyboard focus move (`updateCanvasFocus`).
     private var firstResponderObservation: NSKeyValueObservation?
 
@@ -1016,7 +1016,7 @@ class WorkspaceViewContainer: NSView {
         terminalShadowHost.applyShadow()
         browserShadowHost.applyShadow()
         redlineOverlay.refresh()
-        // A "Canvas focus" dial: the new treatment animates in.
+        // A "Canvas focus" dial: the ring redraws at the new values.
         updateCanvasFocus()
         #endif
     }
@@ -1107,7 +1107,7 @@ class WorkspaceViewContainer: NSView {
 
         firstResponderObservation = nil
         guard let window = window else { return }
-        // The canvas-focus treatment follows the keys between the cards.
+        // The canvas focus ring follows the keys between the cards.
         firstResponderObservation = window.observe(\.firstResponder, options: [.new]) { [weak self] _, _ in
             MainActor.assumeIsolated { self?.updateCanvasFocus() }
         }
@@ -2226,16 +2226,16 @@ class WorkspaceViewContainer: NSView {
         }
     }
 
-    /// Marks the canvas that holds the keys while the terminal and its
+    /// Rings the canvas that holds the keys while the terminal and its
     /// browser share the canvas (`CanvasFocus`). One canvas on screen, or
-    /// the keys elsewhere, leaves both cards as they were.
+    /// the keys elsewhere, draws no ring.
     private func updateCanvasFocus() {
         let treatment = CanvasFocusStyle.treatment(
             focused: CanvasFocus.card(holding: keyHolder),
             bothCanvasesShown: browserPresentation == .split
         )
-        terminalShadowHost.setFocusCard(treatment.terminal)
-        browserShadowHost.setFocusCard(treatment.browser)
+        terminalShadowHost.setFocusRing(treatment.terminal)
+        browserShadowHost.setFocusRing(treatment.browser)
     }
 
     /// VoiceOver skips the terminal card while nobody can see it: under a
@@ -4776,33 +4776,15 @@ private final class CardShadowHostView: NSView {
         applyShadow()
     }
 
-    /// The canvas-focus treatment this card draws (`CanvasFocus`): plain
-    /// unless the study is on and both canvases show.
-    private(set) var focusCard = CanvasFocusTreatment.Card.plain
+    /// The canvas focus ring this card draws (`CanvasFocus`), or nil.
+    private(set) var focusRing: CanvasFocusRing?
 
-    /// Fades the card's content for `focusCard.contentOpacity`: the card's
-    /// own fill laid over everything in it, which reads exactly as the
-    /// content at that opacity over the fill. A layer of its own, so the
-    /// card's `alphaValue` (the browser's fade, a concealed terminal) stays
-    /// theirs. Made the first time a card dims; Release never makes it.
-    private var dimLayer: CALayer?
-
-    /// Moves the card to `card`, animated on the quick UI spring (snaps
-    /// under Reduce Motion).
-    func setFocusCard(_ card: CanvasFocusTreatment.Card) {
-        guard card != focusCard else { return }
-        focusCard = card
+    /// Moves the ring to or off this card, animated on the quick UI spring
+    /// (snaps under Reduce Motion).
+    func setFocusRing(_ ring: CanvasFocusRing?) {
+        guard ring != focusRing else { return }
+        focusRing = ring
         applyShadow(animated: true)
-    }
-
-    override func layout() {
-        super.layout()
-        guard let dimLayer, let layer else { return }
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        dimLayer.frame = bounds
-        dimLayer.cornerRadius = layer.cornerRadius
-        CATransaction.commit()
     }
 
     /// Also called on a theme change and a live "Canvas" dial change (DEBUG).
@@ -4815,38 +4797,14 @@ private final class CardShadowHostView: NSView {
         layer.shadowColor = CanvasStyle.shadowColor(scheme)
         layer.shadowRadius = CanvasStyle.shadowRadius(scheme)
         layer.shadowOffset = CanvasStyle.shadowOffset(scheme)
-        let shadowOpacity: Float = castsShadow && focusCard.castsShadow ? Float(CanvasStyle.shadowOpacity(scheme)) : 0
-        set(layer, \.shadowOpacity, "shadowOpacity", to: shadowOpacity, animated: animated)
+        layer.shadowOpacity = castsShadow ? Float(CanvasStyle.shadowOpacity(scheme)) : 0
 
-        // Edge: the colour holds while the width animates to or from 0.
-        let edgeWidth: CGFloat
-        switch focusCard.edge {
-        case .none:
-            edgeWidth = 0
-        case .hairline:
-            edgeWidth = 1 / (window?.backingScaleFactor ?? 2)
-            layer.borderColor = CanvasFocusStyle.hairlineColor(scheme)
-        case .ring(let width):
-            edgeWidth = width
-            layer.borderColor = CanvasFocusStyle.ringColor(scheme)
+        // The focus ring is the layer's border, so it follows the card's
+        // corner. Its colour holds while the width animates to or from 0.
+        if let focusRing {
+            layer.borderColor = CanvasFocusStyle.ringColor(scheme, opacity: focusRing.opacity)
         }
-        set(layer, \.borderWidth, "borderWidth", to: edgeWidth, animated: animated)
-
-        let dim = Float(1 - focusCard.contentOpacity)
-        if dimLayer == nil, dim > 0 {
-            let made = CALayer()
-            made.cornerCurve = .continuous
-            made.opacity = 0
-            // Above every subview's layer, whatever is added later (History).
-            made.zPosition = 1_000
-            made.frame = bounds
-            made.cornerRadius = layer.cornerRadius
-            layer.addSublayer(made)
-            dimLayer = made
-        }
-        guard let dimLayer else { return }
-        dimLayer.backgroundColor = layer.backgroundColor ?? CanvasStyle.background(scheme).cgColor
-        set(dimLayer, \.opacity, "opacity", to: dim, animated: animated)
+        set(layer, \.borderWidth, "borderWidth", to: focusRing?.width ?? 0, animated: animated)
     }
 
     /// Sets a layer value, springing from what's on screen when `animated`.
@@ -5171,6 +5129,9 @@ extension WorkspaceViewContainer: CaptureScript.Host {
         case .browserSelectTab(let index): manager.switchTab(id: try tab(index))
         case .browserCloseTab(let index): manager.closeTab(id: try tab(index))
         case .browserFocusURL: browserPanelView.navigationBar.focusURLField()
+        case .terminalFocus:
+            guard let terminalKeyTarget else { throw CaptureScript.Failure("terminalFocus: no terminal surface") }
+            window?.makeFirstResponder(terminalKeyTarget)
         case .browserCommitURL:
             let field = browserPanelView.navigationBar.urlField
             guard let editor = field.currentEditor() as? NSTextView else {

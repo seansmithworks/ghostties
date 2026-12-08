@@ -4,34 +4,12 @@ import SwiftUI
 import DialkitmacOS
 #endif
 
-// MARK: - Canvas focus (study)
+// MARK: - Canvas focus ring
 //
-// With the terminal and its paired browser side by side, which card has the
-// keys? Three candidate answers, switchable live in a DEBUG build's
-// "Canvas focus" DialKit panel. Release reads no key and ships `.off`: the
-// look the cards had before this study, unchanged.
-
-/// How the focused canvas stands out from the other one.
-enum CanvasFocusMode: String, CaseIterable {
-    /// No treatment: both cards look the same.
-    case off
-    /// A: only the focused card casts the canvas shadow; the other sits flat
-    /// behind a hairline edge.
-    case lift
-    /// B: the other card's content fades.
-    case dim
-    /// C: a ring on the focused card, in the selected session row's ink.
-    case ring
-
-    var label: String {
-        switch self {
-        case .off: "Off"
-        case .lift: "A · Lift follows focus"
-        case .dim: "B · Dim the other"
-        case .ring: "C · Focus ring"
-        }
-    }
-}
+// With the terminal and its paired browser side by side, a ring marks the
+// card that holds the keys, in the selected session row's outline ink.
+// A DEBUG build tunes its width and opacity in the "Canvas focus" DialKit
+// panel; Release reads no key and draws the shipped values.
 
 /// One of the two canvases a thread can show at once.
 enum CanvasFocusCard: Equatable {
@@ -39,64 +17,41 @@ enum CanvasFocusCard: Equatable {
     case browser
 }
 
-/// What each card draws for one focus state.
+/// The focus ring one card draws.
+struct CanvasFocusRing: Equatable {
+    var width: CGFloat
+    var opacity: Double
+}
+
+/// Which card draws the ring: at most one.
 struct CanvasFocusTreatment: Equatable {
-    enum Edge: Equatable {
-        case none
-        /// A one-pixel line where the shadow was (mode A's flat card).
-        case hairline
-        /// The focus ring (mode C), this wide in points.
-        case ring(width: CGFloat)
-    }
+    var terminal: CanvasFocusRing?
+    var browser: CanvasFocusRing?
 
-    struct Card: Equatable {
-        var castsShadow = true
-        var contentOpacity: Double = 1
-        var edge: Edge = .none
-
-        /// Today's card: its shadow, full content, no edge.
-        static let plain = Card()
-    }
-
-    var terminal: Card
-    var browser: Card
-
-    /// Both cards plain: the look with one canvas, with no canvas focused,
-    /// and with the study off.
-    static let unchanged = CanvasFocusTreatment(terminal: .plain, browser: .plain)
+    /// No ring: one canvas on screen, or no canvas focused.
+    static let noRing = CanvasFocusTreatment(terminal: nil, browser: nil)
 }
 
 enum CanvasFocus {
-    static let dimOpacityRange: ClosedRange<Double> = 0.3...1
     static let ringWidthRange: ClosedRange<Double> = 1...3
+    static let ringOpacityRange: ClosedRange<Double> = 0.2...1
 
-    /// The treatment for a focus state. Nothing changes unless both canvases
-    /// are on screen and one of them holds the keys.
+    /// The ring for a focus state: on the focused card, only while both
+    /// canvases are on screen.
     static func treatment(
-        mode: CanvasFocusMode,
         focused: CanvasFocusCard?,
         bothCanvasesShown: Bool,
-        dimOpacity: Double,
-        ringWidth: CGFloat
+        ringWidth: CGFloat,
+        ringOpacity: Double
     ) -> CanvasFocusTreatment {
-        guard bothCanvasesShown, let focused, mode != .off else { return .unchanged }
-        var focusedCard = CanvasFocusTreatment.Card.plain
-        var otherCard = CanvasFocusTreatment.Card.plain
-        switch mode {
-        case .off:
-            break
-        case .lift:
-            otherCard.castsShadow = false
-            otherCard.edge = .hairline
-        case .dim:
-            otherCard.contentOpacity = min(max(dimOpacity, dimOpacityRange.lowerBound), dimOpacityRange.upperBound)
-        case .ring:
-            let width = min(max(Double(ringWidth), ringWidthRange.lowerBound), ringWidthRange.upperBound)
-            focusedCard.edge = .ring(width: CGFloat(width))
-        }
+        guard bothCanvasesShown, let focused else { return .noRing }
+        let ring = CanvasFocusRing(
+            width: CGFloat(min(max(Double(ringWidth), ringWidthRange.lowerBound), ringWidthRange.upperBound)),
+            opacity: min(max(ringOpacity, ringOpacityRange.lowerBound), ringOpacityRange.upperBound)
+        )
         return focused == .terminal
-            ? CanvasFocusTreatment(terminal: focusedCard, browser: otherCard)
-            : CanvasFocusTreatment(terminal: otherCard, browser: focusedCard)
+            ? CanvasFocusTreatment(terminal: ring, browser: nil)
+            : CanvasFocusTreatment(terminal: nil, browser: ring)
     }
 
     /// The canvas the window's first responder is in, if either.
@@ -111,26 +66,13 @@ enum CanvasFocus {
 
 // MARK: - Style
 
-/// The study's values, read through one place. Release returns the shipped
-/// expressions and reads nothing.
+/// The ring's values, read through one place. Release returns the shipped
+/// values and reads nothing.
 enum CanvasFocusStyle {
-    static let defaultDimOpacity: Double = 0.55
     /// The selected session row's outline width (`SelectedRowOutline`).
     static var defaultRingWidth: CGFloat { SelectedRowOutline.strokeWidth }
-
-    static func mode(defaults: UserDefaults = SidebarDialTuning.store) -> CanvasFocusMode {
-        #if DEBUG
-        if let raw = defaults.string(forKey: CanvasFocusTuning.modeKey), let mode = CanvasFocusMode(rawValue: raw) { return mode }
-        #endif
-        return .off
-    }
-
-    static func dimOpacity(defaults: UserDefaults = SidebarDialTuning.store) -> Double {
-        #if DEBUG
-        if let tuned = CanvasFocusTuning.number(CanvasFocusTuning.dimOpacityKey, defaults: defaults) { return tuned }
-        #endif
-        return defaultDimOpacity
-    }
+    /// The selected session row's outline opacity at rest (`SelectedRowMix`).
+    static var defaultRingOpacity: Double { SelectedRowMix.restOutlineOpacity }
 
     static func ringWidth(defaults: UserDefaults = SidebarDialTuning.store) -> CGFloat {
         #if DEBUG
@@ -139,37 +81,36 @@ enum CanvasFocusStyle {
         return defaultRingWidth
     }
 
-    /// The treatment for this window's focus state at the current dials.
+    static func ringOpacity(defaults: UserDefaults = SidebarDialTuning.store) -> Double {
+        #if DEBUG
+        if let tuned = CanvasFocusTuning.number(CanvasFocusTuning.ringOpacityKey, defaults: defaults) { return tuned }
+        #endif
+        return defaultRingOpacity
+    }
+
+    /// The ring for this window's focus state at the current values.
     static func treatment(
         focused: CanvasFocusCard?,
         bothCanvasesShown: Bool,
         defaults: UserDefaults = SidebarDialTuning.store
     ) -> CanvasFocusTreatment {
         CanvasFocus.treatment(
-            mode: mode(defaults: defaults),
             focused: focused,
             bothCanvasesShown: bothCanvasesShown,
-            dimOpacity: dimOpacity(defaults: defaults),
-            ringWidth: ringWidth(defaults: defaults)
+            ringWidth: ringWidth(defaults: defaults),
+            ringOpacity: ringOpacity(defaults: defaults)
         )
     }
 
-    /// The ring's ink: the selected session row's outline, `inkSecondary` at
-    /// its resting opacity (`SelectedRowOutlineShape`).
-    static func ringColor(_ scheme: ColorScheme) -> CGColor {
-        ChromeTheme.active(scheme).inkSecondary
-            .withAlphaComponent(CGFloat(SelectedRowMix.restOutlineOpacity)).cgColor
+    /// The ring's ink: the selected session row's outline, `inkSecondary`
+    /// (`SelectedRowOutlineShape`), at the ring's opacity.
+    static func ringColor(_ scheme: ColorScheme, opacity: Double) -> CGColor {
+        ChromeTheme.active(scheme).inkSecondary.withAlphaComponent(CGFloat(opacity)).cgColor
     }
 
-    /// Mode A's flat card edge: ink at the overlay sidebar panel's stroke
-    /// opacity (`#00000026`), the canvas's one existing card hairline.
-    static func hairlineColor(_ scheme: ColorScheme) -> CGColor {
-        ChromeTheme.active(scheme).ink.withAlphaComponent(CGFloat(0x26) / 255.0).cgColor
-    }
-
-    /// The change between two focus states: the sidebar's quick hover
-    /// response, critically damped (an opacity or colour change never
-    /// overshoots, `SidebarUISpring`). nil under Reduce Motion: it snaps.
+    /// The ring moving between cards: the sidebar's quick hover response,
+    /// critically damped (a colour change never overshoots,
+    /// `SidebarUISpring`). nil under Reduce Motion: it snaps.
     static func animation(
         keyPath: String,
         reduceMotion: Bool = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
@@ -192,11 +133,10 @@ enum CanvasFocusStyle {
 /// DEBUG-only storage behind `CanvasFocusStyle`. Keys live in
 /// `SidebarDialTuning.store`, so "Reset all panels" clears them too.
 enum CanvasFocusTuning {
-    static let modeKey = "ghostties.sidebarDial.canvasFocus.mode"
-    static let dimOpacityKey = "ghostties.sidebarDial.canvasFocus.dimOpacity"
     static let ringWidthKey = "ghostties.sidebarDial.canvasFocus.ringWidth"
+    static let ringOpacityKey = "ghostties.sidebarDial.canvasFocus.ringOpacity"
 
-    static let allKeys: [String] = [modeKey, dimOpacityKey, ringWidthKey]
+    static let allKeys: [String] = [ringWidthKey, ringOpacityKey]
 
     /// A number dial's stored value, or nil while it isn't stored.
     static func number(_ key: String, defaults: UserDefaults) -> Double? {
@@ -210,9 +150,8 @@ enum CanvasFocusTuning {
 
 @available(macOS 14, *)
 struct CanvasFocusDialKitTuningModel: Codable, Equatable {
-    var mode: String
-    var dimOpacity: Double
     var ringWidth: Double
+    var ringOpacity: Double
 }
 
 @available(macOS 14, *)
@@ -226,26 +165,20 @@ enum CanvasFocusDialPanel: FocusedDialPanel {
 
     static func read(_ defaults: UserDefaults) -> Model {
         Model(
-            mode: CanvasFocusStyle.mode(defaults: defaults).rawValue,
-            dimOpacity: CanvasFocusStyle.dimOpacity(defaults: defaults),
-            ringWidth: Double(CanvasFocusStyle.ringWidth(defaults: defaults))
+            ringWidth: Double(CanvasFocusStyle.ringWidth(defaults: defaults)),
+            ringOpacity: CanvasFocusStyle.ringOpacity(defaults: defaults)
         )
     }
 
     static func write(_ defaults: UserDefaults, from old: Model, to new: Model) {
-        if old.mode != new.mode { defaults.set(new.mode, forKey: CanvasFocusTuning.modeKey) }
-        if old.dimOpacity != new.dimOpacity { defaults.set(new.dimOpacity, forKey: CanvasFocusTuning.dimOpacityKey) }
         if old.ringWidth != new.ringWidth { defaults.set(new.ringWidth, forKey: CanvasFocusTuning.ringWidthKey) }
+        if old.ringOpacity != new.ringOpacity { defaults.set(new.ringOpacity, forKey: CanvasFocusTuning.ringOpacityKey) }
     }
 
     static var controls: [DialControl<Model>] {
         [
-            .select(
-                "mode", keyPath: \.mode, label: "Focus treatment",
-                options: CanvasFocusMode.allCases.map { DialOption($0.rawValue, label: $0.label) }
-            ),
-            .slider("dimOpacity", keyPath: \.dimOpacity, label: "B · Other canvas opacity", range: CanvasFocus.dimOpacityRange, step: 0.01),
-            .slider("ringWidth", keyPath: \.ringWidth, label: "C · Ring width", range: CanvasFocus.ringWidthRange, step: 0.25, unit: "pt"),
+            .slider("ringWidth", keyPath: \.ringWidth, label: "Ring width (ships 1)", range: CanvasFocus.ringWidthRange, step: 0.25, unit: "pt"),
+            .slider("ringOpacity", keyPath: \.ringOpacity, label: "Ring opacity (ships 0.4)", range: CanvasFocus.ringOpacityRange, step: 0.01),
         ]
     }
 }
