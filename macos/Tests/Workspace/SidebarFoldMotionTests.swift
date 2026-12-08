@@ -115,20 +115,88 @@ final class SidebarFoldMotionTests: PrivateDefaultsTestCase {
         }
     }
 
-    /// C closes last out, first in: the last tile leaves first.
+    /// C's own close (Reverse of open off) is last out, first in: the last
+    /// tile leaves first.
     func testFanInClosesLastTileFirst() {
-        let p = progresses(run(.fanOutFanIn, opening: false), at: 0.1)
+        let p = progresses(run(.fanOutFanIn, opening: false) { $0.closeReversesOpen = false }, at: 0.1)
         XCTAssertLessThan(p[2], p[1])
         XCTAssertLessThan(p[1], p[0])
     }
 
-    /// A, B, D and E close every tile together.
+    /// A, B, D and E's own close (Reverse of open off) returns every tile
+    /// together.
     func testOtherVariantsCloseTogether() {
         for variant in [Motion.Variant.flat, .fanOut, .dropdown, .fadeSwap] {
-            let p = progresses(run(variant, opening: false), at: 0.05)
+            let p = progresses(run(variant, opening: false) { $0.closeReversesOpen = false }, at: 0.05)
             XCTAssertEqual(p[0], p[1], "\(variant)")
             XCTAssertEqual(p[1], p[2], "\(variant)")
             XCTAssertLessThan(p[0], 1, "\(variant)")
+        }
+    }
+
+    // MARK: Reverse of open
+
+    /// On (the default), every variant's close at `t` is its open at
+    /// `T - t`: each header's progress, its tile's place, scale and
+    /// opacity, its labels' reveal and rise, and the fold row's "N
+    /// Projects", chevron and stack. Same length; last out, first in.
+    func testCloseIsTheOpenPlayedBackwards() {
+        let count = 5
+        let slots: [Int?] = [2, nil, 0, nil, 1]
+        let centers: [Int: CGPoint] = [0: CGPoint(x: 20, y: 400), 1: CGPoint(x: 38, y: 400), 2: CGPoint(x: 56, y: 400)]
+        let rests = (0..<count).map { CGPoint(x: 20, y: 460 + 40 * CGFloat($0)) }
+        for variant in Motion.Variant.allCases {
+            for shareCurve in [false, true] {
+                let open = run(variant, opening: true) { $0.shareCurve = shareCurve }
+                let close = run(variant, opening: false) { $0.shareCurve = shareCurve }
+                XCTAssertTrue(close.reversesOpen)
+                let total = open.duration(count: count)
+                XCTAssertEqual(close.duration(count: count), total, "\(variant)")
+                for step in 0...40 {
+                    let t = total * Double(step) / 40
+                    let label = "\(variant) share \(shareCurve) t \(t)"
+                    XCTAssertEqual(
+                        IdleProjectsFoldRow.Face.during(close, at: t, count: count),
+                        IdleProjectsFoldRow.Face.during(open, at: total - t, count: count), label
+                    )
+                    for index in 0..<count {
+                        let c = IdleFoldHeaderMotion.during(close, index: index, count: count, stackSlot: slots[index], stackCenters: centers, at: t)
+                        let o = IdleFoldHeaderMotion.during(open, index: index, count: count, stackSlot: slots[index], stackCenters: centers, at: total - t)
+                        XCTAssertEqual(c, o, "\(label) header \(index)")
+                        XCTAssertEqual(c.labelReveal, o.labelReveal, "\(label) header \(index)")
+                        XCTAssertEqual(Motion.labelRise(c.labelReveal), Motion.labelRise(o.labelReveal))
+                        func place(_ m: IdleFoldHeaderMotion) -> Motion.Place {
+                            Motion.place(m.kind, progress: m.progress, rest: rests[index], stack: m.stackCenter, dropFromY: m.dropFromY, arc: m.arc)
+                        }
+                        XCTAssertEqual(place(c), place(o), "\(label) header \(index)")
+                    }
+                }
+                // Labels sink out over the close's start, as they rose at the open's end.
+                let early = IdleFoldHeaderMotion.during(close, index: 0, count: count, stackSlot: 2, stackCenters: centers, at: 0)
+                XCTAssertEqual(early.labelReveal, 1, "\(variant)")
+                // Last out, first in.
+                let p = (0..<count).map { close.progress(index: $0, count: count, at: total * 0.5) }
+                XCTAssertLessThanOrEqual(p[count - 1], p[0], "\(variant)")
+            }
+        }
+    }
+
+    /// Off, the close is each variant's own, as before: its curve or spec,
+    /// its length, and labels gone at once.
+    func testReverseOffKeepsEachVariantsOwnClose() {
+        for variant in Motion.Variant.allCases {
+            let close = run(variant, opening: false) { $0.closeReversesOpen = false }
+            XCTAssertFalse(close.reversesOpen)
+            let s = close.settings
+            if let spec = s.spec {
+                XCTAssertEqual(close.duration(count: 3), spec.close, "\(variant)")
+                XCTAssertEqual(close.progress(index: 1, count: 3, at: 0.05), 1 - Motion.Curve.easeOut.value(at: 0.05 / spec.close))
+            } else {
+                let wait = Motion.closeDelay(index: 1, count: 3, step: s.stagger, reversed: variant.staggersClose)
+                XCTAssertEqual(close.progress(index: 1, count: 3, at: 0.1), 1 - s.closeCurve.value(at: 0.1 - wait), "\(variant)")
+            }
+            let m = IdleFoldHeaderMotion.during(close, index: 0, count: 3, stackSlot: 0, stackCenters: [:], at: 0)
+            XCTAssertEqual(m.labelReveal, 0, "\(variant)")
         }
     }
 
@@ -146,9 +214,12 @@ final class SidebarFoldMotionTests: PrivateDefaultsTestCase {
 
     func testDropdownAndFadeSwapRunTheirSpecUnlessSharingTheCurve() {
         XCTAssertEqual(run(.dropdown, opening: true).duration(count: 3), 0.25 + 0.048, accuracy: 1e-9)
-        XCTAssertEqual(run(.dropdown, opening: false).duration(count: 3), 0.15, accuracy: 1e-9)
         XCTAssertEqual(run(.fadeSwap, opening: true).duration(count: 3), 0.18 + 0.04, accuracy: 1e-9)
-        XCTAssertEqual(run(.fadeSwap, opening: false).duration(count: 3), 0.12, accuracy: 1e-9)
+        // Their own close, with Reverse of open off; on, the close is the open's length.
+        let ownClose: (inout Motion.Settings) -> Void = { $0.closeReversesOpen = false }
+        XCTAssertEqual(run(.dropdown, opening: false, configure: ownClose).duration(count: 3), 0.15, accuracy: 1e-9)
+        XCTAssertEqual(run(.fadeSwap, opening: false, configure: ownClose).duration(count: 3), 0.12, accuracy: 1e-9)
+        XCTAssertEqual(run(.fadeSwap, opening: false).duration(count: 3), 0.18 + 0.04, accuracy: 1e-9)
         let shared = run(.fadeSwap, opening: true) { $0.shareCurve = true }
         // The 0.3s ease in-out, staggered by C's 50ms, the widest of A to C.
         XCTAssertEqual(shared.duration(count: 3), 0.3 + 0.08, accuracy: 1e-9)
@@ -182,6 +253,7 @@ final class SidebarFoldMotionTests: PrivateDefaultsTestCase {
         XCTAssertEqual(s.openCurve, .bezier(x1: 0.77, y1: 0, x2: 0.175, y2: 1, duration: 0.3))
         XCTAssertEqual(s.closeCurve, .spring(response: SidebarUISpring.defaultResponse, dampingFraction: 1))
         XCTAssertFalse(s.closeSameAsOpen)
+        XCTAssertTrue(s.closeReversesOpen, "the close is the open backwards unless turned off")
         XCTAssertFalse(s.shareCurve)
         XCTAssertEqual(s.slowMo, 1)
         XCTAssertEqual(s.flat, .init(arc: 0, stagger: 0.015))
@@ -193,10 +265,12 @@ final class SidebarFoldMotionTests: PrivateDefaultsTestCase {
         defaults.set(Motion.Variant.dropdown.rawValue, forKey: Motion.variantKey)
         defaults.set("bezier 0 0 1 1 0.3", forKey: Motion.openCurveKey)
         defaults.set(true, forKey: Motion.closeSameAsOpenKey)
+        defaults.set(false, forKey: Motion.closeReversesOpenKey)
         defaults.set(4.0, forKey: Motion.slowMoKey)
         defaults.set(80.0, forKey: Motion.staggerKey(.fanOut))
         let s = Motion.settings(defaults: defaults)
         XCTAssertEqual(s.variant, .dropdown)
+        XCTAssertFalse(s.closeReversesOpen)
         XCTAssertEqual(s.closeCurve, .bezier(x1: 0, y1: 0, x2: 1, y2: 1, duration: 0.3))
         XCTAssertEqual(s.slowMo, 4)
         XCTAssertEqual(s.fanOut.stagger, 0.08, accuracy: 1e-12)

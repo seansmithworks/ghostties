@@ -9,8 +9,9 @@ import SwiftUI
 /// (`IdleProjectsFoldRow.stacked`). Opening, each of those tiles travels
 /// from its place in the stack to its own project header's tile slot, the row's "N Projects" fades in, the chevron
 /// turns down, and each header's name and count rise in over the last 40%
-/// of its tile's travel. Closing plays it back. How the tiles travel is the
-/// variant:
+/// of its tile's travel. Closing plays it back: by default ("Reverse of
+/// open") the open exactly, backwards in time; with that off, each
+/// variant's own close below. How the tiles travel is the variant:
 ///
 /// - A · Flat: a straight path, a short stagger; the close returns them
 ///   together.
@@ -348,6 +349,10 @@ enum SidebarFoldMotion {
         var open: CurveSetting = .shippedOpen
         var close: CurveSetting = .settle(response: SidebarUISpring.defaultResponse)
         var closeSameAsOpen = false
+        /// The close is the open played backwards in time (`Run.reversesOpen`),
+        /// on every variant: it overrides the close curve, "Same as open"
+        /// and D and E's close timing.
+        var closeReversesOpen = true
         /// D and E run on the open and close curves instead of their spec.
         var shareCurve = false
         var flat = Choreography(arc: Variant.flat.defaultArc, stagger: Variant.flat.defaultStagger)
@@ -416,32 +421,43 @@ enum SidebarFoldMotion {
             frozenElapsed ?? date.timeIntervalSince(start) / max(settings.slowMo, 1)
         }
 
+        /// A close that is the open run backwards: at `t` every header is
+        /// where the open had it at `T - t`, `T` the open's length, so the
+        /// last header out is the first in and the labels sink as they rose.
+        var reversesOpen: Bool { !opening && settings.closeReversesOpen }
+
         /// The header at `index` of `count`'s progress at motion time `t`:
         /// 0 folded, 1 open; a spring may overshoot either way.
         func progress(index: Int, count: Int, at t: Double) -> Double {
+            if reversesOpen { return openProgress(index: index, at: openDuration(count: count) - t) }
+            if opening { return openProgress(index: index, at: t) }
             let s = settings
-            if let spec = s.spec {
-                return opening
-                    ? Curve.easeOut.value(at: (t - delay(index: index, step: spec.stagger)) / spec.open)
-                    : 1 - Curve.easeOut.value(at: t / spec.close)
-            }
-            if opening {
-                return s.openCurve.value(at: t - delay(index: index, step: s.stagger))
-            }
+            if let spec = s.spec { return 1 - Curve.easeOut.value(at: t / spec.close) }
             let wait = closeDelay(index: index, count: count, step: s.stagger, reversed: s.variant.staggersClose)
             return 1 - s.closeCurve.value(at: t - wait)
         }
 
+        /// The open's progress for the header at `index`, `t` seconds in.
+        private func openProgress(index: Int, at t: Double) -> Double {
+            if let spec = settings.spec {
+                return Curve.easeOut.value(at: (t - delay(index: index, step: spec.stagger)) / spec.open)
+            }
+            return settings.openCurve.value(at: t - delay(index: index, step: settings.stagger))
+        }
+
+        /// The open's length for `count` headers.
+        private func openDuration(count: Int) -> Double {
+            let last = max(count - 1, 0)
+            if let spec = settings.spec { return spec.open + delay(index: last, step: spec.stagger) }
+            return settings.openCurve.duration + delay(index: last, step: settings.stagger)
+        }
+
         /// Motion time until each of `count` headers has arrived.
         func duration(count: Int) -> Double {
+            if opening || reversesOpen { return openDuration(count: count) }
             let s = settings
             let last = max(count - 1, 0)
-            if let spec = s.spec {
-                return opening ? spec.open + delay(index: last, step: spec.stagger) : spec.close
-            }
-            if opening {
-                return s.openCurve.duration + delay(index: last, step: s.stagger)
-            }
+            if let spec = s.spec { return spec.close }
             return s.closeCurve.duration + (s.variant.staggersClose ? delay(index: last, step: s.stagger) : 0)
         }
 
@@ -550,6 +566,7 @@ extension SidebarFoldMotion {
     static let openCurveKey = "ghostties.sidebarDial.foldMotion.openCurve"
     static let closeCurveKey = "ghostties.sidebarDial.foldMotion.closeCurve"
     static let closeSameAsOpenKey = "ghostties.sidebarDial.foldMotion.closeSameAsOpen"
+    static let closeReversesOpenKey = "ghostties.sidebarDial.foldMotion.closeReversesOpen"
     static let shareCurveKey = "ghostties.sidebarDial.foldMotion.shareCurve"
     static let slowMoKey = "ghostties.sidebarDial.foldMotion.slowMo"
 
@@ -572,7 +589,7 @@ extension SidebarFoldMotion {
     /// Every key the "Fold motion" panel writes.
     static let allKeys: [String] = [
         variantKey, openCurveKey, closeCurveKey,
-        closeSameAsOpenKey, shareCurveKey, slowMoKey,
+        closeSameAsOpenKey, closeReversesOpenKey, shareCurveKey, slowMoKey,
     ] + travelling.flatMap { [arcKey($0), staggerKey($0)] }
 
     /// The slow-mo choices, as the panel names them.
@@ -588,6 +605,7 @@ extension SidebarFoldMotion {
         if let raw = defaults.string(forKey: openCurveKey), let c = CurveSetting(stored: raw) { s.open = c }
         if let raw = defaults.string(forKey: closeCurveKey), let c = CurveSetting(stored: raw) { s.close = c }
         s.closeSameAsOpen = flag(closeSameAsOpenKey, defaults) ?? s.closeSameAsOpen
+        s.closeReversesOpen = flag(closeReversesOpenKey, defaults) ?? s.closeReversesOpen
         s.shareCurve = flag(shareCurveKey, defaults) ?? s.shareCurve
         s.slowMo = number(slowMoKey, defaults) ?? s.slowMo
         s.flat = choreography(.flat, s.flat, defaults)
@@ -628,7 +646,9 @@ extension SidebarFoldMotion {
 struct IdleFoldHeaderMotion: Equatable {
     var kind: SidebarFoldMotion.Variant.Kind
     var progress: Double
-    var opening: Bool
+    /// The name and count follow `progress` (an open, or a close reversing
+    /// it); false, they leave the moment a close starts.
+    var labelsFollowProgress: Bool
     /// The centre of this header's tile in the fold's stack, in
     /// `SidebarFoldMotion.space`; nil for a header past the stack, which
     /// fades in.
@@ -640,7 +660,7 @@ struct IdleFoldHeaderMotion: Equatable {
     /// which the tile's letters let go of as it leaves.
     var coveredWidth: CGFloat
 
-    var labelReveal: Double { SidebarFoldMotion.labelReveal(progress: progress, opening: opening) }
+    var labelReveal: Double { SidebarFoldMotion.labelReveal(progress: progress, opening: labelsFollowProgress) }
 
     /// The header at `index` of the fold's `count` projects, `t` seconds
     /// into `run`. Its timing follows `index`; on A to C its tile flies
@@ -654,7 +674,7 @@ struct IdleFoldHeaderMotion: Equatable {
         return IdleFoldHeaderMotion(
             kind: kind,
             progress: run.progress(index: index, count: count, at: t),
-            opening: run.opening,
+            labelsFollowProgress: run.opening || run.reversesOpen,
             stackCenter: slot.flatMap { stackCenters[$0] },
             dropFromY: stackCenters[0].map { $0.y - SidebarFoldMotion.dropRise },
             arc: run.settings.arc,

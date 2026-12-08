@@ -27,6 +27,7 @@ struct FoldMotionDialKitTuningModel: Codable, Equatable {
     /// "Custom": read from the curve, never stored.
     var openTemplate: String
     var open: DialTransition
+    var closeReversesOpen: Bool
     var closeSameAsOpen: Bool
     var closeTemplate: String
     var close: DialTransition
@@ -56,6 +57,7 @@ enum FoldMotionDialPanel: FocusedDialPanel {
             slowMo: Motion.slowMoOptions.first { $0.factor == s.slowMo }?.label ?? Motion.slowMoOptions[0].label,
             openTemplate: templateLabel(s.open, defaults),
             open: DialTransition(s.open),
+            closeReversesOpen: s.closeReversesOpen,
             closeSameAsOpen: s.closeSameAsOpen,
             closeTemplate: templateLabel(s.close, defaults),
             close: DialTransition(s.close),
@@ -74,6 +76,7 @@ enum FoldMotionDialPanel: FocusedDialPanel {
         set(Motion.variantKey, old.variant, new.variant, new.variant)
         set(Motion.slowMoKey, old.slowMo, new.slowMo, Motion.slowMoOptions.first { $0.label == new.slowMo }?.factor ?? 1)
         set(Motion.openCurveKey, old.open, new.open, Motion.CurveSetting(new.open).stored)
+        set(Motion.closeReversesOpenKey, old.closeReversesOpen, new.closeReversesOpen, new.closeReversesOpen)
         set(Motion.closeSameAsOpenKey, old.closeSameAsOpen, new.closeSameAsOpen, new.closeSameAsOpen)
         set(Motion.closeCurveKey, old.close, new.close, Motion.CurveSetting(new.close).stored)
         // A template picked writes its curve over the one shown; "Custom"
@@ -133,6 +136,9 @@ enum FoldMotionDialPanel: FocusedDialPanel {
                 .transition("openCurve", keyPath: \.open, label: "Curve"),
             ]),
             .group("close", label: "Close", children: [
+                // On: the open backwards, on every variant; the controls
+                // below it apply only with it off.
+                .toggle("closeReversesOpen", keyPath: \.closeReversesOpen, label: "Reverse of open (overrides close curve)"),
                 .toggle("closeSameAsOpen", keyPath: \.closeSameAsOpen, label: "Same as open"),
                 .select("closeTemplate", keyPath: \.closeTemplate, label: "Template", options: templateOptions),
                 .transition("closeCurve", keyPath: \.close, label: "Curve"),
