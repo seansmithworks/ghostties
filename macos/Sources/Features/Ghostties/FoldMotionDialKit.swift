@@ -23,11 +23,9 @@ struct FoldMotionDialKitTuningModel: Codable, Equatable {
 
     var variant: String
     var slowMo: String
-    var openPreset: String
-    var openDuration: Double
+    var open: DialTransition
     var closeSameAsOpen: Bool
-    var closePreset: String
-    var closeDuration: Double
+    var close: DialTransition
     var shareCurve: Bool
     var flat: Travel
     var fanOut: Travel
@@ -52,11 +50,9 @@ enum FoldMotionDialPanel: FocusedDialPanel {
         return Model(
             variant: s.variant.rawValue,
             slowMo: Motion.slowMoOptions.first { $0.factor == s.slowMo }?.label ?? Motion.slowMoOptions[0].label,
-            openPreset: s.openPreset.rawValue,
-            openDuration: s.openDuration,
+            open: DialTransition(s.open),
             closeSameAsOpen: s.closeSameAsOpen,
-            closePreset: s.closePreset.rawValue,
-            closeDuration: s.closeDuration,
+            close: DialTransition(s.close),
             shareCurve: s.shareCurve,
             flat: travel(s.flat),
             fanOut: travel(s.fanOut),
@@ -71,11 +67,9 @@ enum FoldMotionDialPanel: FocusedDialPanel {
         }
         set(Motion.variantKey, old.variant, new.variant, new.variant)
         set(Motion.slowMoKey, old.slowMo, new.slowMo, Motion.slowMoOptions.first { $0.label == new.slowMo }?.factor ?? 1)
-        set(Motion.openPresetKey, old.openPreset, new.openPreset, new.openPreset)
-        set(Motion.openDurationKey, old.openDuration, new.openDuration, new.openDuration)
+        set(Motion.openCurveKey, old.open, new.open, Motion.CurveSetting(new.open).stored)
         set(Motion.closeSameAsOpenKey, old.closeSameAsOpen, new.closeSameAsOpen, new.closeSameAsOpen)
-        set(Motion.closePresetKey, old.closePreset, new.closePreset, new.closePreset)
-        set(Motion.closeDurationKey, old.closeDuration, new.closeDuration, new.closeDuration)
+        set(Motion.closeCurveKey, old.close, new.close, Motion.CurveSetting(new.close).stored)
         set(Motion.shareCurveKey, old.shareCurve, new.shareCurve, new.shareCurve)
         for (variant, a, b) in [
             (Motion.Variant.flat, old.flat, new.flat),
@@ -96,19 +90,15 @@ enum FoldMotionDialPanel: FocusedDialPanel {
     }
 
     static var controls: [DialControl<Model>] {
-        let presets = Motion.Preset.allCases.map(\.rawValue)
-        return [
+        [
             .select("variant", keyPath: \.variant, label: "Variant", options: Motion.Variant.allCases.map(\.rawValue)),
             .select("slowMo", keyPath: \.slowMo, label: "Slow-mo", options: Motion.slowMoOptions.map(\.label)),
             .group("open", label: "Open", children: [
-                .select("openPreset", keyPath: \.openPreset, label: "Curve", options: presets),
-                // Springs run on the app's fold spring ("UI springs").
-                .slider("openDuration", keyPath: \.openDuration, label: "Duration (eases only)", range: 0.05...1, step: 0.01, unit: "s"),
+                .transition("openCurve", keyPath: \.open, label: "Curve"),
             ]),
             .group("close", label: "Close", children: [
                 .toggle("closeSameAsOpen", keyPath: \.closeSameAsOpen, label: "Same as open"),
-                .select("closePreset", keyPath: \.closePreset, label: "Curve", options: presets),
-                .slider("closeDuration", keyPath: \.closeDuration, label: "Duration (eases only)", range: 0.05...1, step: 0.01, unit: "s"),
+                .transition("closeCurve", keyPath: \.close, label: "Curve"),
             ]),
             // Off: D runs 250/150 ms and E 180/120 ms on ease-out, as specced.
             .toggle("shareCurve", keyPath: \.shareCurve, label: "D and E share the curves"),
@@ -116,6 +106,35 @@ enum FoldMotionDialPanel: FocusedDialPanel {
             travel(.fanOut, \.fanOut),
             travel(.fanOutFanIn, \.fanOutFanIn),
         ]
+    }
+}
+
+/// The panel's curve and the model's, term for term (`SidebarFoldMotion.CurveSetting`).
+@available(macOS 14, *)
+extension DialTransition {
+    init(_ setting: SidebarFoldMotion.CurveSetting) {
+        switch setting {
+        case let .bezier(x1, y1, x2, y2, duration):
+            self = .easing(duration: duration, bezier: DialBezier(x1: x1, y1: y1, x2: x2, y2: y2))
+        case let .spring(duration, bounce):
+            self = .spring(.time(duration: duration, bounce: bounce))
+        case let .physics(stiffness, damping, mass):
+            self = .spring(.physics(stiffness: stiffness, damping: damping, mass: mass))
+        }
+    }
+}
+
+@available(macOS 14, *)
+extension SidebarFoldMotion.CurveSetting {
+    init(_ transition: DialTransition) {
+        switch transition {
+        case let .easing(duration, b):
+            self = .bezier(x1: b.x1, y1: b.y1, x2: b.x2, y2: b.y2, duration: duration)
+        case let .spring(.time(duration, bounce)):
+            self = .spring(duration: duration, bounce: bounce)
+        case let .spring(.physics(stiffness, damping, mass)):
+            self = .physics(stiffness: stiffness, damping: damping, mass: mass)
+        }
     }
 }
 #endif

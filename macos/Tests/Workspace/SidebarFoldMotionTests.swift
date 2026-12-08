@@ -1,3 +1,6 @@
+#if DEBUG
+import DialkitmacOS
+#endif
 import XCTest
 @testable import Ghostty
 
@@ -132,8 +135,10 @@ final class SidebarFoldMotionTests: PrivateDefaultsTestCase {
     func testShippedSettingsAreTheStudysDefaults() {
         let s = Motion.settings(defaults: defaults)
         XCTAssertEqual(s.variant, .fanOutFanIn)
+        XCTAssertEqual(s, Motion.Settings())
+        // Today's curves: the 0.3 s ease in-out, and the app's settle spring.
         XCTAssertEqual(s.openCurve, .bezier(x1: 0.77, y1: 0, x2: 0.175, y2: 1, duration: 0.3))
-        XCTAssertEqual(s.closePreset, .settleApp)
+        XCTAssertEqual(s.closeCurve, .spring(response: SidebarUISpring.defaultResponse, dampingFraction: 1))
         XCTAssertFalse(s.closeSameAsOpen)
         XCTAssertFalse(s.shareCurve)
         XCTAssertEqual(s.slowMo, 1)
@@ -144,7 +149,7 @@ final class SidebarFoldMotionTests: PrivateDefaultsTestCase {
 
     func testDialsAreReadBack() {
         defaults.set(Motion.Variant.dropdown.rawValue, forKey: Motion.variantKey)
-        defaults.set(Motion.Preset.linear.rawValue, forKey: Motion.openPresetKey)
+        defaults.set("bezier 0 0 1 1 0.3", forKey: Motion.openCurveKey)
         defaults.set(true, forKey: Motion.closeSameAsOpenKey)
         defaults.set(4.0, forKey: Motion.slowMoKey)
         defaults.set(80.0, forKey: Motion.staggerKey(.fanOut))
@@ -155,4 +160,109 @@ final class SidebarFoldMotionTests: PrivateDefaultsTestCase {
         XCTAssertEqual(s.fanOut.stagger, 0.08, accuracy: 1e-12)
         XCTAssertEqual(Motion.Run(opening: true, start: Date(), settings: s).wallDuration(count: 1), 0.25 * 4, accuracy: 1e-9)
     }
+
+    /// Untuned, the close follows the "UI springs" fold response, as the
+    /// settle preset did.
+    func testUntunedCloseFollowsTheFoldSpringResponse() {
+        defaults.set(0.45, forKey: SidebarDialTuning.uiSpringResponseKey)
+        XCTAssertEqual(Motion.settings(defaults: defaults).closeCurve, .spring(response: 0.45, dampingFraction: 1))
+    }
+
+    func testCurvesRoundTripThroughTheStore() {
+        let curves: [Motion.CurveSetting] = [
+            .bezier(x1: 0.3, y1: -0.2, x2: 0.6, y2: 1.4, duration: 0.42),
+            .spring(duration: 0.5, bounce: 0.3),
+            .physics(stiffness: 320, damping: 18, mass: 1.5),
+        ]
+        for curve in curves {
+            defaults.set(curve.stored, forKey: Motion.openCurveKey)
+            defaults.set(curve.stored, forKey: Motion.closeCurveKey)
+            let s = Motion.settings(defaults: defaults)
+            XCTAssertEqual(s.open, curve)
+            XCTAssertEqual(s.close, curve)
+        }
+        XCTAssertNil(Motion.CurveSetting(stored: "spring 0.3"))
+        XCTAssertNil(Motion.CurveSetting(stored: "bezier a b c d e"))
+    }
+
+    func testResetClearsTheCurves() {
+        XCTAssertTrue(Motion.allKeys.contains(Motion.openCurveKey))
+        XCTAssertTrue(Motion.allKeys.contains(Motion.closeCurveKey))
+        XCTAssertFalse(Motion.allKeys.contains { $0.hasSuffix("Preset") || $0.hasSuffix("Duration") })
+    }
+
+    // MARK: Springs
+
+    /// A simple spring is DialKit's (2π/d)² stiffness and 2(1 - bounce)√k
+    /// damping, which is Apple's response d and damping fraction 1 - bounce;
+    /// an advanced one reads back to the same spring.
+    func testSpringConversions() {
+        XCTAssertEqual(Motion.CurveSetting.spring(duration: 0.4, bounce: 0.25).curve, .spring(response: 0.4, dampingFraction: 0.75))
+        let k = pow(2 * Double.pi / 0.4, 2)
+        guard case let .spring(response, dampingFraction) = Motion.CurveSetting.physics(stiffness: k, damping: 2 * 0.75 * k.squareRoot(), mass: 1).curve
+        else { return XCTFail("not a spring") }
+        XCTAssertEqual(response, 0.4, accuracy: 1e-12)
+        XCTAssertEqual(dampingFraction, 0.75, accuracy: 1e-12)
+        // Mass slows it: four times the mass, twice the period.
+        guard case let .spring(heavy, _) = Motion.CurveSetting.physics(stiffness: k, damping: 10, mass: 4).curve
+        else { return XCTFail("not a spring") }
+        XCTAssertEqual(heavy, 0.8, accuracy: 1e-12)
+    }
+
+    /// Critically damped, bouncy and overdamped springs all come to rest
+    /// at 1 by their duration; only the bouncy one overshoots.
+    func testSpringsSettleToOne() {
+        let cases: [(Motion.CurveSetting, overshoots: Bool)] = [
+            (.spring(duration: 0.3, bounce: 0), false),
+            (.spring(duration: 0.35, bounce: 0.5), true),
+            (.physics(stiffness: 200, damping: 60, mass: 1), false),
+        ]
+        for (setting, overshoots) in cases {
+            let curve = setting.curve
+            let samples = stride(from: 0.0, through: curve.duration, by: 0.002).map { curve.value(at: $0) }
+            XCTAssertEqual(curve.value(at: curve.duration), 1, accuracy: 0.005, "\(setting)")
+            XCTAssertEqual(curve.value(at: curve.duration + 2), 1, accuracy: 0.005, "\(setting)")
+            XCTAssertEqual(samples.max()! > 1.005, overshoots, "\(setting)")
+            XCTAssertTrue(samples.allSatisfy { $0 >= -1e-9 }, "\(setting)")
+        }
+    }
+
+    /// An overdamped spring creeps in slower than a critical one: the
+    /// critical formula it used to run on arrived too soon.
+    func testOverdampedSpringIsSlowerThanCritical() {
+        let critical = Motion.Curve.spring(response: 0.3, dampingFraction: 1)
+        let over = Motion.Curve.spring(response: 0.3, dampingFraction: 2)
+        XCTAssertLessThan(over.value(at: 0.15), critical.value(at: 0.15))
+        XCTAssertGreaterThan(over.duration, critical.duration)
+        XCTAssertEqual(over.value(at: over.duration), 1, accuracy: 0.005)
+    }
+
+    // MARK: Panel
+
+    #if DEBUG
+    /// The panel shows the shipped curves untouched, and each curve it
+    /// writes, ease or either spring, reads back as written.
+    @MainActor
+    func testPanelCurvesRoundTrip() throws {
+        guard #available(macOS 14, *) else { throw XCTSkip("DialKit is macOS 14+") }
+        typealias Panel = FoldMotionDialPanel
+        let shipped = Panel.read(defaults)
+        XCTAssertEqual(shipped.open, .easing(duration: 0.3, bezier: DialBezier(x1: 0.77, y1: 0, x2: 0.175, y2: 1)))
+        XCTAssertEqual(shipped.close, .spring(.time(duration: SidebarUISpring.defaultResponse, bounce: 0)))
+        for transition: DialTransition in [
+            .easing(duration: 0.55, bezier: DialBezier(x1: 0.2, y1: 0.9, x2: 0.4, y2: 1.2)),
+            .spring(.time(duration: 0.45, bounce: 0.35)),
+            .spring(.physics(stiffness: 260, damping: 22, mass: 1.2)),
+        ] {
+            let old = Panel.read(defaults)
+            var new = old
+            new.open = transition
+            new.close = transition
+            Panel.write(defaults, from: old, to: new)
+            let back = Panel.read(defaults)
+            XCTAssertEqual(back.open, transition)
+            XCTAssertEqual(back.close, transition)
+        }
+    }
+    #endif
 }

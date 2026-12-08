@@ -114,7 +114,7 @@ enum SidebarFoldMotion {
         /// undamped period in seconds, `dampingFraction` 1 never overshoots.
         case spring(response: Double, dampingFraction: Double)
 
-        /// D and E's spec curve, and the "Ease out" preset.
+        /// D and E's spec curve.
         static let easeOut = Curve.bezier(x1: 0.23, y1: 1, x2: 0.32, y2: 1, duration: 1)
 
         /// Progress `t` seconds in: 0 before the start.
@@ -129,7 +129,8 @@ enum SidebarFoldMotion {
         }
 
         /// How long it runs: a bezier's duration, a spring's time to settle
-        /// within 0.5% of its rest.
+        /// within 0.5% of its rest (at most 10 s, for a heavily damped or
+        /// barely damped spring).
         var duration: Double {
             switch self {
             case let .bezier(_, _, _, _, duration):
@@ -137,7 +138,7 @@ enum SidebarFoldMotion {
             case .spring:
                 var last = 0.0
                 var t = 0.0
-                while t < 4 {
+                while t < 10 {
                     if abs(1 - value(at: t)) > 0.005 { last = t }
                     t += 0.005
                 }
@@ -146,33 +147,74 @@ enum SidebarFoldMotion {
         }
     }
 
-    /// The panel's curve presets, open and close alike.
-    enum Preset: String, CaseIterable, Equatable {
-        /// The fold's spring (`SidebarUISpring.fold`): overshoots by the
-        /// "Bounce" dial.
-        case springApp = "Spring (app)"
-        /// The same spring critically damped (`SidebarUISpring.settle`).
-        case settleApp = "Settle (app)"
-        case easeOut = "Ease out"
-        case easeInOut = "Ease in-out"
-        case easeIn = "Ease in"
-        case ease = "Ease"
-        case linear = "Linear"
+    /// A curve as the panel edits it: DialKit's transition, which is an
+    /// ease (any cubic-bezier over a duration) or a spring, in its simple
+    /// (duration and bounce) or advanced (stiffness, damping and mass)
+    /// terms. Kept in those terms so the panel shows what was set; runs as
+    /// a `Curve`.
+    enum CurveSetting: Equatable {
+        case bezier(x1: Double, y1: Double, x2: Double, y2: Double, duration: Double)
+        /// DialKit's simple spring: `duration` is the period, `bounce` 0
+        /// never overshoots.
+        case spring(duration: Double, bounce: Double)
+        /// DialKit's advanced spring.
+        case physics(stiffness: Double, damping: Double, mass: Double)
 
-        /// Springs run on the app's own spring; `duration` only times the
-        /// beziers.
-        var isSpring: Bool { self == .springApp || self == .settleApp }
-
-        func curve(duration: Double, spring: SidebarUISpring.Parameters) -> Curve {
+        /// The curve it runs, in Apple's terms. DialKit resolves a simple
+        /// spring to stiffness (2π/duration)², damping 2(1 - bounce)√k,
+        /// mass 1, which is response `duration`, damping fraction
+        /// `1 - bounce`; an advanced one is response 2π√(m/k), damping
+        /// fraction c/(2√(km)). Out-of-range values are held as DialKit
+        /// holds them, so what runs is what its graph draws.
+        var curve: Curve {
             switch self {
-            case .springApp: .spring(response: spring.safeResponse, dampingFraction: spring.dampingFraction)
-            case .settleApp: .spring(response: spring.safeResponse, dampingFraction: 1)
-            case .easeOut: .bezier(x1: 0.23, y1: 1, x2: 0.32, y2: 1, duration: duration)
-            case .easeInOut: .bezier(x1: 0.77, y1: 0, x2: 0.175, y2: 1, duration: duration)
-            case .easeIn: .bezier(x1: 0.55, y1: 0, x2: 1, y2: 0.45, duration: duration)
-            case .ease: .bezier(x1: 0.25, y1: 0.1, x2: 0.25, y2: 1, duration: duration)
-            case .linear: .bezier(x1: 0, y1: 0, x2: 1, y2: 1, duration: duration)
+            case let .bezier(x1, y1, x2, y2, duration):
+                return .bezier(x1: x1, y1: y1, x2: x2, y2: y2, duration: duration)
+            case let .spring(duration, bounce):
+                let d = duration.isFinite && duration > 0 ? max(duration, 0.1) : 0.1
+                let b = bounce.isFinite ? min(max(bounce, 0), 1) : 0
+                return .spring(response: d, dampingFraction: 1 - b)
+            case let .physics(stiffness, damping, mass):
+                let k = stiffness.isFinite && stiffness > 0 ? stiffness : 1
+                let c = damping.isFinite && damping >= 0 ? damping : 1
+                let m = mass.isFinite && mass > 0 ? mass : 0.1
+                return .spring(response: 2 * Double.pi * (m / k).squareRoot(), dampingFraction: c / (2 * (k * m).squareRoot()))
             }
+        }
+
+        /// As stored: the case's name, then its numbers, space-separated
+        /// (`"bezier 0.77 0 0.175 1 0.3"`), so a launch argument can set it.
+        var stored: String {
+            let parts: [Double]
+            let name: String
+            switch self {
+            case let .bezier(x1, y1, x2, y2, duration): (name, parts) = ("bezier", [x1, y1, x2, y2, duration])
+            case let .spring(duration, bounce): (name, parts) = ("spring", [duration, bounce])
+            case let .physics(stiffness, damping, mass): (name, parts) = ("physics", [stiffness, damping, mass])
+            }
+            return ([name] + parts.map { String($0) }).joined(separator: " ")
+        }
+
+        init?(stored: String) {
+            let words = stored.split(separator: " ")
+            guard let name = words.first else { return nil }
+            let n = words.dropFirst().compactMap { Double($0) }
+            guard n.count == words.count - 1 else { return nil }
+            switch (name, n.count) {
+            case ("bezier", 5): self = .bezier(x1: n[0], y1: n[1], x2: n[2], y2: n[3], duration: n[4])
+            case ("spring", 2): self = .spring(duration: n[0], bounce: n[1])
+            case ("physics", 3): self = .physics(stiffness: n[0], damping: n[1], mass: n[2])
+            default: return nil
+            }
+        }
+
+        /// What the open ships: ease in-out over 0.3 s.
+        static let shippedOpen = CurveSetting.bezier(x1: 0.77, y1: 0, x2: 0.175, y2: 1, duration: 0.3)
+
+        /// What the close ships: the app's settle (`SidebarUISpring.settle`),
+        /// the fold spring's response, critically damped.
+        static func settle(response: Double) -> CurveSetting {
+            .spring(duration: response, bounce: 0)
         }
     }
 
@@ -212,7 +254,13 @@ enum SidebarFoldMotion {
             let wd = w0 * (1 - zeta * zeta).squareRoot()
             return 1 - exp(-zeta * w0 * t) * (cos(wd * t) + (zeta * w0 / wd) * sin(wd * t))
         }
-        return 1 - exp(-w0 * t) * (1 + w0 * t)
+        if zeta - 1 < 1e-6 {
+            return 1 - exp(-w0 * t) * (1 + w0 * t)
+        }
+        // Overdamped: two real roots, both decaying, no overshoot.
+        let s = (zeta * zeta - 1).squareRoot()
+        let r1 = -w0 * (zeta - s), r2 = -w0 * (zeta + s)
+        return 1 - (r2 * exp(r1 * t) - r1 * exp(r2 * t)) / (r2 - r1)
     }
 
     // MARK: Settings
@@ -228,10 +276,8 @@ enum SidebarFoldMotion {
         }
 
         var variant: Variant = .shipped
-        var openPreset: Preset = .easeInOut
-        var openDuration: Double = 0.3
-        var closePreset: Preset = .settleApp
-        var closeDuration: Double = 0.3
+        var open: CurveSetting = .shippedOpen
+        var close: CurveSetting = .settle(response: SidebarUISpring.defaultResponse)
         var closeSameAsOpen = false
         /// D and E run on the open and close curves instead of their spec.
         var shareCurve = false
@@ -240,13 +286,9 @@ enum SidebarFoldMotion {
         var fanOutFanIn = Choreography(arc: Variant.fanOutFanIn.defaultArc, stagger: Variant.fanOutFanIn.defaultStagger)
         /// Plays every run this many times slower, for review.
         var slowMo: Double = 1
-        /// The app's fold spring, which the spring presets run on.
-        var spring = SidebarUISpring.Parameters(response: SidebarUISpring.defaultResponse, bounce: SidebarUISpring.defaultBounce)
 
-        var openCurve: Curve { openPreset.curve(duration: openDuration, spring: spring) }
-        var closeCurve: Curve {
-            closeSameAsOpen ? openCurve : closePreset.curve(duration: closeDuration, spring: spring)
-        }
+        var openCurve: Curve { open.curve }
+        var closeCurve: Curve { closeSameAsOpen ? openCurve : close.curve }
 
         /// The variant's spec, unless D and E share the curves.
         var spec: Spec? { shareCurve ? nil : variant.spec }
@@ -436,10 +478,8 @@ enum SidebarFoldMotion {
 
 extension SidebarFoldMotion {
     static let variantKey = "ghostties.sidebarDial.foldMotion.variant"
-    static let openPresetKey = "ghostties.sidebarDial.foldMotion.openPreset"
-    static let openDurationKey = "ghostties.sidebarDial.foldMotion.openDuration"
-    static let closePresetKey = "ghostties.sidebarDial.foldMotion.closePreset"
-    static let closeDurationKey = "ghostties.sidebarDial.foldMotion.closeDuration"
+    static let openCurveKey = "ghostties.sidebarDial.foldMotion.openCurve"
+    static let closeCurveKey = "ghostties.sidebarDial.foldMotion.closeCurve"
     static let closeSameAsOpenKey = "ghostties.sidebarDial.foldMotion.closeSameAsOpen"
     static let shareCurveKey = "ghostties.sidebarDial.foldMotion.shareCurve"
     static let slowMoKey = "ghostties.sidebarDial.foldMotion.slowMo"
@@ -462,7 +502,7 @@ extension SidebarFoldMotion {
 
     /// Every key the "Fold motion" panel writes.
     static let allKeys: [String] = [
-        variantKey, openPresetKey, openDurationKey, closePresetKey, closeDurationKey,
+        variantKey, openCurveKey, closeCurveKey,
         closeSameAsOpenKey, shareCurveKey, slowMoKey,
     ] + travelling.flatMap { [arcKey($0), staggerKey($0)] }
 
@@ -473,12 +513,11 @@ extension SidebarFoldMotion {
     /// build (or a Dev build nobody has tuned) reads exactly `Settings()`.
     static func settings(defaults: UserDefaults = SidebarDialTuning.store) -> Settings {
         var s = Settings()
-        s.spring = SidebarUISpring.fold.parameters(defaults: defaults)
+        // Untuned, the close follows the "UI springs" panel's fold response.
+        s.close = .settle(response: SidebarUISpring.fold.parameters(defaults: defaults).safeResponse)
         if let raw = defaults.string(forKey: variantKey), let v = Variant(rawValue: raw) { s.variant = v }
-        if let raw = defaults.string(forKey: openPresetKey), let p = Preset(rawValue: raw) { s.openPreset = p }
-        if let raw = defaults.string(forKey: closePresetKey), let p = Preset(rawValue: raw) { s.closePreset = p }
-        s.openDuration = number(openDurationKey, defaults) ?? s.openDuration
-        s.closeDuration = number(closeDurationKey, defaults) ?? s.closeDuration
+        if let raw = defaults.string(forKey: openCurveKey), let c = CurveSetting(stored: raw) { s.open = c }
+        if let raw = defaults.string(forKey: closeCurveKey), let c = CurveSetting(stored: raw) { s.close = c }
         s.closeSameAsOpen = flag(closeSameAsOpenKey, defaults) ?? s.closeSameAsOpen
         s.shareCurve = flag(shareCurveKey, defaults) ?? s.shareCurve
         s.slowMo = number(slowMoKey, defaults) ?? s.slowMo
