@@ -446,6 +446,26 @@ final class SidebarIdleFoldTests: XCTestCase {
         XCTAssertEqual(stacked.map(\.id), ["brukas", "annotie"])
     }
 
+    // MARK: Header columns and lines
+
+    /// Every header and the fold's row share two trailing columns, on the
+    /// 8pt ramp: the count, then the chevron at the edge.
+    func testHeadersShareACountColumnThenAChevronColumn() {
+        XCTAssertEqual(ProjectAccordionHeader.chevronColumnWidth, Space.s16)
+        XCTAssertEqual(ProjectAccordionHeader.chevronColumnGap, Space.s8)
+    }
+
+    /// A header with threads needing the user draws "N need you" as a
+    /// second line, one 8pt step taller on the sidebar; without, one line
+    /// at its old height. The rail's header never grows.
+    func testANeedYouHeaderIsTwoLinesAndOthersOne() {
+        let one = ProjectAccordionHeader.height(.sidebar, needYouCount: 0)
+        XCTAssertEqual(one, ProjectAccordionHeader.height(.sidebar))
+        XCTAssertEqual(ProjectAccordionHeader.height(.sidebar, needYouCount: 2), one + 8)
+        XCTAssertEqual(ProjectAccordionHeader.height(.sidebar, needYouCount: 2).truncatingRemainder(dividingBy: 8), 0)
+        XCTAssertEqual(ProjectAccordionHeader.height(.rail, needYouCount: 2), ProjectAccordionHeader.height(.rail))
+    }
+
     func testStackedTilesOverlapByAUniformFourPoints() {
         XCTAssertEqual(IdleProjectsFoldRow.stackOverlap, 4)
         XCTAssertEqual(IdleProjectsFoldRow.stackRingWidth, 2)

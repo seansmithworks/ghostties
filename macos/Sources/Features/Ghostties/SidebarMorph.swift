@@ -364,6 +364,9 @@ struct MorphHeight: ViewModifier, Animatable {
     var from: CGFloat
     var to: CGFloat
     var progress: CGFloat
+    /// Where the content sits in the frame (a header's "N need you" line
+    /// hangs below its tile's band, `.top`).
+    var alignment: Alignment = .center
 
     var animatableData: CGFloat {
         get { progress }
@@ -371,7 +374,7 @@ struct MorphHeight: ViewModifier, Animatable {
     }
 
     func body(content: Content) -> some View {
-        content.frame(height: SidebarMorphMetrics.lerp(from, to, progress))
+        content.frame(height: SidebarMorphMetrics.lerp(from, to, progress), alignment: alignment)
     }
 }
 

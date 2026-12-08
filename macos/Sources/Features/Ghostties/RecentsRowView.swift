@@ -726,22 +726,22 @@ struct SidebarListRowChrome<Title: View, Glyph: View>: View {
         .allowsHitTesting(!widthModel.isMorphing)
     }
 
-    /// The dispatcher's chevron: the idle fold row's, at the trailing edge
-    /// on the count's own trailing frame and ride. The one place its column
-    /// is set, so it can follow the headers' shared chevron column. A click
-    /// on it folds or unfolds the threads; the rest of the row still
-    /// selects. On the sidebar only: the rail's row is its glyph.
+    /// The dispatcher's chevron: in the headers' shared chevron column
+    /// (`ProjectAccordionHeader.chevronColumnWidth`) at the trailing edge,
+    /// so it lines up under every header's chevron, riding the edge with
+    /// them on a morph. A click on it folds or unfolds the threads; the
+    /// rest of the row still selects. On the sidebar only: the rail's row
+    /// is its glyph.
     private func disclosureChevron(_ disclosure: ThreadDisclosure, metrics: SidebarMorphMetrics, progress: CGFloat) -> some View {
         Image(systemName: "chevron.down")
             .font(.icon(10, weight: .bold))
             .foregroundStyle(SidebarColors.secondaryText(colorScheme))
             .rotationEffect(.degrees(disclosure.isCollapsed ? -90 : 0))
             .frame(
-                minWidth: SidebarMorphMetrics.trailingClusterWidth(
-                    resting: ProjectAccordionHeader.countMinWidth, progress: progress
+                width: SidebarMorphMetrics.trailingClusterWidth(
+                    resting: ProjectAccordionHeader.chevronColumnWidth, progress: progress
                 ),
-                minHeight: ProjectAccordionHeader.countMinWidth,
-                alignment: .trailing
+                height: ProjectAccordionHeader.chevronColumnWidth
             )
             .contentShape(Rectangle())
             .onTapGesture(perform: disclosure.onToggle)

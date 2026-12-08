@@ -168,6 +168,18 @@ final class ThreadOutlineTests: XCTestCase {
         XCTAssertNil(slots[items.last!.id])
         XCTAssertEqual(slots["header-\(switchboard.id.uuidString)"]?.slotCount, 7)
         XCTAssertEqual(SidebarProjectGroupItem.cascade(items, start: 0).rows.count, 7)
+
+        // With a two-line "needs you" header, the header slot grows and the
+        // threads keep their slots under it; "+M more" still takes none.
+        let tall = ProjectAccordionHeader.height(.sidebar, needYouCount: 1)
+        let tallSlots = ProjectDragReflow.slots(groups: groups, items: items) { _ in SessionDragReflow.rowHeight } headerHeight: {
+            $0.projectId == self.switchboard.id ? tall : ProjectAccordionHeader.height(.sidebar)
+        }
+        XCTAssertGreaterThan(tall, ProjectAccordionHeader.height(.sidebar))
+        XCTAssertEqual(tallSlots["header-\(switchboard.id.uuidString)"]?.height, tall)
+        XCTAssertEqual(tallSlots["header-\(switchboard.id.uuidString)"]?.slotCount, 7)
+        XCTAssertEqual(tallSlots[threads[4].id.uuidString].map { [$0.slot, $0.slotCount] }, [6, 7])
+        XCTAssertNil(tallSlots[items.last!.id])
     }
 }
 

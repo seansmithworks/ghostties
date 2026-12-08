@@ -311,7 +311,14 @@ final class SessionRowGlyphSlotTests: XCTestCase {
             // header heights moves the row under it; both are 40 at the
             // defaults (keyframe spec D1), so the row keeps its y.
             let headerGrowth = ProjectAccordionHeader.height(.rail) - ProjectAccordionHeader.height(.sidebar)
-            XCTAssertEqual((e.minY + e.maxY) / 2 + headerGrowth, (r.minY + r.maxY) / 2, accuracy: 0.6, "first session glyph centre (\(appearance))")
+            // On the sidebar a needs-you project's header grows by its
+            // "N need you" line, moving that render's row down; the diff
+            // spans both renders' glyphs, so its centre moves half as far.
+            let needYouLine = ProjectAccordionHeader.height(.sidebar, needYouCount: 1) - ProjectAccordionHeader.height(.sidebar)
+            XCTAssertEqual(
+                (e.minY + e.maxY) / 2 - needYouLine / 2 + headerGrowth, (r.minY + r.maxY) / 2,
+                accuracy: 0.6, "first session glyph centre (\(appearance))"
+            )
         }
     }
 

@@ -624,10 +624,9 @@ enum SidebarIdleFold {
 /// The idle fold's row (`SidebarIdleFold`): `[ab][kf][ss][+N] … ›`, drawn as a
 /// quiet project header: the dimmed tiles of up to three folded projects
 /// (`stacked`), overlapping like a stack of avatars, then a last tile, "+N", for how many
-/// more the fold holds; its chevron sits at the trailing edge, in the
-/// headers' count column. While a thread behind it needs the user, a
-/// project header's "N need you", in the header's own ink, sits just
-/// before the chevron. On the rail it is the tile alone. Clicking anywhere on it shows
+/// more the fold holds; its chevron sits in the headers' chevron column at
+/// the trailing edge. While a thread behind it needs the user, "N need
+/// you", in a header's type and ink, sits in their count column. On the rail it is the tile alone. Clicking anywhere on it shows
 /// or hides the idle projects.
 struct IdleProjectsFoldRow: View {
     /// The rail tile's face, "+N": every project the fold holds, drawn
@@ -827,34 +826,37 @@ struct IdleProjectsFoldRow: View {
                         .lineLimit(1)
                         .modifier(MorphLabelFade(element: .names, staggerIndex: staggerIndex))
                 }
-                Spacer(minLength: Space.s8)
-                // A project header's "N need you": its type and ink, just
-                // before the chevron.
+                Spacer(minLength: ProjectAccordionHeader.countLeadingSpacing)
+                // The headers' trailing columns: "N need you" (the row has
+                // no name line to hang it under) where their counts sit, in
+                // a header's type and ink, then the chevron in their
+                // chevron column. Both ride the edge together on a morph.
                 if let needYouLabel {
                     Text(needYouLabel)
                         .typeRamp(.label, .medium)
                         .monospacedDigit()
                         .fixedSize()
+                        .frame(
+                            minWidth: SidebarMorphMetrics.trailingClusterWidth(
+                                resting: ProjectAccordionHeader.countMinWidth, progress: progress
+                            ),
+                            alignment: .trailing
+                        )
                         .foregroundStyle(SidebarColors.secondaryText(colorScheme))
-                        .padding(.trailing, Space.s4)
                         .modifier(MorphLabelFade(element: .trailingCluster, staggerIndex: staggerIndex))
                         .modifier(MorphTrailingClusterRide(metrics: metrics, slack: 0, progress: progress))
                         .layoutPriority(2)
                 }
-                // In the headers' count column: the count's own trailing
-                // frame and ride, so it ends where their counts end.
                 Image(systemName: "chevron.down")
                     .font(.icon(10, weight: .bold))
                     .rotationEffect(.degrees(face.chevronAngle))
-                    .frame(
-                        minWidth: SidebarMorphMetrics.trailingClusterWidth(
-                            resting: ProjectAccordionHeader.countMinWidth, progress: progress
-                        ),
-                        alignment: .trailing
-                    )
+                    .frame(width: SidebarMorphMetrics.trailingClusterWidth(
+                        resting: ProjectAccordionHeader.chevronColumnWidth, progress: progress
+                    ))
                     .redlineFrame(RedlineID.header(SidebarIdleFold.rowId) + ".chevron")
                     .modifier(MorphLabelFade(element: .trailingCluster, staggerIndex: staggerIndex))
                     .modifier(MorphTrailingClusterRide(metrics: metrics, slack: 0, progress: progress))
+                    .padding(.leading, ProjectAccordionHeader.chevronColumnGap)
                     .layoutPriority(2)
             }
         }
@@ -1023,13 +1025,27 @@ struct ProjectAccordionHeader: View {
         max(baseHeight, RailProjectTile.size(context))
     }
 
+    /// The header's height in `context` for a project with `needYouCount`
+    /// threads needing the user: on the sidebar, one 8pt step taller while
+    /// it draws the "N need you" line under its name (`needYouLineExtra`);
+    /// the rail's header is its tile alone, so never.
+    static func height(_ context: SidebarTileContext, needYouCount: Int) -> CGFloat {
+        height(context) + (context == .sidebar && needYouCount > 0 ? needYouLineExtra : 0)
+    }
+
+    /// How much taller the expanded header grows for its "N need you" line,
+    /// which hangs under the name (the name stays centred on the tile). The
+    /// two lines stack on their 16pt line heights: the name 12 to 28, the
+    /// line 28 to 44, in a 48pt header.
+    static let needYouLineExtra: CGFloat = Space.s8
+
     let name: String
     /// `ProjectMonogram.monograms`' entry for this project.
     var monogram: String = "?"
     let count: Int
     /// How many of the project's sessions genuinely need the user
-    /// (`SessionNeedsYou`): the trailing label reads "N need you" in place
-    /// of `count` while this is above 0.
+    /// (`SessionNeedsYou`): while above 0, a second line under the name
+    /// reads "N need you"; the count column keeps `count`.
     var needYouCount: Int = 0
     let isCollapsed: Bool
     var isEmpty: Bool = false
@@ -1051,9 +1067,13 @@ struct ProjectAccordionHeader: View {
     var onNewThread: (() -> Void)?
     let onToggle: () -> Void
 
-    /// The chevron's frame and the count's minimum, at rest; held through
+    /// The trailing columns every header and the idle fold's row share
+    /// (Sean's "A · Count, then chevron"): the count, right-aligned in its
+    /// column, then the chevron's column at the trailing edge. Held through
     /// the morph (`SidebarMorphMetrics.trailingClusterWidth`).
-    static let chevronWidth: CGFloat = 16
+    static let chevronColumnWidth: CGFloat = Space.s16
+    /// Between the count column and the chevron column.
+    static let chevronColumnGap: CGFloat = Space.s8
     static let countMinWidth: CGFloat = 16
 
     /// The "+" chip's side: the rounded square drawn on hover is also the
@@ -1061,32 +1081,14 @@ struct ProjectAccordionHeader: View {
     static let newThreadChipSize: CGFloat = 24
     /// The "+" glyph's point size (the header's 12pt `label` type).
     static let newThreadGlyphSize: CGFloat = 12
-    /// Clear space between the chip and a "N need you" label beside it.
-    static let newThreadLabelGap: CGFloat = Space.s8
+    /// The least room between the name and the count column.
+    static let countLeadingSpacing: CGFloat = Space.s8
 
-    /// The chip's leading edge, from the trailing label's text edges (the
-    /// text itself, not its 18pt minimum frame). Over a plain count the chip
-    /// is centred on the count, so the "+" glyph lands where the digits
-    /// were; the square may overhang into the trailing padding. Beside a
-    /// "N need you" label it ends one gap before the label, which stays.
-    static func newThreadChipMinX(labelMinX: CGFloat, labelMaxX: CGFloat, needYouCount: Int) -> CGFloat {
-        needYouCount > 0
-            ? labelMinX - newThreadLabelGap - newThreadChipSize
-            : (labelMinX + labelMaxX) / 2 - newThreadChipSize / 2
-    }
-
-    /// The room a "N need you" header keeps free before its label for the
-    /// chip, always, so a long name never truncates further on hover.
-    static func newThreadReserve(needYouCount: Int, canCreate: Bool) -> CGFloat {
-        needYouCount > 0 && canCreate ? newThreadChipSize + newThreadLabelGap : 0
-    }
-
-    /// The least room between the chevron and the trailing label: 8pt, or
-    /// the chip's reserve with 4pt before it (the chevron's own frame
-    /// already stands clear of its glyph).
-    static func trailingLabelSpacing(needYouCount: Int, canCreate: Bool) -> CGFloat {
-        let reserve = newThreadReserve(needYouCount: needYouCount, canCreate: canCreate)
-        return reserve > 0 ? reserve + 4 : 8
+    /// The chip's leading edge, from the count text's edges (the text
+    /// itself, not its minimum frame): centred on the count, so the "+"
+    /// glyph lands where the digits were, clear of the chevron column.
+    static func newThreadChipMinX(labelMinX: CGFloat, labelMaxX: CGFloat) -> CGFloat {
+        (labelMinX + labelMaxX) / 2 - newThreadChipSize / 2
     }
 
     /// The chip shows while the pointer is over the header or the chip has
@@ -1096,9 +1098,9 @@ struct ProjectAccordionHeader: View {
         canCreate && morph <= 0 && (isHovered || isFocused)
     }
 
-    /// The chip takes a plain count's place; a "N need you" label stays.
-    static func hidesCountLabel(showsNewThread: Bool, needYouCount: Int) -> Bool {
-        showsNewThread && needYouCount == 0
+    /// The chip takes the count's place.
+    static func hidesCountLabel(showsNewThread: Bool) -> Bool {
+        showsNewThread
     }
 
     /// The chip's fill: the row's hover tint (`SidebarRowChipBackground`),
@@ -1148,7 +1150,7 @@ struct ProjectAccordionHeader: View {
         // `Button` takes the mouse-down that `.onDrag` needs — the session
         // rows tap the same way. VoiceOver keeps the button trait and gets
         // the click as the default action.
-        HStack(spacing: 0) {
+        HStack(alignment: .headerNameCenter, spacing: 0) {
             // The tile's face only: the whole header is the tap target and
             // the drag handle, so the tile is not a button of its own. Laid
             // out in the sidebar's slot; drawn in a fixed rail-sized square
@@ -1175,27 +1177,31 @@ struct ProjectAccordionHeader: View {
                 }
                 .modifier(MorphTravel(distance: metrics.tileTravel, progress: progress))
                 .padding(.trailing, dials.sidebarLabelSpacing)
-            HStack(spacing: 0) {
-                Text(name.uppercased())
-                    .typeRamp(.caption, .medium)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .redlineFrame(redlineID.map { $0 + ".label" })
-                    .layoutPriority(1)
-                    .modifier(MorphLabelFade(element: .names, staggerIndex: staggerIndex))
-                Image(systemName: "chevron.down")
-                    .font(.icon(10, weight: .bold))
-                    .rotationEffect(.degrees(isCollapsed ? -90 : 0))
-                    .frame(width: SidebarMorphMetrics.trailingClusterWidth(resting: Self.chevronWidth, progress: progress))
-                    .redlineFrame(redlineID.map { $0 + ".chevron" })
-                    .padding(.leading, Space.s4)
-                    .opacity(isEmpty ? 0 : 1)
-                    .modifier(MorphLabelFade(element: .trailingCluster, staggerIndex: staggerIndex))
-                    .modifier(MorphTrailingClusterRide(metrics: metrics, slack: clusterSlack(.chevron), progress: progress))
-                    .background(ClusterEdgeReporter(part: .chevron))
-                Spacer(minLength: Self.trailingLabelSpacing(needYouCount: needYouCount, canCreate: onNewThread != nil))
+            HStack(alignment: .headerNameCenter, spacing: 0) {
+                // "N need you" hangs under the name, which stays centred on
+                // the tile (`headerNameCenter`); the header grows to hold it
+                // (`height(_:needYouCount:)`).
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(name.uppercased())
+                        .typeRamp(.caption, .medium)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .redlineFrame(redlineID.map { $0 + ".label" })
+                        .alignmentGuide(.headerNameCenter) { $0[VerticalAlignment.center] }
+                    if needYouCount > 0 {
+                        Text(SessionNeedsYou.needYouPhrase(needYouCount))
+                            .typeRamp(.label, .medium)
+                            .monospacedDigit()
+                            .lineLimit(1)
+                            .foregroundStyle(SidebarColors.secondaryText(colorScheme))
+                            .redlineFrame(redlineID.map { $0 + ".needYou" })
+                    }
+                }
+                .layoutPriority(1)
+                .modifier(MorphLabelFade(element: .names, staggerIndex: staggerIndex))
+                Spacer(minLength: Self.countLeadingSpacing)
                 // Never squeezed by a long name: it keeps its own width.
-                Text(SessionNeedsYou.headerCountLabel(sessionCount: count, needYou: needYouCount))
+                Text("\(count)")
                     .typeRamp(.label, .medium)
                     .monospacedDigit()
                     .fixedSize()
@@ -1207,16 +1213,27 @@ struct ProjectAccordionHeader: View {
                         minWidth: SidebarMorphMetrics.trailingClusterWidth(resting: Self.countMinWidth, progress: progress),
                         alignment: .trailing
                     )
-                    // The chip takes a plain count's place on hover; a
-                    // "N need you" label stays, with the chip beside it.
-                    .opacity(Self.hidesCountLabel(showsNewThread: showsNewThread, needYouCount: needYouCount) ? 0 : 1)
+                    // The chip takes the count's place on hover.
+                    .opacity(Self.hidesCountLabel(showsNewThread: showsNewThread) ? 0 : 1)
                     .animation(SidebarUISpring.hover.settle(), value: showsNewThread)
                     .modifier(MorphLabelFade(element: .trailingCluster, staggerIndex: staggerIndex))
                     .modifier(MorphTrailingClusterRide(metrics: metrics, slack: clusterSlack(.count), progress: progress))
                     .background(ClusterEdgeReporter(part: .count))
-                    // Sized before the name: the frame's 18pt minimum would
-                    // otherwise let a long name take the room "2 need you"
-                    // draws in, and the two would overlap.
+                    // Sized before the name, so a long name truncates
+                    // rather than overlapping it.
+                    .layoutPriority(2)
+                // The trailing edge: every header's chevron in one column,
+                // kept (blank) on an empty project so its count lines up.
+                Image(systemName: "chevron.down")
+                    .font(.icon(10, weight: .bold))
+                    .rotationEffect(.degrees(isCollapsed ? -90 : 0))
+                    .frame(width: SidebarMorphMetrics.trailingClusterWidth(resting: Self.chevronColumnWidth, progress: progress))
+                    .redlineFrame(redlineID.map { $0 + ".chevron" })
+                    .opacity(isEmpty ? 0 : 1)
+                    .modifier(MorphLabelFade(element: .trailingCluster, staggerIndex: staggerIndex))
+                    .modifier(MorphTrailingClusterRide(metrics: metrics, slack: clusterSlack(.chevron), progress: progress))
+                    .background(ClusterEdgeReporter(part: .chevron))
+                    .padding(.leading, Self.chevronColumnGap)
                     .layoutPriority(2)
             }
             .modifier(IdleFoldLabelReveal())
@@ -1226,7 +1243,17 @@ struct ProjectAccordionHeader: View {
         .foregroundStyle(ink)
         .padding(.leading, SidebarDialTuning.rowLeadingPadding())
         .padding(.trailing, SidebarDialTuning.rowTrailingPadding())
-        .modifier(MorphHeight(from: dials.sidebarHeaderHeight, to: dials.railHeaderHeight, progress: progress))
+        // The tile's band: the tile and the name centred in it.
+        .modifier(MorphHeight(
+            from: dials.sidebarHeaderHeight, to: dials.railHeaderHeight, progress: progress,
+            alignment: Alignment(horizontal: .center, vertical: .headerNameCenter)
+        ))
+        // The "N need you" line's room, below the tile's band; gone on the
+        // rail.
+        .modifier(MorphHeight(
+            from: dials.sidebarHeaderHeight + (needYouCount > 0 ? Self.needYouLineExtra : 0),
+            to: dials.railHeaderHeight, progress: progress, alignment: .top
+        ))
         .contentShape(Rectangle())
         .onTapGesture(perform: onToggle)
         // Mid-morph the header is in flight: no clicks, drags or drops land.
@@ -1269,7 +1296,7 @@ struct ProjectAccordionHeader: View {
                 // `clusterEdges` are measured inside the leading padding;
                 // the count's text ends at its frame's trailing edge.
                 .offset(x: SidebarDialTuning.rowLeadingPadding()
-                    + Self.newThreadChipMinX(labelMinX: maxX - textWidth, labelMaxX: maxX, needYouCount: needYouCount))
+                    + Self.newThreadChipMinX(labelMinX: maxX - textWidth, labelMaxX: maxX))
                 // The rail's header is its tile alone.
                 .allowsHitTesting(progress <= 0 && !widthModel.isMorphing)
                 .accessibilityHidden(progress > 0)
@@ -1278,11 +1305,12 @@ struct ProjectAccordionHeader: View {
         .onHover { isHovered = $0 }
     }
 
-    /// How far `part`'s trailing edge sits inside the count's (0 for the
-    /// count, and until both are measured).
+    /// How far `part`'s trailing edge sits inside the chevron column's,
+    /// the cluster's trailing edge (0 for the chevron, and until both are
+    /// measured).
     private func clusterSlack(_ part: ClusterPart) -> CGFloat {
-        guard let count = clusterEdges[.count], let edge = clusterEdges[part] else { return 0 }
-        return count - edge
+        guard let trailing = clusterEdges[.chevron], let edge = clusterEdges[part] else { return 0 }
+        return trailing - edge
     }
 
     /// `countTextWidth` is a width, not an edge (`CountTextWidthReporter`).
@@ -1325,6 +1353,17 @@ struct ProjectAccordionHeader: View {
     static func accessibilityHint(isEmpty: Bool, isCollapsed: Bool) -> String {
         isEmpty ? "Selects this project" : (isCollapsed ? "Shows this project's sessions" : "Hides this project's sessions")
     }
+}
+
+extension VerticalAlignment {
+    /// A project header's name's centre: the tile, count and chevron line
+    /// up on it, and its band centres on it, with or without the "N need
+    /// you" line under it.
+    private enum HeaderNameCenter: AlignmentID {
+        static func defaultValue(in d: ViewDimensions) -> CGFloat { d[VerticalAlignment.center] }
+    }
+
+    static let headerNameCenter = VerticalAlignment(HeaderNameCenter.self)
 }
 
 // MARK: - Quick create
