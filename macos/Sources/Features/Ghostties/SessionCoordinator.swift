@@ -2627,6 +2627,13 @@ final class SessionCoordinator: ObservableObject {
         return target
     }
 
+    /// A fixture session that ran this launch and stopped
+    /// (`CaptureFixture`'s dispatcher knob): it lands in Inactive.
+    func markStartedThisLaunchForCapture(id: UUID) {
+        guard CaptureFixture.isActive else { return }
+        sessionIdsStartedThisLaunch.insert(id)
+    }
+
     /// `GHOSTTIES_CAPTURE_NEW_TAB`: a new session in `project` takes the
     /// canvas the way `createSession` makes one (running, started this
     /// launch, tagged a new tab), minus the surface.

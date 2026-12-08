@@ -46,6 +46,11 @@ struct RecentsRowView: View, Equatable {
     /// the row shows a browser icon after its status, since the browser has
     /// no row of its own (`PairedBrowserRows`).
     var hasPairedBrowser: Bool = false
+    /// Where the row sits in its project's dispatcher outline
+    /// (`ThreadOutline`): a thread is indented on the guide rail; a
+    /// dispatcher carries a chevron that calls `onToggleThreads`.
+    var thread: ThreadOutline.Role = .flat
+    var onToggleThreads: () -> Void = {}
     let isActive: Bool
     var isEditing: Bool = false
     @Binding var editingName: String
@@ -96,6 +101,7 @@ struct RecentsRowView: View, Equatable {
             && lhs.prompt == rhs.prompt
             && lhs.approvalsEnabled == rhs.approvalsEnabled
             && lhs.hasPairedBrowser == rhs.hasPairedBrowser
+            && lhs.thread == rhs.thread
             && lhs.isActive == rhs.isActive
             && lhs.isEditing == rhs.isEditing
             && lhs.staggerIndex == rhs.staggerIndex
@@ -117,7 +123,9 @@ struct RecentsRowView: View, Equatable {
             redlineID: RedlineID.row(session.id),
             mixID: session.id,
             popover: (session.id, coordinator.sessionPopover),
-            actions: actionLine
+            actions: actionLine,
+            isThreadChild: thread == .child,
+            disclosure: thread.summary.map { ThreadDisclosure(isCollapsed: $0.isCollapsed, onToggle: onToggleThreads) }
         ) {
             if isEditing {
                 TextField("Session name", text: $editingName)
@@ -161,6 +169,7 @@ struct RecentsRowView: View, Equatable {
             actions: SessionRowPromptAccessibility.actions(prompt: prompt, approval: liveApproval, isEditing: isEditing),
             onAnswerInTerminal: onAnswerInTerminal, onApprovalDecision: onApprovalDecision
         ))
+        .modifier(ThreadDisclosureAccessibility(summary: thread.summary, onToggle: onToggleThreads))
         .task(id: prompt?.approvalPrompt) { await expireWhenStale(prompt?.approvalPrompt) }
         // An answer recorded for an earlier prompt is forgotten once the
         // row shows a different one.
@@ -282,6 +291,23 @@ struct RecentsRowView: View, Equatable {
         f.dateFormat = "MMM d"
         return f
     }()
+}
+
+/// A dispatcher row's fold as VoiceOver sees it: the row is one combined
+/// element, so its chevron is a named action and its state a value.
+private struct ThreadDisclosureAccessibility: ViewModifier {
+    let summary: ThreadOutline.Summary?
+    let onToggle: () -> Void
+
+    func body(content: Content) -> some View {
+        if let summary {
+            content
+                .accessibilityValue(summary.isCollapsed ? "threads collapsed, \(summary.label)" : "threads expanded")
+                .accessibilityAction(named: Text(summary.isCollapsed ? "Show threads" : "Hide threads"), onToggle)
+        } else {
+            content
+        }
+    }
 }
 
 // MARK: - Row height
@@ -545,6 +571,14 @@ struct SidebarListRowChrome<Title: View, Glyph: View>: View {
     /// its height in the sidebar and keeps that room on the rail, where
     /// only the glyph shows; the glyph never moves off the title band.
     var actions: SessionRowActionLine? = nil
+    /// A dispatcher's thread (`ThreadOutline`): the row sits
+    /// `ThreadOutline.indent` in from its dispatcher's, the guide rail
+    /// beside it. On the rail the indent closes, so every glyph shares the
+    /// column.
+    var isThreadChild = false
+    /// A dispatcher's chevron, in the headers' count column; nil for every
+    /// other row.
+    var disclosure: ThreadDisclosure? = nil
     @ViewBuilder let title: () -> Title
     /// The status glyph at a given side (the morph's size for this frame).
     @ViewBuilder let glyph: (CGFloat) -> Glyph
@@ -623,6 +657,10 @@ struct SidebarListRowChrome<Title: View, Glyph: View>: View {
                             .modifier(MorphLabelFade(staggerIndex: staggerIndex))
                             .accessibilityHidden(true)
                     }
+
+                    if let disclosure {
+                        disclosureChevron(disclosure, metrics: metrics, progress: progress)
+                    }
                 }
                 // The title band: the glyph and labels centre in it whether or
                 // not an action line follows.
@@ -667,6 +705,14 @@ struct SidebarListRowChrome<Title: View, Glyph: View>: View {
                 )
             }
             .padding(.top, look.height == 1 ? 0 : SidebarDialTuning.rowGap() * (look.height - 1))
+            // Outside the row's tint and outline, so a selected thread's
+            // outline starts at its indent.
+            .padding(.leading, isThreadChild ? ThreadOutline.indent * (1 - min(max(progress, 0), 1)) : 0)
+            .background(alignment: .leading) {
+                if isThreadChild {
+                    ThreadGuideRail().modifier(MorphLabelFade(staggerIndex: staggerIndex))
+                }
+            }
         }
         .contentShape(Rectangle())
         .onHover { isHovered = $0 }
@@ -678,5 +724,31 @@ struct SidebarListRowChrome<Title: View, Glyph: View>: View {
         }
         // Mid-morph the row is in flight: no clicks, drags or drops land.
         .allowsHitTesting(!widthModel.isMorphing)
+    }
+
+    /// The dispatcher's chevron: the idle fold row's, at the trailing edge
+    /// on the count's own trailing frame and ride. The one place its column
+    /// is set, so it can follow the headers' shared chevron column. A click
+    /// on it folds or unfolds the threads; the rest of the row still
+    /// selects. On the sidebar only: the rail's row is its glyph.
+    private func disclosureChevron(_ disclosure: ThreadDisclosure, metrics: SidebarMorphMetrics, progress: CGFloat) -> some View {
+        Image(systemName: "chevron.down")
+            .font(.icon(10, weight: .bold))
+            .foregroundStyle(SidebarColors.secondaryText(colorScheme))
+            .rotationEffect(.degrees(disclosure.isCollapsed ? -90 : 0))
+            .frame(
+                minWidth: SidebarMorphMetrics.trailingClusterWidth(
+                    resting: ProjectAccordionHeader.countMinWidth, progress: progress
+                ),
+                minHeight: ProjectAccordionHeader.countMinWidth,
+                alignment: .trailing
+            )
+            .contentShape(Rectangle())
+            .onTapGesture(perform: disclosure.onToggle)
+            .allowsHitTesting(progress <= 0)
+            .redlineFrame(redlineID + ".chevron")
+            .modifier(MorphLabelFade(element: .trailingCluster, staggerIndex: staggerIndex))
+            .modifier(MorphTrailingClusterRide(metrics: metrics, slack: 0, progress: progress))
+            .accessibilityHidden(true)
     }
 }

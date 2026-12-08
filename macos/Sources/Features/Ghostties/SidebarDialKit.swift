@@ -1647,6 +1647,7 @@ enum SidebarDialInspector {
     private static var canvasCoordinator: FocusedDialKitCoordinator<CanvasDialPanel>?
     private static var terminalTypeCoordinator: FocusedDialKitCoordinator<TerminalTypeDialPanel>?
     private static var foldMotionCoordinator: FocusedDialKitCoordinator<FoldMotionDialPanel>?
+    private static var dispatcherFolderCoordinator: FocusedDialKitCoordinator<DispatcherFolderDialPanel>?
 
     private static var started = false
 
@@ -1661,7 +1662,7 @@ enum SidebarDialInspector {
             WorkspaceStore.shared.objectWillChange.send()
             NotificationCenter.default.post(name: SidebarDialTuning.didChangeNotification, object: nil)
         }
-        // Parked panels: only Fold motion registers by default. Glass &
+        // Parked panels: only Fold motion and Dispatcher folder register by default. Glass &
         // Layout, Sidebar list, Rail, Tray shadow, Colors, Canvas and
         // Terminal Type come back with GHOSTTIES_DIALKIT_PANELS=all set at launch. Their
         // tuned values still apply either way (readers use
@@ -1680,6 +1681,9 @@ enum SidebarDialInspector {
         // The idle fold's open and close (`SidebarFoldMotion`), up for
         // picking: read at each click, so nothing re-renders on a change.
         foldMotionCoordinator = FocusedDialKitCoordinator(defaults: SidebarDialTuning.store, onChange: {})
+        // The dispatcher outline's demo threads (`DispatcherDemo`): drawn
+        // by the list, never stored.
+        dispatcherFolderCoordinator = FocusedDialKitCoordinator(defaults: SidebarDialTuning.store, onChange: onChange)
         DialKitAgent.shared.start(appName: "Ghostties")
     }
 }
