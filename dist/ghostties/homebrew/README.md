@@ -12,16 +12,14 @@ The tap is live. End-user install:
 brew install --cask seansmithworks/tap/ghostties
 ```
 
-## Why it tracks a prerelease
+## Why livecheck keeps prereleases in scope
 
-Ghostties has not cut a stable GitHub release yet — every tag so far,
-including the one this cask is pinned to, is a prerelease. The cask
-deliberately tracks the beta/prerelease channel today rather than waiting for
-a stable tag that doesn't exist. Moving to stable later is a one-line change
-(the `url`/`version` already interpolate from a single `version` string). The
-`livecheck` block is written to include prereleases in its version scan —
-Homebrew's default GitHub livecheck strategies skip prereleases, which would
-otherwise report "no version found."
+Releases through `0.5.0-beta.29` are GitHub prereleases. From `0.6.1` on,
+Ghostties ships plain `0.x.y` releases (no `-beta` label), which GitHub treats
+as normal releases. The `livecheck` block still includes prereleases in its
+version scan, so an old `-beta` tag or a future one is never reported as "no
+version found" (Homebrew's default GitHub strategies skip prereleases). Plain
+tags match its regex too.
 
 ## Keeping it current
 
