@@ -911,6 +911,23 @@ final class SessionCoordinator: ObservableObject {
         ))
     }
 
+    /// Cmd+B and the globe button on a selected terminal: shows that
+    /// thread's paired browser, the one `gt browser open` and Cmd-click use,
+    /// making a blank one the first time. Never adds a second row for a
+    /// thread. Returns false when the selection is not a terminal, so the
+    /// caller keeps its own path.
+    func showPairedBrowserForActiveTerminal() -> Bool {
+        guard let id = activeSessionId, ownsTerminalSession(id) else { return false }
+        if let pairedId = pairedBrowserByTerminal[id], browserManagers[pairedId] != nil {
+            syncBrowserPanelToActiveSession()
+        } else {
+            if case .failed(let response) = openAgentBrowserTarget(sessionId: id, target: .url(Self.defaultBrowserStartURL)) {
+                NSLog("[Browser] Cmd+B could not open the thread's browser: %@", String(describing: response))
+            }
+        }
+        return true
+    }
+
     /// The panel animates open; CEF needs real width before it can render.
     private func waitForBrowserPanelWidth() async {
         if let container = containerView as? WorkspaceViewContainer {

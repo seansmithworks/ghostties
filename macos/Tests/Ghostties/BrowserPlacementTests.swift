@@ -213,6 +213,10 @@ final class BrowserPlacementTests: XCTestCase {
 
     private final class KeyableWindow: NSWindow {
         override var canBecomeKey: Bool { true }
+        /// A hosted test window is never really key (the app isn't active);
+        /// set this to say whether it is.
+        var keyOverride: Bool?
+        override var isKeyWindow: Bool { keyOverride ?? super.isKeyWindow }
     }
 
     /// A container on an off-screen window, its coordinator reading the
@@ -344,6 +348,49 @@ final class BrowserPlacementTests: XCTestCase {
         XCTAssertEqual(container.browserPresentation, .fullCanvas, "nothing else to show: selection and canvas both stay on the browser")
     }
 
+    // MARK: Cmd+B on a terminal thread
+
+    /// Cmd+B on a selected terminal shows that thread's paired browser, the
+    /// one `gt browser open` and Cmd-click use, and closes it on the next
+    /// press. No CEF needed: the pairing is seeded.
+    func testCmdBOnATerminalShowsItsPairedBrowserNotAnotherThreads() {
+        let shell = terminal("shell")
+        let mine = browser("Browser 2", made: .split)
+        let elsewhere = browser("Browser 9", made: .split)
+        let (container, _, store) = host([shell, mine, elsewhere])
+        let coordinator = container.coordinatorForTesting
+        coordinator.seedPairedBrowserForTesting(terminal: shell.id, browser: mine.id)
+        coordinator.focusSession(id: shell.id)
+        container.toggleBrowser()   // focus already shows the pair; close it first
+        XCTAssertNil(container.browserPresentation)
+
+        container.toggleBrowser()
+
+        XCTAssertTrue(container.panelBrowserManagerForTesting === coordinator.browserManagers[mine.id], "Cmd+B showed another thread's browser")
+        XCTAssertEqual(container.browserPresentation, .split)
+        XCTAssertEqual(coordinator.activeSessionId, shell.id, "the selection stays on the terminal")
+        XCTAssertEqual(store.sessions.count, 3, "no new sidebar row")
+
+        container.toggleBrowser()
+        XCTAssertNil(container.browserPresentation, "the next press closes it")
+    }
+
+    /// With no pairing yet, Cmd+B must ask for this thread's browser, never
+    /// borrow a standalone one. (Without CEF the pairing cannot be made, so
+    /// nothing is shown; with CEF it is created. Either way, not `other`.)
+    func testCmdBOnAnUnpairedTerminalNeverBorrowsAStandaloneBrowser() {
+        let shell = terminal("shell")
+        let other = browser("Browser 9", made: .split)
+        let (container, _, _) = host([shell, other])
+        let coordinator = container.coordinatorForTesting
+        coordinator.focusSession(id: shell.id)
+
+        container.toggleBrowser()
+
+        XCTAssertFalse(container.panelBrowserManagerForTesting === coordinator.browserManagers[other.id], "Cmd+B borrowed a browser that is not this thread's")
+        XCTAssertEqual(coordinator.activeSessionId, shell.id)
+    }
+
     // MARK: Keys go back to the terminal
 
     func testTheKeyHandOffTable() {
@@ -391,5 +438,28 @@ final class BrowserPlacementTests: XCTestCase {
 
             XCTAssertTrue(window.firstResponder === surface, "the terminal has the keys again (\(presentation))")
         }
+    }
+
+    /// The focus ring (`CanvasFocus`) is for the window that holds the keys:
+    /// a window that isn't key draws none, and it returns with the keys.
+    func testTheFocusRingShowsOnlyWhileTheWindowIsKey() {
+        let (container, hosted, _) = host()
+        let window = hosted as! KeyableWindow
+        let surface = NSTextView(frame: NSRect(x: 0, y: 0, width: 100, height: 100))
+        container.terminalCardForTesting.addSubview(surface)
+        container.terminalKeyTargetForTesting = surface
+        window.keyOverride = true
+        container.showBrowserContent(pageManager(), bridge: nil, presentation: .split)
+        XCTAssertTrue(window.makeFirstResponder(surface))
+        let ringWidth = { container.cardLayerForTesting?.borderWidth ?? 0 }
+        XCTAssertGreaterThan(ringWidth(), 0, "split, keys in the terminal: the card is ringed")
+
+        window.keyOverride = false
+        NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: window)
+        XCTAssertEqual(ringWidth(), 0, "the window lost key: no ring")
+
+        window.keyOverride = true
+        NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: window)
+        XCTAssertGreaterThan(ringWidth(), 0, "key again: the ring is back")
     }
 }
