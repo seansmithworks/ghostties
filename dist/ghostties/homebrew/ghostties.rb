@@ -1,8 +1,8 @@
 # frozen_string_literal: true
 
 cask "ghostties" do
-  version "0.5.0-beta.28"
-  sha256 "0b12fbd7b523ec3eb21f15aabcabd584619bd0601cee6b504a91b65d99c96c69"
+  version "0.5.0-beta.29"
+  sha256 "608deafd4e4e17fec2603ac03383ce71fcf5d58e2eae3bd97facd4db54ce7dc1"
 
   # Ghostties has not cut a stable release yet — every tag so far, including
   # this one, is a GitHub prerelease. Tracking beta is a deliberate choice,
