@@ -1,4 +1,5 @@
 import Foundation
+import GhosttiesCore
 
 /// Connects `gt browser open` (the Debug gateway's route, or the Release
 /// endpoint's) to the window that owns the asking terminal. The server side is
@@ -18,6 +19,9 @@ enum BrowserAgentControl {
         BrowserAgentGateway.shared.openHandler = { sessionId, target in
             await BrowserAgentControl.open(sessionId: sessionId, target: target)
         }
+        BrowserAgentGateway.shared.threadHandler = { request in
+            await BrowserAgentControl.openThread(request)
+        }
         // The main queue keeps the gateway's order (each call is the whole
         // set, so the last one must land last); a Task hop does not promise it.
         BrowserAgentGateway.shared.onDrivenTargetsChange = { targets in
@@ -28,6 +32,9 @@ enum BrowserAgentControl {
         #else
         BrowserOpenEndpoint.shared.handler = { sessionId, target in
             await BrowserAgentControl.open(sessionId: sessionId, target: target)
+        }
+        BrowserOpenEndpoint.shared.threadHandler = { request in
+            await BrowserAgentControl.openThread(request)
         }
         #endif
     }
@@ -52,6 +59,15 @@ enum BrowserAgentControl {
         guard let coordinator = entries.compactMap(\.coordinator).first(where: { $0.ownsTerminalSession(sessionId) }) else { return false }
         if case .opened = coordinator.openAgentBrowserTarget(sessionId: sessionId, target: .url(url)) { return true }
         return false
+    }
+
+    /// `gt thread`: routes to the window whose terminal asked, which opens
+    /// the thread's tab beside it (`SessionCoordinator.openThread`).
+    static func openThread(_ request: ThreadControl.Request) async -> BrowserAgentHTTP.Response {
+        guard let coordinator = entries.compactMap(\.coordinator).first(where: { $0.ownsTerminalSession(request.callerSessionId) }) else {
+            return .json(404, ["error": "no such terminal session"])
+        }
+        return await coordinator.openThread(request)
     }
 
     /// Routes to the coordinator that owns the terminal `sessionId`.

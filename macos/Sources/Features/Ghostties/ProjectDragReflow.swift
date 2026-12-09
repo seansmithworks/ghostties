@@ -59,9 +59,10 @@ enum ProjectDragReflow {
         let groupIndex = Dictionary(uniqueKeysWithValues: groups.filter { $0.projectId != nil }.enumerated().map { ($1.id, $0) })
         func member(_ item: SidebarProjectGroupItem) -> (group: SidebarProjectGroup, height: CGFloat)? {
             switch item {
-            case .spacer, .idleFold: return nil
+            // "+M more" is no drop target; it adds no slot.
+            case .spacer, .idleFold, .threadMore: return nil
             case .header(let group, _): return (group, headerHeight(group))
-            case .row(let session, let group): return (group, rowHeight(session.id))
+            case .row(let session, let group, _): return (group, rowHeight(session.id))
             }
         }
         var slotCounts: [String: Int] = [:]

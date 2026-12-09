@@ -42,6 +42,7 @@ final class SidebarIdleFoldTests: XCTestCase {
             case .spacer: return "-"
             case .header(let group, _): return group.name
             case .row: return "row"
+            case .threadMore: return "more"
             case .idleFold: return "idle"
             }
         }

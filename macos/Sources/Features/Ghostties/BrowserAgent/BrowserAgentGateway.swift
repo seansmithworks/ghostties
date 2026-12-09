@@ -1,6 +1,7 @@
 #if DEBUG
 import AppKit
 import Foundation
+import GhosttiesCore
 import Network
 
 /// A loopback proxy between agents and the app's browser.
@@ -60,6 +61,14 @@ final class BrowserAgentGateway: @unchecked Sendable {
         set { lock.lock(); _openHandler = newValue; lock.unlock() }
     }
     private var _openHandler: (@Sendable (UUID, AgentBrowserTarget) async -> BrowserAgentHTTP.Response)?
+
+    /// Answers `POST /ghostties/session/open` (`gt thread`). Set by the app
+    /// once a window exists.
+    var threadHandler: ThreadLaunch.Handler? {
+        get { lock.lock(); defer { lock.unlock() }; return _threadHandler }
+        set { lock.lock(); _threadHandler = newValue; lock.unlock() }
+    }
+    private var _threadHandler: ThreadLaunch.Handler?
 
     /// Called with the full set of driven targets whenever it changes (an
     /// agent attached to or let go of a page), on a gateway queue.
@@ -170,6 +179,8 @@ final class BrowserAgentGateway: @unchecked Sendable {
             proxyJSON(path, rewrite: false, respond)
         } else if request.method == "POST", path == "/ghostties/browser/open" {
             openBrowser(request, respond)
+        } else if request.method == "POST", path == ThreadControl.route {
+            openThread(request, respond)
         } else {
             respond(.json(404, ["error": "not found"]))
         }
@@ -234,6 +245,16 @@ final class BrowserAgentGateway: @unchecked Sendable {
             return
         }
         _Concurrency.Task { respond(await handler(sessionId, target)) }
+    }
+
+    /// `gt thread`: the same token as `gt browser open`, then `ThreadLaunch`.
+    private func openThread(_ request: BrowserAgentHTTP.Request, _ respond: @escaping @Sendable (BrowserAgentHTTP.Response) -> Void) {
+        guard request.headers["authorization"] == "Bearer \(token)" else {
+            respond(.json(401, ["error": "missing or wrong token"]))
+            return
+        }
+        let handler = threadHandler
+        _Concurrency.Task { respond(await ThreadLaunch.respond(body: request.body, handler: handler)) }
     }
 
     /// Drops page routes whose page is no longer in `listJSON` (a `/json/list`

@@ -119,7 +119,11 @@ enum SidebarProjectGroupItem: Identifiable {
     /// dragged that group leads the list, and its spacer is the break alone.
     case spacer(groupId: String, height: CGFloat)
     case header(SidebarProjectGroup, isCollapsed: Bool)
-    case row(AgentSession, group: SidebarProjectGroup)
+    /// A thread's row, with its place in its project's dispatcher outline
+    /// (`ThreadOutline`).
+    case row(AgentSession, group: SidebarProjectGroup, thread: ThreadOutline.Role)
+    /// "+M more" under a dispatcher's capped threads (`ThreadOutline`).
+    case threadMore(dispatcherId: UUID, count: Int, group: SidebarProjectGroup)
     /// The idle fold's row (`SidebarIdleFold`): after every listed group,
     /// and before the idle ones while it is expanded.
     case idleFold(SidebarIdleFold.Row)
@@ -152,15 +156,17 @@ enum SidebarProjectGroupItem: Identifiable {
         switch self {
         case .spacer(let groupId, _): return "spacer-\(groupId)"
         case .header(let group, _): return "header-\(group.id)"
-        case .row(let session, _): return session.id.uuidString
+        case .row(let session, _, _): return session.id.uuidString
+        case .threadMore(let dispatcherId, _, _): return "thread-more-\(dispatcherId.uuidString)"
         case .idleFold: return SidebarIdleFold.rowId
         }
     }
 
     static func items(
-        _ groups: [SidebarProjectGroup], collapsed: Set<UUID>, idleFold: SidebarIdleFold.Row? = nil
+        _ groups: [SidebarProjectGroup], collapsed: Set<UUID>, idleFold: SidebarIdleFold.Row? = nil,
+        threads: ThreadOutline.Context = ThreadOutline.Context()
     ) -> [SidebarProjectGroupItem] {
-        items(groups, collapsed: collapsed, pinnedBreakBefore: pinnedBreakGroupId(groups), idleFold: idleFold)
+        items(groups, collapsed: collapsed, pinnedBreakBefore: pinnedBreakGroupId(groups), idleFold: idleFold, threads: threads)
     }
 
     /// `pinnedBreakBefore` is `pinnedBreakGroupId` of the whole list when
@@ -168,10 +174,11 @@ enum SidebarProjectGroupItem: Identifiable {
     /// `idleFold` is the fold's row (`SidebarIdleFold.Arrangement.row`),
     /// with `groups` in the arrangement's order: the row sits one break
     /// below whatever is above it, before its first idle group, or last
-    /// while folded.
+    /// while folded. `threads` nests each project's dispatcher threads
+    /// under their dispatcher (`ThreadOutline`).
     static func items(
         _ groups: [SidebarProjectGroup], collapsed: Set<UUID>, pinnedBreakBefore: String?,
-        idleFold: SidebarIdleFold.Row? = nil
+        idleFold: SidebarIdleFold.Row? = nil, threads: ThreadOutline.Context = ThreadOutline.Context()
     ) -> [SidebarProjectGroupItem] {
         var items: [SidebarProjectGroupItem] = []
         var foldPlaced = false
@@ -197,7 +204,16 @@ enum SidebarProjectGroupItem: Identifiable {
             let isCollapsed = !group.isEmpty && (group.projectId.map(collapsed.contains) ?? false)
             items.append(.header(group, isCollapsed: isCollapsed))
             if !isCollapsed {
-                items += group.sessions.map { .row($0, group: group) }
+                var context = threads
+                context.extras = threads.extras.filter { $0.projectId == group.projectId }
+                for line in ThreadOutline.lines(group.sessions, context: context) {
+                    switch line {
+                    case .session(let session, let role):
+                        items.append(.row(session, group: group, thread: role))
+                    case .more(let dispatcherId, let count):
+                        items.append(.threadMore(dispatcherId: dispatcherId, count: count, group: group))
+                    }
+                }
             }
         }
         if let idleFold, !foldPlaced { placeFold(idleFold) }
@@ -215,12 +231,13 @@ enum SidebarProjectGroupItem: Identifiable {
             case .header(let group, _):
                 groupIds.append(group.id)
                 rowIds.append([])
-            case .row(let session, _):
+            case .row(let session, _, _):
                 if !rowIds.isEmpty { rowIds[rowIds.count - 1].append(session.id) }
             case .idleFold:
                 groupIds.append(SidebarIdleFold.rowId)
                 rowIds.append([])
-            case .spacer:
+            case .spacer, .threadMore:
+                // "+M more" fades with its dispatcher's row.
                 break
             }
         }

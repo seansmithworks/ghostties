@@ -75,7 +75,8 @@ final class SidebarProjectsLayoutTests: XCTestCase {
             switch $0 {
             case .spacer: return "-"
             case .header(let g, let folded): return "\(g.name)\(folded ? "+" : "")"
-            case .row(let s, _): return s.name
+            case .row(let s, _, _): return s.name
+            case .threadMore: return "more"
             case .idleFold: return "idle"
             }
         }
@@ -133,7 +134,8 @@ final class SidebarProjectsLayoutTests: XCTestCase {
                 switch $0 {
                 case .spacer: return "-"
                 case .header(let g, let folded): return "\(g.name)\(folded ? "+" : "")"
-                case .row(let s, _): return s.name
+                case .row(let s, _, _): return s.name
+                case .threadMore: return "more"
                 case .idleFold: return "idle"
                 }
             }
