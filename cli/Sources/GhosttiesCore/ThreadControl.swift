@@ -20,28 +20,27 @@ public enum ThreadControl {
     /// instructions, not a document.
     public static let maxBriefBytes = 256 * 1024
 
+    /// The longest thread name the app accepts, in characters.
+    public static let maxNameLength = 200
+
     /// The message when there is no Ghostties terminal to ask.
     public static let notInTerminalMessage =
         "gt thread needs a Ghostties terminal (GHOSTTIES_SESSION_ID or the app's endpoint is not set); run it inside Ghostties"
-
-    /// The brief: text, or a file the app reads.
-    public enum Brief: Equatable, Sendable {
-        case text(String)
-        case file(String)
-    }
 
     /// One open request, as `gt` sends it and the app parses it.
     public struct Request: Equatable, Sendable {
         /// The calling terminal's `GHOSTTIES_SESSION_ID`.
         public var callerSessionId: UUID
         public var name: String
-        public var brief: Brief
+        /// The brief's text. `gt thread --brief-file` reads the file itself;
+        /// the app never opens a path for a brief.
+        public var brief: String
         /// `claude --worktree <slug>`; nil runs in `cwd` itself.
         public var worktree: String?
         /// Absolute; nil is the caller's project folder.
         public var cwd: String?
 
-        public init(callerSessionId: UUID, name: String, brief: Brief, worktree: String? = nil, cwd: String? = nil) {
+        public init(callerSessionId: UUID, name: String, brief: String, worktree: String? = nil, cwd: String? = nil) {
             self.callerSessionId = callerSessionId
             self.name = name
             self.brief = brief
@@ -49,13 +48,9 @@ public enum ThreadControl {
             self.cwd = cwd
         }
 
-        /// `{"sessionId", "name", "brief" | "briefFile", "worktree"?, "cwd"?}`.
+        /// `{"sessionId", "name", "brief", "worktree"?, "cwd"?}`.
         public func body() throws -> Data {
-            var object: [String: String] = ["sessionId": callerSessionId.uuidString, "name": name]
-            switch brief {
-            case .text(let text): object["brief"] = text
-            case .file(let path): object["briefFile"] = path
-            }
+            var object: [String: String] = ["sessionId": callerSessionId.uuidString, "name": name, "brief": brief]
             if let worktree { object["worktree"] = worktree }
             if let cwd { object["cwd"] = cwd }
             return try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys, .withoutEscapingSlashes])
@@ -69,11 +64,11 @@ public enum ThreadControl {
             guard let caller = (object["sessionId"] as? String).flatMap(UUID.init(uuidString:)) else {
                 return .failure(.usage("sessionId must be the calling terminal's GHOSTTIES_SESSION_ID"))
             }
-            let brief: Brief
-            switch (object["brief"] as? String, object["briefFile"] as? String) {
-            case (let text?, nil): brief = .text(text)
-            case (nil, let path?): brief = .file(path)
-            default: return .failure(.usage("give exactly one of brief or briefFile"))
+            guard object["briefFile"] == nil else {
+                return .failure(.usage("briefFile is not accepted: send the brief as text (gt thread --brief-file reads the file itself)"))
+            }
+            guard let brief = object["brief"] as? String else {
+                return .failure(.usage("a thread needs a brief"))
             }
             let request = Request(
                 callerSessionId: caller,
@@ -90,13 +85,9 @@ public enum ThreadControl {
         public var problem: String? {
             if name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "a thread needs a name" }
             if name.contains(where: \.isNewline) { return "a thread's name is one line" }
-            switch brief {
-            case .text(let text):
-                if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "a thread needs a brief" }
-                if text.utf8.count > ThreadControl.maxBriefBytes { return "the brief is over \(ThreadControl.maxBriefBytes / 1024) KB" }
-            case .file(let path):
-                if !path.hasPrefix("/") { return "briefFile must be an absolute path" }
-            }
+            if name.count > ThreadControl.maxNameLength { return "a thread's name is at most \(ThreadControl.maxNameLength) characters" }
+            if brief.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "a thread needs a brief" }
+            if brief.utf8.count > ThreadControl.maxBriefBytes { return "the brief is over \(ThreadControl.maxBriefBytes / 1024) KB" }
             if let worktree, !ThreadControl.isValidWorktreeSlug(worktree) {
                 return "worktree must be a slug: letters, digits, '.', '_' or '-', not starting with '.' or '-'"
             }
@@ -115,7 +106,8 @@ public enum ThreadControl {
 
     /// The request `gt thread` sends, from its arguments: `briefWords`
     /// (trailing text) or `briefFile`, never both; relative paths resolve
-    /// against `currentDirectory`.
+    /// against `currentDirectory`. A brief file is read here, in the caller's
+    /// own process, and sent as text.
     public static func request(
         callerSessionId: UUID,
         name: String,
@@ -132,13 +124,10 @@ public enum ThreadControl {
             return (expanded as NSString).standardizingPath
         }
         let text = briefWords.joined(separator: " ")
-        let brief: Brief
+        let brief: String
         switch (text.isEmpty, briefFile) {
-        case (false, nil): brief = .text(text)
-        case (true, let file?):
-            let path = absolute(file)
-            guard fileManager.fileExists(atPath: path) else { throw CLIError.notFound("no such brief file: \(path)") }
-            brief = .file(path)
+        case (false, nil): brief = text
+        case (true, let file?): brief = try readBrief(at: absolute(file))
         case (false, _?): throw CLIError.usage("give the brief as text or --brief-file, not both")
         case (true, nil): throw CLIError.usage("a thread needs a brief: trailing text or --brief-file <path>")
         }
@@ -150,6 +139,23 @@ public enum ThreadControl {
         let request = Request(callerSessionId: callerSessionId, name: name, brief: brief, worktree: worktree, cwd: folder)
         if let problem = request.problem { throw CLIError.usage(problem) }
         return request
+    }
+
+    /// The text of the brief file at `path`: a regular file (symlinks
+    /// followed), no larger than `maxBriefBytes`, UTF-8, not blank.
+    static func readBrief(at path: String) throws -> String {
+        let url = URL(fileURLWithPath: path).resolvingSymlinksInPath()
+        guard let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]), values.isRegularFile == true else {
+            throw CLIError.notFound("no such brief file: \(path)")
+        }
+        guard (values.fileSize ?? 0) <= maxBriefBytes else {
+            throw CLIError.usage("the brief file is over \(maxBriefBytes / 1024) KB")
+        }
+        guard let text = try? String(contentsOf: url, encoding: .utf8),
+              !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw CLIError.usage("the brief file is empty or not UTF-8 text")
+        }
+        return text
     }
 
     /// The HTTP request for `request` over `connection`.

@@ -55,16 +55,27 @@ enum ThreadLaunch {
               let project = store.projects.first(where: { $0.id == caller.projectId }) else {
             return .refused(.json(404, ["error": "no such terminal session"]))
         }
-        let brief: String
-        switch briefText(request.brief) {
-        case .success(let text): brief = text
-        case .failure(let error): return .refused(.json(400, ["error": message(error)]))
-        }
         var template = store.templates.first(where: { $0.id == AgentTemplate.claudeCode.id }) ?? AgentTemplate.claudeCode
-        if let cwd = request.cwd { template.workingDirectory = cwd }
+        if let cwd = request.cwd {
+            guard let folder = homeFolder(cwd) else {
+                return .refused(.json(400, ["error": "cwd must be an existing folder inside your home folder: \(cwd)"]))
+            }
+            template.workingDirectory = folder
+        }
         let dispatcherId = ThreadOutline.parentId(forChildOpenedBy: caller)
         let session = store.addSession(name: request.name, templateId: template.id, projectId: project.id, parentSessionId: dispatcherId)
-        return .ready(Prepared(session: session, project: project, template: template, dispatcherId: dispatcherId, brief: brief))
+        return .ready(Prepared(session: session, project: project, template: template, dispatcherId: dispatcherId, brief: request.brief))
+    }
+
+    /// `path` with symlinks resolved, when that is an existing folder at or
+    /// under the user's home folder; nil otherwise.
+    static func homeFolder(_ path: String, home: String = NSHomeDirectory()) -> String? {
+        let resolved = URL(fileURLWithPath: path).resolvingSymlinksInPath().standardizedFileURL
+        let base = URL(fileURLWithPath: home).resolvingSymlinksInPath().standardizedFileURL
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: resolved.path, isDirectory: &isDirectory), isDirectory.boolValue,
+              LocalContentServer.isContained(resolved, in: base) else { return nil }
+        return resolved.path
     }
 
     // MARK: - The tab
@@ -101,27 +112,5 @@ enum ThreadLaunch {
             "GHOSTTIES_PARENT_SESSION_ID": dispatcher.uuidString,
             "GHOSTTIES_THREAD_REPORT": reportPath(dispatcher: dispatcher, thread: thread, home: home),
         ]
-    }
-
-    /// The brief's text: as given, or read from its file (a regular file,
-    /// no larger than `ThreadControl.maxBriefBytes`).
-    static func briefText(_ brief: ThreadControl.Brief, fileManager: FileManager = .default) -> Result<String, CLIError> {
-        switch brief {
-        case .text(let text):
-            return .success(text)
-        case .file(let path):
-            let url = URL(fileURLWithPath: path)
-            guard let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]), values.isRegularFile == true else {
-                return .failure(.notFound("no such brief file: \(path)"))
-            }
-            guard (values.fileSize ?? 0) <= ThreadControl.maxBriefBytes else {
-                return .failure(.usage("the brief file is over \(ThreadControl.maxBriefBytes / 1024) KB"))
-            }
-            guard let text = try? String(contentsOf: url, encoding: .utf8),
-                  !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                return .failure(.usage("the brief file is empty or not UTF-8 text"))
-            }
-            return .success(text)
-        }
     }
 }
