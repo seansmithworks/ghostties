@@ -284,10 +284,10 @@ final class SessionRowGlyphSlotTests: XCTestCase {
     /// trailing 60pt and the top 150pt — the glyph slot, found by diffing a
     /// `?` row against a check row so everything else (identical in both)
     /// cancels out.
-    private func diffBounds(_ a: NSBitmapImageRep, _ b: NSBitmapImageRep, fromX: CGFloat? = nil, toX: CGFloat? = nil) -> (minY: CGFloat, maxY: CGFloat)? {
+    private func diffBounds(_ a: NSBitmapImageRep, _ b: NSBitmapImageRep, fromX: CGFloat? = nil, toX: CGFloat? = nil, fromY: CGFloat = 0) -> (minY: CGFloat, maxY: CGFloat)? {
         let scale = CGFloat(a.pixelsWide) / width
         var minY = Int.max, maxY = -1
-        for y in 0..<Int(150 * scale) {
+        for y in Int(fromY * scale)..<Int(150 * scale) {
             for x in Int((fromX ?? (width - 60)) * scale)..<min(a.pixelsWide, Int((toX ?? width) * scale)) {
                 guard let p = a.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
                       let q = b.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
@@ -305,13 +305,24 @@ final class SessionRowGlyphSlotTests: XCTestCase {
             let eIdle = try XCTUnwrap(renderWholeSidebar(expanded: true, state: .idle, appearance: appearance))
             let rNeeds = try XCTUnwrap(renderWholeSidebar(expanded: false, state: .needsAttention, appearance: appearance))
             let rIdle = try XCTUnwrap(renderWholeSidebar(expanded: false, state: .idle, appearance: appearance))
-            let e = try XCTUnwrap(diffBounds(eNeeds, eIdle, fromX: leadingSlot.from, toX: leadingSlot.to), "expanded glyph not found")
+            // Below the idle render's header: a needs-you header centres its
+            // tile on its two lines, so the tile sits lower in that render,
+            // in the same column as the glyph.
+            let headerBottom = store(state: .idle).toolbarRowTopAnchorConstant * 2 + ProjectAccordionHeader.height(.sidebar)
+            let e = try XCTUnwrap(diffBounds(eNeeds, eIdle, fromX: leadingSlot.from, toX: leadingSlot.to, fromY: headerBottom), "expanded glyph not found")
             let r = try XCTUnwrap(diffBounds(rNeeds, rIdle, fromX: 0), "rail glyph not found")
             // Any difference between the rail's and the sidebar's project
             // header heights moves the row under it; both are 40 at the
             // defaults (keyframe spec D1), so the row keeps its y.
             let headerGrowth = ProjectAccordionHeader.height(.rail) - ProjectAccordionHeader.height(.sidebar)
-            XCTAssertEqual((e.minY + e.maxY) / 2 + headerGrowth, (r.minY + r.maxY) / 2, accuracy: 0.6, "first session glyph centre (\(appearance))")
+            // On the sidebar a needs-you project's header grows by its
+            // "N need you" line, moving that render's row down; the diff
+            // spans both renders' glyphs, so its centre moves half as far.
+            let needYouLine = ProjectAccordionHeader.height(.sidebar, needYouCount: 1) - ProjectAccordionHeader.height(.sidebar)
+            XCTAssertEqual(
+                (e.minY + e.maxY) / 2 - needYouLine / 2 + headerGrowth, (r.minY + r.maxY) / 2,
+                accuracy: 0.6, "first session glyph centre (\(appearance))"
+            )
         }
     }
 

@@ -1,3 +1,4 @@
+import AppKit
 import XCTest
 import SwiftUI
 import GhosttiesCore
@@ -395,6 +396,89 @@ final class SidebarIdleFoldTests: XCTestCase {
 
         let nine = IdleProjectsFoldRow.stack(stackTiles(9), count: 9)
         XCTAssertEqual(nine.map(\.monogram), ["P0", "P1", "P2", "+6"])
+    }
+
+    // MARK: Which projects stack: icons first
+
+    /// Tiles named for their projects; those in `icons` carry an image.
+    private func tiles(_ names: [String], icons: Set<String>) -> [IdleProjectsFoldRow.StackTile] {
+        names.map { name in
+            IdleProjectsFoldRow.StackTile(
+                id: name, monogram: String(name.prefix(1)).uppercased(),
+                icon: icons.contains(name) ? NSImage(size: NSSize(width: 1, height: 1)) : nil
+            )
+        }
+    }
+
+    private let fold = ["annotie", "atlas-api", "brukas", "fieldwork", "ghostties", "switchboard"]
+
+    func testWithNoIconsTheStackIsTheFirstThreeAsBefore() {
+        let stacked = IdleProjectsFoldRow.stacked(tiles(fold, icons: []))
+        XCTAssertEqual(stacked.map(\.id), ["annotie", "atlas-api", "brukas"])
+    }
+
+    func testProjectsWithIconsStackFirstInListOrder() {
+        let stacked = IdleProjectsFoldRow.stacked(tiles(fold, icons: ["switchboard", "brukas", "ghostties"]))
+        XCTAssertEqual(stacked.map(\.id), ["brukas", "ghostties", "switchboard"])
+    }
+
+    func testFewerThanThreeIconsFillWithLettersInListOrder() {
+        let stacked = IdleProjectsFoldRow.stacked(tiles(fold, icons: ["ghostties"]))
+        XCTAssertEqual(stacked.map(\.id), ["ghostties", "annotie", "atlas-api"])
+        let two = IdleProjectsFoldRow.stacked(tiles(fold, icons: ["switchboard", "fieldwork"]))
+        XCTAssertEqual(two.map(\.id), ["fieldwork", "switchboard", "annotie"])
+    }
+
+    func testMoreThanThreeIconsStackTheFirstThreeOfThem() {
+        let stacked = IdleProjectsFoldRow.stacked(tiles(fold, icons: ["atlas-api", "brukas", "fieldwork", "ghostties", "switchboard"]))
+        XCTAssertEqual(stacked.map(\.id), ["atlas-api", "brukas", "fieldwork"])
+    }
+
+    func testTheOverflowCountIsUnchangedByWhichProjectsStack() {
+        let stack = IdleProjectsFoldRow.stack(tiles(fold, icons: ["switchboard"]), count: fold.count)
+        XCTAssertEqual(stack.map(\.id), ["switchboard", "annotie", "atlas-api", IdleProjectsFoldRow.overflowTileId])
+        XCTAssertEqual(stack.last?.monogram, "+3")
+    }
+
+    func testFewerProjectsThanTheLimitStackThemAllIconsFirst() {
+        let stacked = IdleProjectsFoldRow.stacked(tiles(["annotie", "brukas"], icons: ["brukas"]))
+        XCTAssertEqual(stacked.map(\.id), ["brukas", "annotie"])
+    }
+
+    // MARK: Header columns and lines
+
+    /// Every header and the fold's row share two trailing columns, on the
+    /// 8pt ramp: the count, then the chevron at the edge.
+    func testHeadersShareACountColumnThenAChevronColumn() {
+        XCTAssertEqual(ProjectAccordionHeader.chevronColumnWidth, Space.s16)
+        XCTAssertEqual(ProjectAccordionHeader.chevronColumnGap, Space.s8)
+    }
+
+    /// A header with threads needing the user draws "N need you" as a
+    /// second line, one 8pt step taller on the sidebar; without, one line
+    /// at its old height. The rail's header never grows.
+    func testANeedYouHeaderIsTwoLinesAndOthersOne() {
+        let one = ProjectAccordionHeader.height(.sidebar, needYouCount: 0)
+        XCTAssertEqual(one, ProjectAccordionHeader.height(.sidebar))
+        XCTAssertEqual(ProjectAccordionHeader.height(.sidebar, needYouCount: 2), one + 8)
+        XCTAssertEqual(ProjectAccordionHeader.height(.sidebar, needYouCount: 2).truncatingRemainder(dividingBy: 8), 0)
+        XCTAssertEqual(ProjectAccordionHeader.height(.rail, needYouCount: 2), ProjectAccordionHeader.height(.rail))
+    }
+
+    /// The fold's row grows only while "N need you" shows, to the next 8pt
+    /// step that holds that second line under its first: a header's 48
+    /// under the words (Icons: None) or a 24pt stack, 56 under a 32pt one.
+    func testTheIdleRowGrowsByALineOnlyWhileSomethingNeedsYou() {
+        let base = ProjectAccordionHeader.height(.sidebar)
+        XCTAssertEqual(base, 40)
+        for tile: CGFloat in [0, 16, 24, 32] {
+            XCTAssertEqual(IdleProjectsFoldRow.height(base, firstLine: tile, needYouCount: 0), base)
+        }
+        XCTAssertEqual(
+            IdleProjectsFoldRow.height(base, firstLine: 16, needYouCount: 1), ProjectAccordionHeader.height(.sidebar, needYouCount: 1)
+        )
+        XCTAssertEqual(IdleProjectsFoldRow.height(base, firstLine: 24, needYouCount: 2), 48)
+        XCTAssertEqual(IdleProjectsFoldRow.height(base, firstLine: 32, needYouCount: 1), 56)
     }
 
     func testStackedTilesOverlapByAUniformFourPoints() {

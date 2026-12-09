@@ -48,16 +48,19 @@ enum ProjectDragReflow {
     /// id. `groups` is the rendered list (dragged group removed); the
     /// "Unknown" group has no project, so its items get no slot and never
     /// take a project drop.
-    /// `rowHeight` is each row's drawn height (a needs-you row is taller).
+    /// `rowHeight` is each row's drawn height (a needs-you row is taller);
+    /// `headerHeight` each header's (one with a "N need you" line is
+    /// taller, `ProjectAccordionHeader.height(_:needYouCount:)`).
     static func slots(
         groups: [SidebarProjectGroup], items: [SidebarProjectGroupItem],
-        rowHeight: (UUID) -> CGFloat = { _ in SessionDragReflow.rowHeight }
+        rowHeight: (UUID) -> CGFloat = { _ in SessionDragReflow.rowHeight },
+        headerHeight: (SidebarProjectGroup) -> CGFloat = { _ in ProjectAccordionHeader.height(.sidebar) }
     ) -> [String: ProjectDropSlot] {
         let groupIndex = Dictionary(uniqueKeysWithValues: groups.filter { $0.projectId != nil }.enumerated().map { ($1.id, $0) })
         func member(_ item: SidebarProjectGroupItem) -> (group: SidebarProjectGroup, height: CGFloat)? {
             switch item {
             case .spacer, .idleFold: return nil
-            case .header(let group, _): return (group, ProjectAccordionHeader.height(.sidebar))
+            case .header(let group, _): return (group, headerHeight(group))
             case .row(let session, let group): return (group, rowHeight(session.id))
             }
         }

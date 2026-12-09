@@ -133,6 +133,21 @@ enum CaptureFixture {
         SidebarIdleFold.setExpanded(true, defaults: suite)
     }
 
+    /// `GHOSTTIES_CAPTURE_IDLE_FOLD_FRAME=<open|close>:<ms>`: the one-view
+    /// list launches with the idle fold held still that many milliseconds
+    /// of motion into an open or close (`SidebarFoldMotion`), so a frame
+    /// mid-run can be shot. The dials are the fixture's (the code
+    /// defaults). Unset, at rest.
+    static var idleFoldFrame: SidebarFoldMotion.Run? { parseIdleFoldFrame(env("GHOSTTIES_CAPTURE_IDLE_FOLD_FRAME")) }
+
+    static func parseIdleFoldFrame(_ raw: String?) -> SidebarFoldMotion.Run? {
+        let parts = (raw ?? "").split(separator: ":").map(String.init)
+        guard parts.count == 2, parts[0] == "open" || parts[0] == "close", let ms = Double(parts[1]) else { return nil }
+        return SidebarFoldMotion.Run(
+            opening: parts[0] == "open", start: Date(), settings: SidebarFoldMotion.Settings(), frozenElapsed: ms / 1000
+        )
+    }
+
     /// `GHOSTTIES_CAPTURE_IDLE_FOLD_HELD=none|<project>[,<project>]`: the
     /// one-view list launches with its idle fold held, as if the pointer
     /// had entered while only those projects were outside it, so a project
