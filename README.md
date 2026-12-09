@@ -26,11 +26,11 @@ Ghostty's terminal, with a workspace layer on top.
 - **A window that follows your theme.** Set any theme other than the default and the sidebar, the area around the terminal, and the toolbar take their colors from it. Ghostties Light and Ghostties Dark are the default.
 - **An embedded browser.** The thing you're building, next to the thing building it.
 
-Everything else is Ghostty: the terminal, the renderer, fonts, keybindings, shell integration. Ghostties reads your existing Ghostty config (`~/.config/ghostty/config`) and doesn't edit it. Two defaults differ from Ghostty's: the Ghostties theme and 20pt of window padding. Anything you set in your config overrides both. A theme you pick inside the app overrides the `theme =` line in your config until you clear that pick in the app.
+Everything else is Ghostty: the terminal, the renderer, fonts, keybindings, shell integration. Ghostties reads your existing Ghostty config (`~/.config/ghostty/config`) and doesn't edit it. A few defaults differ from Ghostty's: the Ghostties theme, SF Mono at 14pt, and 24pt of window padding. The full list is in `macos/Sources/Features/Ghostties/GhosttiesConfigDefaults.swift`. Anything you set in your config overrides them. A theme you pick inside the app overrides the `theme =` line in your config until you clear that pick in the app.
 
 ### Build from source: `gt` and an MCP server
 
-The repo also has `gt`, a CLI for creating and moving task files from inside an agent session, and an MCP server so agents can read and update the same list. Neither ships in the Homebrew cask or the DMG. You build them from source. See [cli/README.md](cli/README.md).
+The repo also has `gt`, a CLI for creating and moving task files from inside an agent session, and an MCP server so agents can read and update the same list. `gt` ships inside the app at `Ghostties.app/Contents/MacOS/gt` and is on `PATH` in Ghostties terminals. The MCP server is not in the Homebrew cask or the DMG; you build it from source. See [cli/README.md](cli/README.md).
 
 ## Install
 

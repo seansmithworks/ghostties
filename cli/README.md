@@ -1,6 +1,6 @@
 # gt: Ghostties task CLI
 
-Terminal-native read/write for `.ghostties/tasks/*.md`, the same task files the Ghostties sidebar app reads. `gt` edits those files directly. The app doesn't need to be running. `gt` also ships inside the Ghostties app (see Bundled copy); the MCP server is built from source here and is not in the Homebrew cask or the DMG.
+Terminal-native read/write for `.ghostties/tasks/*.md`, the same task files the Ghostties sidebar app reads. Task commands edit those files directly and don't need the app. `gt browser` and `gt thread` talk to the running app, so it must be open. `gt` also ships inside the Ghostties app (see Bundled copy); the MCP server is built from source here and is not in the Homebrew cask or the DMG.
 
 ## Build
 
@@ -54,6 +54,29 @@ gt notes append <id> "<text>"
 
 gt done <id>
   Move the task to the done lane and stamp `completed:` in frontmatter.
+
+gt browser [open] <url|file|folder> [--no-fallback]      (alias: gt b)
+  Open a page in the browser beside this terminal. `open` is optional.
+  http, https and about: URLs open as is. Bare domains get https; localhost
+  and other loopback hosts get http. A file is served from its own folder, and a
+  folder serves its index.html (or a listing). Broad folders are refused: /, /Users,
+  your home folder, Desktop, Documents, Downloads and Library.
+  Outside a Ghostties terminal it opens your default browser; --no-fallback fails instead.
+  Needs the app running.
+
+gt thread --name <name> [--worktree <slug>] [--brief-file <path>] [--cwd <folder>] [--] [brief...]   (alias: gt t)
+  Open a background Claude tab nested under the caller's dispatcher in the sidebar.
+  The brief is the trailing text, or --brief-file (gt reads the file itself). Put
+  the brief after `--` if it starts with a dash. --cwd must be an existing folder
+  under your home folder; default is the current folder. Prints the new session id.
+  Needs the app running.
+
+gt mcp install [--agent <name>] [--scope <user|project|local>] [--force] [--dry-run]
+  Register the Ghostties MCP server with an agent. Only claude-code (the default)
+  is wired today; codex, cursor and aider print a "not yet" message.
+
+gt smoke
+  Offline self-check: create, verify and clean up a temp task file.
 ```
 
 ## Task id resolution

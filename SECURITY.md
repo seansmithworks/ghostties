@@ -20,6 +20,8 @@ Ghostty. In-scope issues include:
 - Task and session files leaking data across projects
 - Problems with the update mechanism (Sparkle), signing, or notarization
 - The embedded browser panel escaping its sandbox
+- The loopback control endpoint the app runs for `gt browser` and `gt thread` (bound to 127.0.0.1 and guarded by a per-launch token)
+- The private local file and folder serving behind `gt browser open`
 
 ## What's out of scope here
 
