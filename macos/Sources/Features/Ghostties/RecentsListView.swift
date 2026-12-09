@@ -573,12 +573,7 @@ struct RecentsListView: View {
                     tiles: idleStack,
                     // Read from the threads as they are now, not as the
                     // hold left the fold.
-                    needYouCount: SidebarIdleFold.needYouCount(arrangement.idle) {
-                        SessionNeedsYou.isGenuine(
-                            indicator: indicator(for: $0.id),
-                            state: coordinator.claudeStateStore.state(for: $0.id)
-                        )
-                    },
+                    needYouCount: SidebarIdleFold.needYouCount(arrangement.idle, needsYou: needsYou),
                     isExpanded: idleProjectsExpanded,
                     staggerIndex: cascade.headers[SidebarIdleFold.rowId] ?? cascadeStart,
                     motion: idleFoldRun
@@ -690,9 +685,7 @@ struct RecentsListView: View {
         ThreadOutline.Context(
             collapsed: ProjectAccordionState.decode(collapsedDispatchersRaw),
             extras: sections.inactive,
-            needsYou: { [self] in
-                SessionNeedsYou.isGenuine(indicator: indicator(for: $0.id), state: coordinator.claudeStateStore.state(for: $0.id))
-            },
+            needsYou: { [self] in needsYou($0) },
             expanded: expandedDispatchers,
             selectedId: coordinator.activeSessionId
         )
@@ -833,12 +826,16 @@ struct RecentsListView: View {
     /// How many of `group`'s threads genuinely need the user: its header's
     /// "N need you" line (`SessionNeedsYou`).
     private func headerNeedYouCount(_ group: SidebarProjectGroup) -> Int {
-        group.sessions.filter {
-            SessionNeedsYou.isGenuine(
-                indicator: indicator(for: $0.id),
-                state: coordinator.claudeStateStore.state(for: $0.id)
-            )
-        }.count
+        group.sessions.filter(needsYou).count
+    }
+
+    /// Whether `session` genuinely needs the user right now
+    /// (`SessionNeedsYou.isGenuine`).
+    private func needsYou(_ session: AgentSession) -> Bool {
+        SessionNeedsYou.isGenuine(
+            indicator: indicator(for: session.id),
+            state: coordinator.claudeStateStore.state(for: session.id)
+        )
     }
 
     /// One project's accordion header. A real project's header is a
