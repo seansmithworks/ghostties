@@ -412,9 +412,9 @@ enum SessionNeedsYou {
         shownKind(indicator: indicator, state: state).groupedRowSubtitle
     }
 
-    /// The trailing label of a project header: "1 needs you" / "N need
-    /// you" while any of its rows genuinely needs the user, else its
-    /// session count.
+    /// "1 needs you" / "N need you" while any row genuinely needs the
+    /// user, else the session count. No view draws this any more: a header
+    /// shows its count and its `needYouPhrase` line apart.
     static func headerCountLabel(sessionCount: Int, needYou: Int) -> String {
         needYou > 0 ? needYouPhrase(needYou) : "\(sessionCount)"
     }
@@ -465,7 +465,8 @@ struct SessionRowPrompt: Equatable {
 // MARK: - Idle fold
 
 /// One view folds every idle project into one row at the bottom of the
-/// list, "No threads · N" (Sean, 2026-11-15, "Idle folded"; renamed 2026-11-19).
+/// list (Sean, 2026-11-15, "Idle folded"): a stack of their tiles
+/// (`IdleProjectsFoldRow`), or "No threads · N" when there are no tiles.
 ///
 /// A project with an open thread is "literally not idle" (Sean, 2026-11-18):
 /// it is active whatever its threads' status. Only a project with no
@@ -489,7 +490,7 @@ enum SidebarIdleFold {
         defaults.set(expanded, forKey: expandedKey)
     }
 
-    /// The row's label.
+    /// The row's words with no tile to stack (Icons: None), and its help.
     static func label(count: Int) -> String { "No threads · \(count)" }
 
     /// The row's face while open, where the stack was
@@ -561,11 +562,11 @@ enum SidebarIdleFold {
         idle.reduce(0) { $0 + $1.sessions.filter(needsYou).count }
     }
 
-    /// The row's trailing label, a project header's "N need you"
-    /// (`SessionNeedsYou.headerCountLabel`); nil while nothing in the fold
+    /// The row's line under its stack, a project header's "N need you"
+    /// (`SessionNeedsYou.needYouPhrase`); nil while nothing in the fold
     /// needs the user.
     static func needYouLabel(_ needYou: Int) -> String? {
-        needYou > 0 ? SessionNeedsYou.headerCountLabel(sessionCount: 0, needYou: needYou) : nil
+        needYou > 0 ? SessionNeedsYou.needYouPhrase(needYou) : nil
     }
 
     /// The fold row, as the list draws it.
@@ -626,8 +627,9 @@ enum SidebarIdleFold {
 /// (`stacked`), overlapping like a stack of avatars, then a last tile, "+N", for how many
 /// more the fold holds; its chevron sits in the headers' chevron column at
 /// the trailing edge. While a thread behind it needs the user, "N need
-/// you", in a header's type and ink, sits in their count column. On the rail it is the tile alone. Clicking anywhere on it shows
-/// or hides the idle projects.
+/// you", in a header's type and ink, sits under the stack, as under a
+/// header's name. On the rail it is the tile alone. Clicking anywhere on
+/// it shows or hides the idle projects.
 struct IdleProjectsFoldRow: View {
     /// The rail tile's face, "+N": every project the fold holds, drawn
     /// like the stack's "+N" tile.

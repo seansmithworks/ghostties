@@ -341,7 +341,7 @@ enum SidebarDialTuning {
 
     /// A stored number, or a launch argument (`-<key> 16` arrives as a
     /// string in the argument domain), else nil.
-    private static func number(_ key: String, defaults: UserDefaults) -> Double? {
+    static func number(_ key: String, defaults: UserDefaults) -> Double? {
         switch defaults.object(forKey: key) {
         case let stored as Double: return stored
         case let argument as String: return Double(argument)

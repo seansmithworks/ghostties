@@ -33,10 +33,6 @@ enum SmartPaste {
         return .sendCtrlV
     }
 
-    static func decision(for pasteboard: NSPasteboard) -> Decision {
-        decision(forPasteboardTypes: (pasteboard.types ?? []).map(\.rawValue))
-    }
-
     /// The whole gate: the surface carries a session stamp, that session has
     /// Claude running (however long idle), and the clipboard is image-only.
     @MainActor

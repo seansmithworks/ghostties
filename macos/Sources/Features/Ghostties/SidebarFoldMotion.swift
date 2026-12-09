@@ -403,17 +403,8 @@ extension SidebarFoldMotion {
         s.close = .settle(response: SidebarUISpring.fold.parameters(defaults: defaults).safeResponse)
         if let raw = defaults.string(forKey: openCurveKey), let c = CurveSetting(stored: raw) { s.open = c }
         s.closeReversesOpen = flag(closeReversesOpenKey, defaults) ?? s.closeReversesOpen
-        s.slowMo = number(slowMoKey, defaults) ?? s.slowMo
+        s.slowMo = SidebarDialTuning.number(slowMoKey, defaults: defaults) ?? s.slowMo
         return s
-    }
-
-    /// A stored number, or one passed as a launch argument (a string).
-    private static func number(_ key: String, _ defaults: UserDefaults) -> Double? {
-        switch defaults.object(forKey: key) {
-        case let stored as NSNumber: stored.doubleValue
-        case let argument as String: Double(argument)
-        default: nil
-        }
     }
 
     private static func flag(_ key: String, _ defaults: UserDefaults) -> Bool? {

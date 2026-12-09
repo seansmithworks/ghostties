@@ -76,14 +76,14 @@ enum CanvasFocusStyle {
 
     static func ringWidth(defaults: UserDefaults = SidebarDialTuning.store) -> CGFloat {
         #if DEBUG
-        if let tuned = CanvasFocusTuning.number(CanvasFocusTuning.ringWidthKey, defaults: defaults) { return CGFloat(tuned) }
+        if let tuned = SidebarDialTuning.number(CanvasFocusTuning.ringWidthKey, defaults: defaults) { return CGFloat(tuned) }
         #endif
         return defaultRingWidth
     }
 
     static func ringOpacity(defaults: UserDefaults = SidebarDialTuning.store) -> Double {
         #if DEBUG
-        if let tuned = CanvasFocusTuning.number(CanvasFocusTuning.ringOpacityKey, defaults: defaults) { return tuned }
+        if let tuned = SidebarDialTuning.number(CanvasFocusTuning.ringOpacityKey, defaults: defaults) { return tuned }
         #endif
         return defaultRingOpacity
     }
@@ -137,15 +137,6 @@ enum CanvasFocusTuning {
     static let ringOpacityKey = "ghostties.sidebarDial.canvasFocus.ringOpacity"
 
     static let allKeys: [String] = [ringWidthKey, ringOpacityKey]
-
-    /// A number dial's stored value, or nil while it isn't stored.
-    static func number(_ key: String, defaults: UserDefaults) -> Double? {
-        switch defaults.object(forKey: key) {
-        case let stored as Double: return stored
-        case let argument as String: return Double(argument)
-        default: return nil
-        }
-    }
 }
 
 @available(macOS 14, *)
