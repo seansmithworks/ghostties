@@ -1149,6 +1149,7 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
         workspaceContainer.terminalContainer.initialContentSize = focusedSurface?.initialSize
 
         window.contentView = workspaceContainer
+        workspaceContainer.reopenThreadsOnLaunch()
 
         // Hide the native titlebar text — the workspace sidebar's title label
         // inside the terminal card replaces it.

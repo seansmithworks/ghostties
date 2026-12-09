@@ -302,6 +302,10 @@ enum CaptureFixture {
     ///     ten threads under "flaky ci" (`dispatcherThreads`): seven
     ///     active, one inactive, two archived, so the outline shows its cap
     ///     and "+3 more" (`ThreadOutline`).
+    ///   - `GHOSTTIES_CAPTURE_FIXTURE_REOPEN=<name,name>` (DEBUG builds
+    ///     only): those fixture sessions start marked open, and the launch
+    ///     reopen runs, as after a crash. Name inactive ones: the live
+    ///     cast already gets its own terminals.
     struct SeedKnobs: Equatable {
         var zeroProjects = false
         var templateInUse = false
@@ -310,6 +314,11 @@ enum CaptureFixture {
         var emptyProject = false
         var dispatcher = false
         #endif
+        /// Fixture sessions seeded as open when the app went away, so the
+        /// launch reopen runs in a capture (and only then). Parsed in DEBUG
+        /// builds only, so always empty in Release.
+        var reopen: Set<String> = []
+        var reopens: Bool { !reopen.isEmpty }
     }
 
     static func parseSeedKnobs(_ env: [String: String]) -> SeedKnobs {
@@ -321,6 +330,7 @@ enum CaptureFixture {
         knobs.longList = env["GHOSTTIES_CAPTURE_FIXTURE_LONG_LIST"] == "1"
         knobs.emptyProject = env["GHOSTTIES_CAPTURE_FIXTURE_EMPTY_PROJECT"] == "1"
         knobs.dispatcher = env["GHOSTTIES_CAPTURE_FIXTURE_DISPATCHER"] == "1"
+        knobs.reopen = Set((env["GHOSTTIES_CAPTURE_FIXTURE_REOPEN"] ?? "").split(separator: ",").map(String.init))
         #endif
         return knobs
     }
@@ -494,7 +504,8 @@ enum CaptureFixture {
                 isNamePinned: true,
                 ghostCharacter: fs.ghost,
                 resume: fs.launcher.map { AgentResume(agent: .claude, sessionId: "fixture-\(fs.name)", launcher: $0) },
-                parentSessionId: fs.parent.flatMap { idsByName[$0] }
+                parentSessionId: fs.parent.flatMap { idsByName[$0] },
+                isOpen: knobs.reopen.contains(fs.name)
             )
         }
     }

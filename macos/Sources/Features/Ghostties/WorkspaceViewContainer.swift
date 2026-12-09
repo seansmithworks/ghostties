@@ -1086,6 +1086,17 @@ class WorkspaceViewContainer: NSView {
         NotificationCenter.default.removeObserver(self)
     }
 
+    /// Threads that were open when the app last went away come back,
+    /// resumed. Called by the window controller once this container is its
+    /// content view, so the controller and window are attached by
+    /// construction. The store hands the list out once, so only the first
+    /// window does it. Never in a test host or a capture run (a fixture
+    /// opts in).
+    func reopenThreadsOnLaunch() {
+        guard !isRunningUnderXCTest, !CaptureFixture.isActive || CaptureFixture.seedKnobs.reopens else { return }
+        _Concurrency.Task { await coordinator.reopenThreadsFromLastRun() }
+    }
+
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
 

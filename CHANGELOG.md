@@ -8,6 +8,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
 
 ## [Unreleased]
 
+### Added
+
+- **Threads reopen after an update, quit or crash.** Every thread that was open when Ghostties went away comes back on the next launch, resumed where it left off. A thread you closed yourself, or ended with `exit`, stays closed.
+
 ---
 
 ## [0.5.0-beta.29] — 2026-12-08

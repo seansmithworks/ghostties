@@ -21,6 +21,9 @@ import OSLog
 @MainActor
 final class SessionCoordinator: ObservableObject {
     private let ghostty: Ghostty.App?
+    /// Where the app-termination observer registers. Injectable so a test
+    /// can post `willTerminate` without the real default center.
+    private let notificationCenter: NotificationCenter
 
     /// Weak reference to the container NSView — used to find the window controller.
     weak var containerView: NSView?
@@ -45,6 +48,13 @@ final class SessionCoordinator: ObservableObject {
     /// The currently displayed session. Nil before any session is created.
     @Published private(set) var activeSessionId: UUID? {
         didSet {
+            // The thread in front of the user, persisted for the launch
+            // reopen. Focus only (output never lands here), and not during
+            // teardown, when closing terminals moves the selection. A paired
+            // browser stands for its terminal's row.
+            if let id = activeSessionId, !isTearingDown {
+                sessionStore.lastFocusedSessionId = PairedBrowserRows.rowId(for: id, pairedBrowsers: pairedBrowserByTerminal)
+            }
             // A cause belongs to the one change it tagged.
             if let cause = selectionCause, cause.id != activeSessionId {
                 selectionCause = nil
@@ -292,8 +302,9 @@ final class SessionCoordinator: ObservableObject {
         "\\(y\\)", "\\(yes\\)",
     ]
 
-    init(ghostty: Ghostty.App) {
+    init(ghostty: Ghostty.App, notificationCenter: NotificationCenter = .default) {
         self.ghostty = ghostty
+        self.notificationCenter = notificationCenter
         #if DEBUG
         // Before any session spawns, so restored terminals get the control
         // endpoint in their environment. Idempotent across windows. Never
@@ -324,6 +335,7 @@ final class SessionCoordinator: ObservableObject {
     /// Testing stub — no GhosttyKit dependency, observers not started.
     init() {
         self.ghostty = nil
+        self.notificationCenter = .default
     }
     #endif
 
@@ -348,7 +360,7 @@ final class SessionCoordinator: ObservableObject {
     ) async -> Bool {
         // Browser sessions bypass the terminal path entirely.
         if template.kind == .browser {
-            return createBrowserSession(session: session, template: template, project: project, route: browserRoute)
+            return createBrowserSession(session: session, template: template, project: project, activate: takesFocus, route: browserRoute)
         }
 
         guard let ghosttyApp = ghostty?.app else { return false }
@@ -596,7 +608,7 @@ final class SessionCoordinator: ObservableObject {
     }
 
     @discardableResult
-    func relaunch(session: AgentSession, mode: RelaunchMode) async -> Bool {
+    func relaunch(session: AgentSession, mode: RelaunchMode, takesFocus: Bool = true) async -> Bool {
         let store = WorkspaceStore.shared
         guard let project = store.projects.first(where: { $0.id == session.projectId }),
               let template = store.templates.first(where: { $0.id == session.templateId }) else {
@@ -612,7 +624,8 @@ final class SessionCoordinator: ObservableObject {
             template: template,
             project: project,
             commandOverride: override,
-            browserRoute: .browserRow(created: session.browserPresentation)
+            browserRoute: .browserRow(created: session.browserPresentation),
+            takesFocus: takesFocus
         )
     }
 
@@ -898,6 +911,9 @@ final class SessionCoordinator: ObservableObject {
                 return .failed(.json(503, ["error": "the browser could not start"]))
             }
             pairedBrowserByTerminal[sessionId] = session.id
+            // The pairing is runtime-only, so a reopened browser would come
+            // back as a stray second row: its terminal's reopen is the thread.
+            sessionStore.setSessionOpen(id: session.id, isOpen: false)
             manager = created
             browserId = session.id
             NSLog("[BrowserAgent] opened browser session %@ for terminal %@", session.id.uuidString, sessionId.uuidString)
@@ -1730,8 +1746,54 @@ final class SessionCoordinator: ObservableObject {
         closeAllSessions(forProject: projectId)
     }
 
+    /// True once the app has committed to terminating (quit, Sparkle update
+    /// relaunch, logout). From then on every close is teardown, not the
+    /// user closing a thread, so `setStatus` leaves the open marks alone.
+    /// `willTerminate` follows `applicationShouldTerminate`, so a cancelled
+    /// quit never sets it.
+    private(set) var isTearingDown = false
+
+    func beginTeardown() {
+        isTearingDown = true
+    }
+
+    @objc private func applicationWillTerminate(_ notification: Notification) {
+        beginTeardown()
+    }
+
+    /// Relaunch, resumed, every thread that was open when the app last went
+    /// away, in the background so they don't fight over focus, then select
+    /// the one the user last focused (`lastFocusedSessionId`, written on
+    /// focus only), else the first when that is unknown or wasn't open. Runs once per
+    /// launch (the store hands the list out once), through the same
+    /// `relaunch(session:mode:)` the row menu's Resume uses. `relaunch` and
+    /// `focus` are injectable for tests.
+    func reopenThreadsFromLastRun(
+        relaunch: ((AgentSession, RelaunchMode) async -> Void)? = nil,
+        focus: ((UUID) -> Void)? = nil
+    ) async {
+        let sessions = sessionStore.sessionsToReopenAtLaunch()
+        let lastFocused = sessionStore.lastFocusedSessionId
+        let selected = sessions.first { $0.id == lastFocused } ?? sessions.first
+        for session in sessions {
+            if let relaunch {
+                await relaunch(session, .resume)
+            } else {
+                await self.relaunch(session: session, mode: .resume, takesFocus: false)
+            }
+        }
+        guard let selected else { return }
+        if let focus { focus(selected.id) } else { focusSession(id: selected.id) }
+    }
+
     /// Observe Ghostty surface close notifications to track session lifecycle.
     private func observeLifecycle() {
+        notificationCenter.addObserver(
+            self,
+            selector: #selector(applicationWillTerminate(_:)),
+            name: NSApplication.willTerminateNotification,
+            object: nil
+        )
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(surfaceDidClose(_:)),
@@ -2580,6 +2642,15 @@ final class SessionCoordinator: ObservableObject {
     private func setStatus(_ status: SessionStatus, for id: UUID) {
         statuses[id] = status
         sessionStore.updateSessionStatus(id: id, status: status)
+        // The persisted open mark follows the status: set when a thread
+        // starts, cleared when it ends. Every non-running status is a close,
+        // so the one thing that must not clear it is app teardown, which
+        // closes every terminal without the user having closed anything.
+        if status.isAlive {
+            sessionStore.setSessionOpen(id: id, isOpen: true)
+        } else if !isTearingDown {
+            sessionStore.setSessionOpen(id: id, isOpen: false)
+        }
         switch status {
         case .completed, .exited, .killed:
             cachedIndicatorStates?.removeValue(forKey: id)
@@ -2596,6 +2667,7 @@ final class SessionCoordinator: ObservableObject {
     deinit {
         activityTimer?.invalidate()
         NotificationCenter.default.removeObserver(self)
+        notificationCenter.removeObserver(self)
         // Clean up this coordinator's session entries from the global store.
         // SessionCoordinator is always deallocated on the main thread (UI object),
         // so assumeIsolated is safe here.
