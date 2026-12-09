@@ -231,9 +231,23 @@ final class BrowserAgentGateway: @unchecked Sendable {
         }.resume()
     }
 
+    /// The checks every token-bearing route makes, as the Release endpoint
+    /// (`BrowserOpenEndpoint.respond`) does: no Origin (browsers put one on a
+    /// web page's requests; `gt` never does), then the token, compared in
+    /// constant time. Nil when the request may go on.
+    private func refusal(_ request: BrowserAgentHTTP.Request) -> BrowserAgentHTTP.Response? {
+        guard request.headers["origin"] == nil else {
+            return .json(403, ["error": "requests from web pages are not allowed"])
+        }
+        guard BrowserOpenEndpoint.constantTimeEquals(request.headers["authorization"] ?? "", "Bearer \(token)") else {
+            return .json(401, ["error": "missing or wrong token"])
+        }
+        return nil
+    }
+
     private func openBrowser(_ request: BrowserAgentHTTP.Request, _ respond: @escaping @Sendable (BrowserAgentHTTP.Response) -> Void) {
-        guard request.headers["authorization"] == "Bearer \(token)" else {
-            respond(.json(401, ["error": "missing or wrong token"]))
+        if let refusal = refusal(request) {
+            respond(refusal)
             return
         }
         guard let (sessionId, target) = AgentBrowserTarget.parse(body: request.body) else {
@@ -249,8 +263,8 @@ final class BrowserAgentGateway: @unchecked Sendable {
 
     /// `gt thread`: the same token as `gt browser open`, then `ThreadLaunch`.
     private func openThread(_ request: BrowserAgentHTTP.Request, _ respond: @escaping @Sendable (BrowserAgentHTTP.Response) -> Void) {
-        guard request.headers["authorization"] == "Bearer \(token)" else {
-            respond(.json(401, ["error": "missing or wrong token"]))
+        if let refusal = refusal(request) {
+            respond(refusal)
             return
         }
         let handler = threadHandler
