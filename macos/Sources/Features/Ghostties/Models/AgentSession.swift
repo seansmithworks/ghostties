@@ -121,6 +121,13 @@ struct AgentSession: Identifiable, Codable, Hashable {
     /// top-level session and every session saved before this field existed.
     var parentSessionId: UUID?
 
+    /// True while this thread is open: set when its terminal or browser
+    /// starts, cleared only when the USER closes it (Stop, Cmd+W, `exit`).
+    /// App teardown (quit, update relaunch) never clears it, and a crash
+    /// can't, so on the next launch every marked session reopens, resumed.
+    /// Absent from older workspace files, which read as not open.
+    var isOpen: Bool
+
     init(
         id: UUID = UUID(),
         name: String,
@@ -135,7 +142,8 @@ struct AgentSession: Identifiable, Codable, Hashable {
         sessionViewOrder: Int? = nil,
         resume: AgentResume? = nil,
         browserPresentation: BrowserPresentation? = nil,
-        parentSessionId: UUID? = nil
+        parentSessionId: UUID? = nil,
+        isOpen: Bool = false
     ) {
         self.id = id
         self.name = name
@@ -151,6 +159,7 @@ struct AgentSession: Identifiable, Codable, Hashable {
         self.resume = resume
         self.browserPresentation = browserPresentation
         self.parentSessionId = parentSessionId
+        self.isOpen = isOpen
     }
 
     // Custom decoder so existing workspace.json files (without sortOrder/lastActiveAt/
@@ -175,6 +184,7 @@ struct AgentSession: Identifiable, Codable, Hashable {
         self.resume = try container.decodeIfPresent(AgentResume.self, forKey: .resume)
         self.browserPresentation = try container.decodeIfPresent(BrowserPresentation.self, forKey: .browserPresentation)
         self.parentSessionId = try container.decodeIfPresent(UUID.self, forKey: .parentSessionId)
+        self.isOpen = try container.decodeIfPresent(Bool.self, forKey: .isOpen) ?? false
     }
 
     /// The timestamp Sessions rows and the Archive sort should display and

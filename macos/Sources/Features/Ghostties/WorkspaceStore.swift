@@ -1116,6 +1116,31 @@ final class WorkspaceStore: ObservableObject {
         persist()
     }
 
+    // MARK: - Open Mark (reopen at launch)
+
+    /// Sets or clears a session's persisted open mark (`AgentSession.isOpen`).
+    /// Callers clear it only for a user-initiated close, never for app
+    /// teardown. Persists through the debounced `persist()`.
+    func setSessionOpen(id: UUID, isOpen: Bool) {
+        guard let index = sessions.firstIndex(where: { $0.id == id }),
+              sessions[index].isOpen != isOpen else { return }
+        sessions[index].isOpen = isOpen
+        persist()
+    }
+
+    /// Whether `sessionsToReopenAtLaunch()` has already handed out its list.
+    private var hasTakenReopenList = false
+
+    /// The sessions marked open when the app last went away, in sidebar
+    /// order (project order, then each project's session order). Hands the
+    /// list out once per store: every window builds its own coordinator, but
+    /// only the first one to ask reopens anything.
+    func sessionsToReopenAtLaunch() -> [AgentSession] {
+        guard !hasTakenReopenList else { return [] }
+        hasTakenReopenList = true
+        return projects.flatMap { sessions(for: $0.id) }.filter(\.isOpen)
+    }
+
     // MARK: - Session Status
 
     /// Update a single session's global status (called by coordinators).

@@ -1730,8 +1730,43 @@ final class SessionCoordinator: ObservableObject {
         closeAllSessions(forProject: projectId)
     }
 
+    /// True once the app has committed to terminating (quit, Sparkle update
+    /// relaunch, logout). From then on every close is teardown, not the
+    /// user closing a thread, so `setStatus` leaves the open marks alone.
+    /// `willTerminate` follows `applicationShouldTerminate`, so a cancelled
+    /// quit never sets it.
+    private(set) var isTearingDown = false
+
+    func beginTeardown() {
+        isTearingDown = true
+    }
+
+    @objc private func applicationWillTerminate(_ notification: Notification) {
+        beginTeardown()
+    }
+
+    /// Relaunch, resumed, every thread that was open when the app last went
+    /// away. Runs once per launch (the store hands the list out once), through
+    /// the same `relaunch(session:mode:)` the row menu's Resume uses.
+    /// `relaunch` is injectable for tests.
+    func reopenThreadsFromLastRun(relaunch: ((AgentSession, RelaunchMode) async -> Void)? = nil) async {
+        for session in sessionStore.sessionsToReopenAtLaunch() {
+            if let relaunch {
+                await relaunch(session, .resume)
+            } else {
+                await self.relaunch(session: session, mode: .resume)
+            }
+        }
+    }
+
     /// Observe Ghostty surface close notifications to track session lifecycle.
     private func observeLifecycle() {
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(applicationWillTerminate(_:)),
+            name: NSApplication.willTerminateNotification,
+            object: nil
+        )
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(surfaceDidClose(_:)),
@@ -2580,6 +2615,15 @@ final class SessionCoordinator: ObservableObject {
     private func setStatus(_ status: SessionStatus, for id: UUID) {
         statuses[id] = status
         sessionStore.updateSessionStatus(id: id, status: status)
+        // The persisted open mark follows the status: set when a thread
+        // starts, cleared when it ends. Every non-running status is a close,
+        // so the one thing that must not clear it is app teardown, which
+        // closes every terminal without the user having closed anything.
+        if status.isAlive {
+            sessionStore.setSessionOpen(id: id, isOpen: true)
+        } else if !isTearingDown {
+            sessionStore.setSessionOpen(id: id, isOpen: false)
+        }
         switch status {
         case .completed, .exited, .killed:
             cachedIndicatorStates?.removeValue(forKey: id)
