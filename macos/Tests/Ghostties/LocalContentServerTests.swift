@@ -136,6 +136,26 @@ struct LocalContentServerTests {
         }
     }
 
+    /// A name with no dot can still be a link to one: `x -> .env` stays
+    /// inside the root, so the dot check has to run on the resolved path too.
+    @Test func aSymlinkToADotfileInsideTheRootIsRefused() throws {
+        let f = try Fixture(); defer { f.cleanup() }
+        let fm = FileManager.default
+        try Data("TOKEN=1".utf8).write(to: f.site.appendingPathComponent(".env"))
+        try fm.createDirectory(at: f.site.appendingPathComponent(".ssh"), withIntermediateDirectories: true)
+        try Data("KEY".utf8).write(to: f.site.appendingPathComponent(".ssh/id_rsa"))
+        try fm.createSymbolicLink(at: f.site.appendingPathComponent("x"), withDestinationURL: f.site.appendingPathComponent(".env"))
+        try fm.createSymbolicLink(at: f.site.appendingPathComponent("keys"), withDestinationURL: f.site.appendingPathComponent(".ssh"))
+        for path in ["/abc123/x", "/abc123/keys/", "/abc123/keys/id_rsa"] {
+            let response = get(f.server, path)
+            #expect(response.status == 404, "\(path) answered \(response.status)")
+            #expect(!text(response).contains("TOKEN") && !text(response).contains("KEY"))
+        }
+        try fm.removeItem(at: f.site.appendingPathComponent("index.html"))
+        let listing = text(get(f.server, "/abc123/"))
+        #expect(!listing.contains(">x<") && !listing.contains("keys"), "the listing advertises a link to a dotfile")
+    }
+
     @Test func listingsHideDotfiles() throws {
         let f = try Fixture(); defer { f.cleanup() }
         try Data("x".utf8).write(to: f.site.appendingPathComponent(".env"))

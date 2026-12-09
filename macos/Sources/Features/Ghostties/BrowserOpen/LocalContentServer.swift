@@ -104,9 +104,10 @@ final class LocalContentServer: @unchecked Sendable {
         let candidate = components.reduce(root) { $0.appendingPathComponent(String($1)) }
         // Resolving symlinks is what makes containment real: a link inside the
         // root that points outside it resolves to somewhere that fails the
-        // containment test.
+        // containment test, and a link to a dotfile inside it fails the
+        // hidden test (`isServable`).
         let resolved = candidate.resolvingSymlinksInPath().standardizedFileURL
-        guard Self.isContained(resolved, in: root) else { return Self.refuse(404) }
+        guard isServable(resolved) else { return Self.refuse(404) }
 
         var isDirectory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: resolved.path, isDirectory: &isDirectory) else { return Self.refuse(404) }
@@ -119,7 +120,7 @@ final class LocalContentServer: @unchecked Sendable {
                 return redirect
             }
             let index = resolved.appendingPathComponent("index.html").resolvingSymlinksInPath().standardizedFileURL
-            if Self.isContained(index, in: root),
+            if isServable(index),
                (try? index.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true,
                let data = try? Data(contentsOf: index, options: .mappedIfSafe) {
                 return Self.ok(data, contentType: Self.mimeType(forExtension: "html"))
@@ -131,6 +132,14 @@ final class LocalContentServer: @unchecked Sendable {
         guard (try? resolved.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true,
               let data = try? Data(contentsOf: resolved, options: .mappedIfSafe) else { return Self.refuse(404) }
         return Self.ok(data, contentType: Self.mimeType(forExtension: resolved.pathExtension))
+    }
+
+    /// Whether a resolved path may be served: it is the root or beneath it,
+    /// and nothing between the root and it is hidden. The request's own
+    /// components are checked before resolving; this checks where they lead.
+    private func isServable(_ resolved: URL) -> Bool {
+        guard Self.isContained(resolved, in: root) else { return false }
+        return !resolved.path.dropFirst(root.path.count).split(separator: "/").contains { $0.hasPrefix(".") }
     }
 
     /// Whether `url` is `root` or lies beneath it. Both are already resolved.
@@ -155,13 +164,14 @@ final class LocalContentServer: @unchecked Sendable {
 
     /// A minimal listing for a folder with no `index.html`: names only, links
     /// relative to the folder. Entries that resolve outside the root (a
-    /// symlink out) are left out, so the listing never advertises them.
+    /// symlink out) or to something hidden are left out, so the listing
+    /// never advertises them.
     private func listing(of directory: URL, relative: String) -> String {
         let names = ((try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []).sorted()
         var rows: [String] = []
         for name in names where !name.hasPrefix(".") {
             let child = directory.appendingPathComponent(name).resolvingSymlinksInPath().standardizedFileURL
-            guard Self.isContained(child, in: root) else { continue }
+            guard isServable(child) else { continue }
             var isDirectory: ObjCBool = false
             FileManager.default.fileExists(atPath: child.path, isDirectory: &isDirectory)
             let slash = isDirectory.boolValue ? "/" : ""
