@@ -61,10 +61,26 @@ enum ThreadLaunch {
         case .failure(let error): return .refused(.json(400, ["error": message(error)]))
         }
         var template = store.templates.first(where: { $0.id == AgentTemplate.claudeCode.id }) ?? AgentTemplate.claudeCode
-        if let cwd = request.cwd { template.workingDirectory = cwd }
+        if let cwd = request.cwd {
+            guard let folder = homeFolder(cwd) else {
+                return .refused(.json(400, ["error": "cwd must be an existing folder inside your home folder: \(cwd)"]))
+            }
+            template.workingDirectory = folder
+        }
         let dispatcherId = ThreadOutline.parentId(forChildOpenedBy: caller)
         let session = store.addSession(name: request.name, templateId: template.id, projectId: project.id, parentSessionId: dispatcherId)
         return .ready(Prepared(session: session, project: project, template: template, dispatcherId: dispatcherId, brief: brief))
+    }
+
+    /// `path` with symlinks resolved, when that is an existing folder at or
+    /// under the user's home folder; nil otherwise.
+    static func homeFolder(_ path: String, home: String = NSHomeDirectory()) -> String? {
+        let resolved = URL(fileURLWithPath: path).resolvingSymlinksInPath().standardizedFileURL
+        let base = URL(fileURLWithPath: home).resolvingSymlinksInPath().standardizedFileURL
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: resolved.path, isDirectory: &isDirectory), isDirectory.boolValue,
+              LocalContentServer.isContained(resolved, in: base) else { return nil }
+        return resolved.path
     }
 
     // MARK: - The tab

@@ -111,7 +111,7 @@ struct ThreadLaunchTests {
         let store = WorkspaceStore(testingStateDirectory: dir)
 
         func open(from caller: UUID, _ name: String) throws -> ThreadLaunch.Prepared {
-            let request = ThreadControl.Request(callerSessionId: caller, name: name, brief: .text("go"), cwd: "/tmp/wt")
+            let request = ThreadControl.Request(callerSessionId: caller, name: name, brief: .text("go"), cwd: NSHomeDirectory())
             guard case .ready(let prepared) = ThreadLaunch.prepare(request, store: store) else {
                 Issue.record("refused \(name)")
                 throw CancellationError()
@@ -124,7 +124,7 @@ struct ThreadLaunchTests {
         #expect(thread.session.parentSessionId == dispatcher.id)
         #expect(thread.project.id == project.id)
         #expect(thread.template.id == AgentTemplate.claudeCode.id)
-        #expect(thread.template.workingDirectory == "/tmp/wt")
+        #expect(thread.template.workingDirectory == NSHomeDirectory())
 
         // Level 2: a thread's own thread lands beside it, under the dispatcher.
         let sub = try open(from: thread.session.id, "sub-thread")
@@ -149,6 +149,43 @@ struct ThreadLaunchTests {
         }
         #expect(response.status == 404)
         #expect(store.sessions.count == 3)
+        await store.flushPersistenceForTesting()
+    }
+
+    /// A thread starts only in an existing folder under the user's home
+    /// (symlinks resolved): never `/`, `/tmp`, a missing path or a file.
+    @MainActor
+    @Test func aCwdOutsideHomeOrNotAFolderIsRefused() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("thread-cwd-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let project = Project(name: "switchboard", rootPath: "/tmp")
+        let dispatcher = AgentSession(name: "dispatch", templateId: AgentTemplate.claudeCode.id, projectId: project.id)
+        WorkspacePersistence.save(WorkspacePersistence.State(projects: [project], sessions: [dispatcher]), to: dir)
+        let store = WorkspaceStore(testingStateDirectory: dir)
+        let linkOut = dir.appendingPathComponent("to-root")
+        try FileManager.default.createSymbolicLink(at: linkOut, withDestinationURL: URL(fileURLWithPath: "/"))
+        let home = NSHomeDirectory()
+
+        func prepared(_ cwd: String) throws -> ThreadLaunch.Preparation {
+            let json = #"{"sessionId":"\#(dispatcher.id.uuidString)","name":"t","brief":"go","cwd":"\#(cwd)"}"#
+            let request = try ThreadControl.Request.parse(body: Data(json.utf8)).get()
+            return ThreadLaunch.prepare(request, store: store)
+        }
+        for cwd in ["/", "/tmp", dir.path, linkOut.path, home + "/no-such-folder-\(UUID().uuidString)", home + "/../.."] {
+            guard case .refused(let response) = try prepared(cwd) else {
+                Issue.record("\(cwd) was accepted")
+                continue
+            }
+            #expect(response.status == 400, "\(cwd)")
+            #expect(String(decoding: response.body, as: UTF8.self).contains("cwd"), "\(cwd)")
+        }
+        #expect(store.sessions.count == 1, "a refused thread added a session")
+        guard case .ready(let thread) = try prepared(home) else {
+            Issue.record("home was refused")
+            return
+        }
+        #expect(thread.template.workingDirectory == home)
         await store.flushPersistenceForTesting()
     }
 
