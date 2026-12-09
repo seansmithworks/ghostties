@@ -30,7 +30,7 @@ Everything else is Ghostty: the terminal, the renderer, fonts, keybindings, shel
 
 ### Build from source: `gt` and an MCP server
 
-The repo also has `gt`, a CLI for creating and moving task files from inside an agent session, and an MCP server so agents can read and update the same list. `gt` ships inside the app at `Ghostties.app/Contents/MacOS/gt` and is on `PATH` in Ghostties terminals. The MCP server is not in the Homebrew cask or the DMG; you build it from source. See [cli/README.md](cli/README.md).
+The repo also has `gt`, a CLI for creating and moving task files from inside an agent session, and an MCP server so agents can read and update the same list. `gt` ships inside the app at `Ghostties.app/Contents/MacOS/gt` and is added to the end of `PATH` in Ghostties terminals, so a `gt` you already have wins. The MCP server is not in the Homebrew cask or the DMG; you build it from source. See [cli/README.md](cli/README.md).
 
 ## Install
 

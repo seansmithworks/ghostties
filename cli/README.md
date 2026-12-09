@@ -71,9 +71,9 @@ gt thread --name <name> [--worktree <slug>] [--brief-file <path>] [--cwd <folder
   under your home folder; default is the current folder. Prints the new session id.
   Needs the app running.
 
-gt mcp install [--agent <name>] [--scope <user|project|local>] [--force] [--dry-run]
+gt mcp install [--target <name>] [--scope <user|project|local>] [--force] [--dry-run]
   Register the Ghostties MCP server with an agent. Only claude-code (the default)
-  is wired today; codex, cursor and aider print a "not yet" message.
+  is wired today; codex, cursor and aider fail with a "not yet" error.
 
 gt smoke
   Offline self-check: create, verify and clean up a temp task file.
