@@ -739,7 +739,7 @@ final class SessionCoordinator: ObservableObject {
             guard CEFBrowserView.isAllowedURL(value) else { return false }
             startURL = value
         case .path(let path):
-            guard let plan = LocalContentServer.plan(for: path) else { return false }
+            guard case .success(let plan) = LocalContentServer.plan(for: path) else { return false }
             let candidate = LocalContentServer(root: plan.root)
             guard candidate.start() != nil else { return false }
             server = candidate
@@ -855,8 +855,11 @@ final class SessionCoordinator: ObservableObject {
             guard path.hasPrefix("/") else {
                 return .failed(.json(400, ["error": "the path must be absolute"]))
             }
-            guard let plan = LocalContentServer.plan(for: path) else {
-                return .failed(.json(404, ["error": "no such file or directory: \(path)"]))
+            let plan: LocalContentServer.Plan
+            switch LocalContentServer.plan(for: path) {
+            case .success(let planned): plan = planned
+            case .failure(.missing): return .failed(.json(404, ["error": "no such file or directory: \(path)"]))
+            case .failure(let refusal): return .failed(.json(403, ["error": refusal.message]))
             }
             let candidate = LocalContentServer(root: plan.root)
             guard candidate.start() != nil else {
