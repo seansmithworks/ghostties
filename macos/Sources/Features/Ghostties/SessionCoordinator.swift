@@ -21,6 +21,9 @@ import OSLog
 @MainActor
 final class SessionCoordinator: ObservableObject {
     private let ghostty: Ghostty.App?
+    /// Where the app-termination observer registers. Injectable so a test
+    /// can post `willTerminate` without the real default center.
+    private let notificationCenter: NotificationCenter
 
     /// Weak reference to the container NSView — used to find the window controller.
     weak var containerView: NSView?
@@ -292,8 +295,9 @@ final class SessionCoordinator: ObservableObject {
         "\\(y\\)", "\\(yes\\)",
     ]
 
-    init(ghostty: Ghostty.App) {
+    init(ghostty: Ghostty.App, notificationCenter: NotificationCenter = .default) {
         self.ghostty = ghostty
+        self.notificationCenter = notificationCenter
         #if DEBUG
         // Before any session spawns, so restored terminals get the control
         // endpoint in their environment. Idempotent across windows. Never
@@ -324,6 +328,7 @@ final class SessionCoordinator: ObservableObject {
     /// Testing stub — no GhosttyKit dependency, observers not started.
     init() {
         self.ghostty = nil
+        self.notificationCenter = .default
     }
     #endif
 
@@ -348,7 +353,7 @@ final class SessionCoordinator: ObservableObject {
     ) async -> Bool {
         // Browser sessions bypass the terminal path entirely.
         if template.kind == .browser {
-            return createBrowserSession(session: session, template: template, project: project, route: browserRoute)
+            return createBrowserSession(session: session, template: template, project: project, activate: takesFocus, route: browserRoute)
         }
 
         guard let ghosttyApp = ghostty?.app else { return false }
@@ -596,7 +601,7 @@ final class SessionCoordinator: ObservableObject {
     }
 
     @discardableResult
-    func relaunch(session: AgentSession, mode: RelaunchMode) async -> Bool {
+    func relaunch(session: AgentSession, mode: RelaunchMode, takesFocus: Bool = true) async -> Bool {
         let store = WorkspaceStore.shared
         guard let project = store.projects.first(where: { $0.id == session.projectId }),
               let template = store.templates.first(where: { $0.id == session.templateId }) else {
@@ -612,7 +617,8 @@ final class SessionCoordinator: ObservableObject {
             template: template,
             project: project,
             commandOverride: override,
-            browserRoute: .browserRow(created: session.browserPresentation)
+            browserRoute: .browserRow(created: session.browserPresentation),
+            takesFocus: takesFocus
         )
     }
 
@@ -898,6 +904,9 @@ final class SessionCoordinator: ObservableObject {
                 return .failed(.json(503, ["error": "the browser could not start"]))
             }
             pairedBrowserByTerminal[sessionId] = session.id
+            // The pairing is runtime-only, so a reopened browser would come
+            // back as a stray second row: its terminal's reopen is the thread.
+            sessionStore.setSessionOpen(id: session.id, isOpen: false)
             manager = created
             browserId = session.id
             NSLog("[BrowserAgent] opened browser session %@ for terminal %@", session.id.uuidString, sessionId.uuidString)
@@ -1745,23 +1754,42 @@ final class SessionCoordinator: ObservableObject {
         beginTeardown()
     }
 
+    /// Whether a reopen can run: the Ghostty app exists and this coordinator's
+    /// window controller is attached. Checked before the once-only list is
+    /// taken, so a window that isn't ready leaves it for the next one.
+    var canReopenThreads: Bool {
+        ghostty?.app != nil && terminalController != nil
+    }
+
     /// Relaunch, resumed, every thread that was open when the app last went
-    /// away. Runs once per launch (the store hands the list out once), through
-    /// the same `relaunch(session:mode:)` the row menu's Resume uses.
-    /// `relaunch` is injectable for tests.
-    func reopenThreadsFromLastRun(relaunch: ((AgentSession, RelaunchMode) async -> Void)? = nil) async {
-        for session in sessionStore.sessionsToReopenAtLaunch() {
+    /// away, in the background so they don't fight over focus, then select
+    /// the one that was selected before: the marked thread most recently
+    /// focused (focus stamps `lastActiveAt`), else the first. Runs once per
+    /// launch (the store hands the list out once), through the same
+    /// `relaunch(session:mode:)` the row menu's Resume uses. `relaunch` and
+    /// `focus` are injectable for tests.
+    func reopenThreadsFromLastRun(
+        relaunch: ((AgentSession, RelaunchMode) async -> Void)? = nil,
+        focus: ((UUID) -> Void)? = nil
+    ) async {
+        let sessions = sessionStore.sessionsToReopenAtLaunch()
+        // Chosen before relaunching: relaunch stamps `lastActiveAt` on all.
+        let selected = sessions.filter { $0.lastActiveAt != nil }
+            .max { $0.lastActiveAt! < $1.lastActiveAt! } ?? sessions.first
+        for session in sessions {
             if let relaunch {
                 await relaunch(session, .resume)
             } else {
-                await self.relaunch(session: session, mode: .resume)
+                await self.relaunch(session: session, mode: .resume, takesFocus: false)
             }
         }
+        guard let selected else { return }
+        if let focus { focus(selected.id) } else { focusSession(id: selected.id) }
     }
 
     /// Observe Ghostty surface close notifications to track session lifecycle.
     private func observeLifecycle() {
-        NotificationCenter.default.addObserver(
+        notificationCenter.addObserver(
             self,
             selector: #selector(applicationWillTerminate(_:)),
             name: NSApplication.willTerminateNotification,
@@ -2640,6 +2668,7 @@ final class SessionCoordinator: ObservableObject {
     deinit {
         activityTimer?.invalidate()
         NotificationCenter.default.removeObserver(self)
+        notificationCenter.removeObserver(self)
         // Clean up this coordinator's session entries from the global store.
         // SessionCoordinator is always deallocated on the main thread (UI object),
         // so assumeIsolated is safe here.

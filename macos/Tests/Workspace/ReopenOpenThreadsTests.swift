@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Testing
 import GhosttiesCore
@@ -11,10 +12,12 @@ import GhosttiesCore
 struct ReopenOpenThreadsTests {
     private let project = Project(name: "Proj", rootPath: "/tmp/proj")
 
-    private func session(_ name: String, sortOrder: Int? = nil, isOpen: Bool = false) -> AgentSession {
+    private func session(
+        _ name: String, sortOrder: Int? = nil, lastActiveAt: Date? = nil, isOpen: Bool = false
+    ) -> AgentSession {
         AgentSession(
             name: name, templateId: AgentTemplate.shell.id, projectId: project.id,
-            sortOrder: sortOrder, isOpen: isOpen)
+            sortOrder: sortOrder, lastActiveAt: lastActiveAt, isOpen: isOpen)
     }
 
     private func rig(_ sessions: [AgentSession]) -> (SessionCoordinator, WorkspaceStore) {
@@ -69,6 +72,46 @@ struct ReopenOpenThreadsTests {
 
         #expect(reopened.map(\.0) == ["first", "third"])
         #expect(reopened.allSatisfy { $0.1 == .resume })
+    }
+
+    @Test func launchFocusesTheMostRecentlyFocusedOpenThreadOnce() async {
+        let t = Date()
+        let first = session("first", sortOrder: 0, lastActiveAt: t.addingTimeInterval(-300), isOpen: true)
+        let recent = session("recent", sortOrder: 1, lastActiveAt: t, isOpen: true)
+        let closedNewer = session("closed", sortOrder: 2, lastActiveAt: t.addingTimeInterval(60))
+        let (coordinator, _) = rig([first, recent, closedNewer])
+
+        var events: [String] = []
+        await coordinator.reopenThreadsFromLastRun(
+            relaunch: { s, _ in events.append("open \(s.name)") },
+            focus: { id in events.append("focus \(id == recent.id ? "recent" : "other")") })
+
+        // Focus lands once, after every relaunch, on the thread selected before.
+        #expect(events == ["open first", "open recent", "focus recent"])
+    }
+
+    @Test func launchFocusesTheFirstWhenNoSelectionIsKnown() async {
+        let a = session("a", sortOrder: 0, isOpen: true)
+        let b = session("b", sortOrder: 1, isOpen: true)
+        let (coordinator, _) = rig([b, a])
+        var focused: UUID?
+        await coordinator.reopenThreadsFromLastRun(relaunch: { _, _ in }, focus: { focused = $0 })
+        #expect(focused == a.id)
+    }
+
+    @Test func launchWithNothingMarkedFocusesNothing() async {
+        let (coordinator, _) = rig([session("a")])
+        var focused = false
+        await coordinator.reopenThreadsFromLastRun(relaunch: { _, _ in }, focus: { _ in focused = true })
+        #expect(!focused)
+    }
+
+    @Test func realTerminateNotificationBeginsTeardown() {
+        let center = NotificationCenter()
+        let coordinator = SessionCoordinator(ghostty: Ghostty.App(), notificationCenter: center)
+        #expect(!coordinator.isTearingDown)
+        center.post(name: NSApplication.willTerminateNotification, object: nil)
+        #expect(coordinator.isTearingDown)
     }
 
     @Test func launchReopensOnlyOnce() async {

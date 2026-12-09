@@ -1118,8 +1118,11 @@ class WorkspaceViewContainer: NSView {
         // Threads that were open when the app last went away come back,
         // resumed. The store hands the list out once, so only the first
         // window does it. Never in a test host or a capture run.
-        if !isRunningUnderXCTest, !CaptureFixture.isActive {
-            _Concurrency.Task { await coordinator.reopenThreadsFromLastRun() }
+        if !isRunningUnderXCTest, !CaptureFixture.isActive || CaptureFixture.seedKnobs.reopens {
+            _Concurrency.Task {
+                guard coordinator.canReopenThreads else { return }
+                await coordinator.reopenThreadsFromLastRun()
+            }
         }
 
         // The workspace sidebar replaces the native tab bar — sessions are the new "tabs".
