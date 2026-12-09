@@ -71,6 +71,16 @@ final class ThreadControlTests: XCTestCase {
         XCTAssertEqual(request.brief, .file((tmpDir.appendingPathComponent("brief.md").path as NSString).standardizingPath))
     }
 
+    func testTheAppRefusesALongName() {
+        func fails(_ json: String) -> Bool {
+            if case .failure = ThreadControl.Request.parse(body: Data(json.utf8)) { return true }
+            return false
+        }
+        let id = caller.uuidString
+        XCTAssertTrue(fails(#"{"sessionId":"\#(id)","name":"\#(String(repeating: "a", count: 201))","brief":"b"}"#))
+        XCTAssertFalse(fails(#"{"sessionId":"\#(id)","name":"\#(String(repeating: "a", count: 200))","brief":"b"}"#))
+    }
+
     func testArgumentErrors() {
         func request(briefWords: [String] = ["b"], briefFile: String? = nil, name: String = "n", worktree: String? = nil, cwd: String? = nil) throws -> ThreadControl.Request {
             try ThreadControl.request(callerSessionId: caller, name: name, briefWords: briefWords, briefFile: briefFile,

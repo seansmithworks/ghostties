@@ -74,6 +74,16 @@ struct ThreadLaunchTests {
         #expect(await BrowserOpenEndpoint(token: "tok").respond(to: request(), port: port).status == 503)
     }
 
+    @Test func releaseRefusesANameOver200Characters() async {
+        let called = Flag()
+        let endpoint = endpoint(called)
+        let long = String(repeating: "a", count: 201)
+        #expect(await endpoint.respond(to: request(body: #"{"sessionId":"\#(caller.uuidString)","name":"\#(long)","brief":"b"}"#), port: port).status == 400)
+        #expect(!called.value)
+        let ok = String(repeating: "a", count: 200)
+        #expect(await endpoint.respond(to: request(body: #"{"sessionId":"\#(caller.uuidString)","name":"\#(ok)","brief":"b"}"#), port: port).status == 200)
+    }
+
     // MARK: - Debug gateway, over a real loopback socket
 
     @Test func debugGatewayNeedsTheToken() async throws {

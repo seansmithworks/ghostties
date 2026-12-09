@@ -19,6 +19,9 @@ public enum ThreadControl {
     /// instructions, not a document.
     public static let maxBriefBytes = 256 * 1024
 
+    /// The longest thread name the app accepts, in characters.
+    public static let maxNameLength = 200
+
     /// The message when there is no Ghostties terminal to ask.
     public static let notInTerminalMessage =
         "gt thread needs a Ghostties terminal (GHOSTTIES_SESSION_ID or the app's endpoint is not set); run it inside Ghostties"
@@ -89,6 +92,7 @@ public enum ThreadControl {
         public var problem: String? {
             if name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "a thread needs a name" }
             if name.contains(where: \.isNewline) { return "a thread's name is one line" }
+            if name.count > ThreadControl.maxNameLength { return "a thread's name is at most \(ThreadControl.maxNameLength) characters" }
             switch brief {
             case .text(let text):
                 if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "a thread needs a brief" }
