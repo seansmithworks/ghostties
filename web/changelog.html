@@ -123,6 +123,53 @@
       <p><strong style="color:rgba(255,255,255,0.6)">Beta.15 and earlier:</strong> Auto-updates aren't reliable yet in early betas. Download the latest release manually from the <a href="/download">download page</a>.</p>
     </div>
 
+    <!-- beta.29 -->
+    <div class="release">
+      <div class="release-heading">
+        <h2>v0.5.0-beta.29</h2>
+        <span class="date">December 8, 2026</span>
+      </div>
+      <p class="release-summary">Threads that start other threads now nest under them in the sidebar, and <code>gt thread</code> launches a Claude thread from the command line. <code>gt browser open</code> works in the release app, for web pages, local files and whole folders, and opens beside the terminal that asked. Each thread has its own paired browser: the pane follows the thread you pick, Cmd+B and Cmd-click use it, and Cmd-W closes one tab at a time. Folded projects get a tile stack and a calmer fold motion, all the type is now SF, and Ghostties is merged up to upstream Ghostty’s December 3 main.</p>
+
+      <div class="release-section">
+        <h3>Added</h3>
+        <ul>
+          <li><strong>Dispatcher folder in the sidebar.</strong> A thread opened by another thread nests under the one that opened it, two levels at most, within the same project. A dispatcher folds and unfolds (it remembers), a long list shows “+N more” with “Show less”, the selected thread always stays visible, and the guide line never crosses the selected card.</li>
+          <li><strong><code>gt thread</code> / <code>gt t "&lt;brief&gt;"</code> launches a Claude thread.</strong> It opens a new Claude thread in the caller’s project as a background tab under the thread that ran it, without taking focus. The brief is passed to Claude as plain text, so a brief that starts with a dash is safe. <code>--brief-file</code> is read by <code>gt</code> itself, and <code>--cwd</code> must be an existing folder in your home folder.</li>
+          <li><strong><code>gt browser open &lt;url | file | folder&gt;</code> in the release app.</strong> From any Ghostties terminal it opens the page in a browser beside that terminal. A file or folder is served privately on this Mac only, its own folder included, so a page’s stylesheet and scripts load. A folder opens its <code>index.html</code>, or a listing. Dotfiles are never served, even through a link. Your home folder, Desktop, Documents, Downloads, Library and <code>/</code> are refused as too broad: put the file in its own folder. Outside Ghostties, <code>gt</code> opens your default browser instead (<code>--no-fallback</code> makes that an error). <code>gt</code> now ships inside the app.</li>
+          <li><strong>Shorter ways to open the browser.</strong> <code>gt b seansmith.works</code> and <code>gt browser seansmith.works</code> both work: <code>open</code> is optional, and a bare domain gets <code>https://</code> (<code>localhost</code> and <code>127.0.0.1</code> get <code>http://</code>). A file that exists always wins over a domain-like name.</li>
+          <li><strong><code>browser</code> in the composer.</strong> Type <code>browser seansmith.works</code> and press Return for a full-view browser, or <code>browser</code> alone for a blank one. It completes as you type, like repos and <code>theme</code>. In the list, ↓ and ↑ now move the grey suggestion with the highlight, so the suggestion always shows what Return runs. A leading <code>/</code> always means a command.</li>
+          <li><strong>Paste screenshots into Claude Code with Cmd+V.</strong> When the clipboard holds only an image, Cmd+V in a Claude Code session hands it to Claude, the same as Ctrl+V. Text pastes are unchanged.</li>
+          <li><strong>Cmd-click a link to open it in the thread’s browser.</strong> A web link clicked in a Ghostties terminal opens in that thread’s browser beside it, the same one <code>gt browser open</code> uses, instead of your default browser. Split panes, files, mail links and anything the browser can’t open still go where they did before.</li>
+        </ul>
+      </div>
+
+      <div class="release-section">
+        <h3>Changed</h3>
+        <ul>
+          <li><strong>Cmd+B shows the thread’s own browser.</strong> On a terminal thread, Cmd+B (and the globe button) shows that thread’s paired browser, the same one <code>gt browser open</code> and Cmd-click use, and opens one the first time. Before, it created a separate browser session. Press again to hide it.</li>
+          <li><strong>A focus ring marks the focused side.</strong> With the browser and terminal side by side, the one with keyboard focus gets a thin ring. It shows only while the window is key, and not for a single pane or a full-view browser.</li>
+          <li><strong>Fold motion and header layout.</strong> Folding and unfolding projects fades with a short eased motion, and closing plays the opening in reverse. Reduce Motion keeps the instant toggle. Project headers get a count column and a chevron column on the right, and “N needs you” sits on a second line under the name, centred with the tile.</li>
+          <li><strong>The browser pane follows the active thread.</strong> A thread and the browser it opened are a pair: pick a thread and its browser shows beside it. A thread without a browser shows the terminal alone, and a browser from Cmd+T still fills the window. A <code>gt browser open</code> from a background thread opens its browser without taking over your view.</li>
+          <li><strong>One SF type family.</strong> The terminal defaults to SF Mono at 14 pt with a taller line and more padding, and the sidebar and composer use one SF size scale. Any <code>font-family</code> or other line in your config still wins.</li>
+          <li><strong>Folded projects show their tiles.</strong> The row for projects with no threads shows a stack of the first three project tiles, projects with real icons first, then a “+N” tile for the rest, instead of “No threads · N”. In the collapsed sidebar it reads “+N”.</li>
+          <li><strong>Spacing and corner radii follow a scale.</strong> Rows, chips and cards shift by a point or two, and a few corners change by 1 to 2 points.</li>
+          <li><strong>Ghostties is merged up to upstream Ghostty’s December 3 main</strong>, including its renderer fix. Building from source now needs Zig 0.17.1.</li>
+        </ul>
+      </div>
+
+      <div class="release-section">
+        <h3>Fixed</h3>
+        <ul>
+          <li><strong>Cmd-W closes the focused browser tab.</strong> With the browser focused and several tabs open, Cmd-W closes that tab instead of the whole browser. On the last tab it closes the browser, with its confirmation as before. With the terminal focused it is unchanged.</li>
+          <li><strong>Closing one thread no longer hides another thread’s browser.</strong></li>
+          <li><strong>Help text, first-run hints and empty states are readable.</strong> They now clear 4.5:1 contrast in light and dark, and so do two terminal palette colors, bright black in Dark and white in Light.</li>
+          <li><strong>The Settings preview no longer cuts off its bottom row.</strong> The preview strip in Settings and Appearance is tall enough for every Icons and Text option, and changing an option no longer moves the controls below it.</li>
+          <li><strong>The rail’s count badge is round again</strong>, and a single thread reads “1 needs you”.</li>
+        </ul>
+      </div>
+    </div>
+
     <!-- beta.28 -->
     <div class="release">
       <div class="release-heading">
