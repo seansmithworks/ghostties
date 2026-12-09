@@ -48,6 +48,13 @@ final class SessionCoordinator: ObservableObject {
     /// The currently displayed session. Nil before any session is created.
     @Published private(set) var activeSessionId: UUID? {
         didSet {
+            // The thread in front of the user, persisted for the launch
+            // reopen. Focus only (output never lands here), and not during
+            // teardown, when closing terminals moves the selection. A paired
+            // browser stands for its terminal's row.
+            if let id = activeSessionId, !isTearingDown {
+                sessionStore.lastFocusedSessionId = PairedBrowserRows.rowId(for: id, pairedBrowsers: pairedBrowserByTerminal)
+            }
             // A cause belongs to the one change it tagged.
             if let cause = selectionCause, cause.id != activeSessionId {
                 selectionCause = nil
@@ -1754,17 +1761,10 @@ final class SessionCoordinator: ObservableObject {
         beginTeardown()
     }
 
-    /// Whether a reopen can run: the Ghostty app exists and this coordinator's
-    /// window controller is attached. Checked before the once-only list is
-    /// taken, so a window that isn't ready leaves it for the next one.
-    var canReopenThreads: Bool {
-        ghostty?.app != nil && terminalController != nil
-    }
-
     /// Relaunch, resumed, every thread that was open when the app last went
     /// away, in the background so they don't fight over focus, then select
-    /// the one that was selected before: the marked thread most recently
-    /// focused (focus stamps `lastActiveAt`), else the first. Runs once per
+    /// the one the user last focused (`lastFocusedSessionId`, written on
+    /// focus only), else the first when that is unknown or wasn't open. Runs once per
     /// launch (the store hands the list out once), through the same
     /// `relaunch(session:mode:)` the row menu's Resume uses. `relaunch` and
     /// `focus` are injectable for tests.
@@ -1773,9 +1773,8 @@ final class SessionCoordinator: ObservableObject {
         focus: ((UUID) -> Void)? = nil
     ) async {
         let sessions = sessionStore.sessionsToReopenAtLaunch()
-        // Chosen before relaunching: relaunch stamps `lastActiveAt` on all.
-        let selected = sessions.filter { $0.lastActiveAt != nil }
-            .max { $0.lastActiveAt! < $1.lastActiveAt! } ?? sessions.first
+        let lastFocused = sessionStore.lastFocusedSessionId
+        let selected = sessions.first { $0.id == lastFocused } ?? sessions.first
         for session in sessions {
             if let relaunch {
                 await relaunch(session, .resume)

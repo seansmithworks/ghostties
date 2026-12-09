@@ -74,26 +74,58 @@ struct ReopenOpenThreadsTests {
         #expect(reopened.allSatisfy { $0.1 == .resume })
     }
 
-    @Test func launchFocusesTheMostRecentlyFocusedOpenThreadOnce() async {
-        let t = Date()
-        let first = session("first", sortOrder: 0, lastActiveAt: t.addingTimeInterval(-300), isOpen: true)
-        let recent = session("recent", sortOrder: 1, lastActiveAt: t, isOpen: true)
-        let closedNewer = session("closed", sortOrder: 2, lastActiveAt: t.addingTimeInterval(60))
-        let (coordinator, _) = rig([first, recent, closedNewer])
+    @Test func launchFocusesTheThreadTheUserLastFocusedNotTheOneThatPrintedLast() async {
+        let looked = session("looked", sortOrder: 0, isOpen: true)
+        let printed = session("printed", sortOrder: 1, isOpen: true)
+        let (coordinator, store) = rig([looked, printed])
+
+        // The user focuses one thread; another then produces output, which
+        // advances its `lastActiveAt` past the focused one's.
+        coordinator.setActiveSessionIdForTesting(printed.id)
+        coordinator.setActiveSessionIdForTesting(looked.id)
+        store.recordActivity(sessionId: printed.id, projectId: project.id, isOutput: true)
+        #expect(store.sessions.first { $0.id == printed.id }?.lastActiveAt != nil)
 
         var events: [String] = []
         await coordinator.reopenThreadsFromLastRun(
             relaunch: { s, _ in events.append("open \(s.name)") },
-            focus: { id in events.append("focus \(id == recent.id ? "recent" : "other")") })
+            focus: { id in events.append("focus \(id == looked.id ? "looked" : "other")") })
 
-        // Focus lands once, after every relaunch, on the thread selected before.
-        #expect(events == ["open first", "open recent", "focus recent"])
+        // Focus lands once, after every relaunch, on the focused thread.
+        #expect(events == ["open looked", "open printed", "focus looked"])
     }
 
-    @Test func launchFocusesTheFirstWhenNoSelectionIsKnown() async {
+    @Test func teardownDoesNotMoveTheLastFocusedThread() {
+        let a = session("a", isOpen: true), b = session("b", isOpen: true)
+        let (coordinator, store) = rig([a, b])
+        coordinator.setActiveSessionIdForTesting(a.id)
+        coordinator.beginTeardown()
+        // Closing terminals during quit moves the selection.
+        coordinator.setActiveSessionIdForTesting(b.id)
+        #expect(store.lastFocusedSessionId == a.id)
+    }
+
+    @Test func lastFocusedSurvivesAWriteAndReload() async throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ReopenOpenThreadsTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let s = session("a")
+        WorkspacePersistence.save(WorkspacePersistence.State(projects: [project], sessions: [s]), to: dir)
+        let store = WorkspaceStore(testingStateDirectory: dir)
+        #expect(store.lastFocusedSessionId == nil)  // a file without the field
+        store.lastFocusedSessionId = s.id
+        await store.flushPersistenceForTesting()
+        #expect(WorkspaceStore(testingStateDirectory: dir).lastFocusedSessionId == s.id)
+    }
+
+    @Test func launchFocusesTheFirstWhenTheLastFocusedWasNotOpen() async {
         let a = session("a", sortOrder: 0, isOpen: true)
         let b = session("b", sortOrder: 1, isOpen: true)
-        let (coordinator, _) = rig([b, a])
+        let closed = session("closed", sortOrder: 2)
+        let (coordinator, _) = rig([b, a, closed])
+        coordinator.setActiveSessionIdForTesting(closed.id)
         var focused: UUID?
         await coordinator.reopenThreadsFromLastRun(relaunch: { _, _ in }, focus: { focused = $0 })
         #expect(focused == a.id)

@@ -1086,6 +1086,17 @@ class WorkspaceViewContainer: NSView {
         NotificationCenter.default.removeObserver(self)
     }
 
+    /// Threads that were open when the app last went away come back,
+    /// resumed. Called by the window controller once this container is its
+    /// content view, so the controller and window are attached by
+    /// construction. The store hands the list out once, so only the first
+    /// window does it. Never in a test host or a capture run (a fixture
+    /// opts in).
+    func reopenThreadsOnLaunch() {
+        guard !isRunningUnderXCTest, !CaptureFixture.isActive || CaptureFixture.seedKnobs.reopens else { return }
+        _Concurrency.Task { await coordinator.reopenThreadsFromLastRun() }
+    }
+
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
 
@@ -1114,16 +1125,6 @@ class WorkspaceViewContainer: NSView {
         // Give the coordinator a reference to this view so it can discover
         // the window controller through the responder chain.
         coordinator.containerView = self
-
-        // Threads that were open when the app last went away come back,
-        // resumed. The store hands the list out once, so only the first
-        // window does it. Never in a test host or a capture run.
-        if !isRunningUnderXCTest, !CaptureFixture.isActive || CaptureFixture.seedKnobs.reopens {
-            _Concurrency.Task {
-                guard coordinator.canReopenThreads else { return }
-                await coordinator.reopenThreadsFromLastRun()
-            }
-        }
 
         // The workspace sidebar replaces the native tab bar — sessions are the new "tabs".
         // Disallow native tabbing to prevent a visual conflict (tab bar + sidebar).

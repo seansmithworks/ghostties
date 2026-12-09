@@ -103,6 +103,13 @@ final class WorkspaceStore: ObservableObject {
         didSet { if oldValue != lastSelectedProjectId { persist() } }
     }
 
+    /// The thread last focused by the user (focus only, never output): the
+    /// one a launch reopen selects again. Written through
+    /// `SessionCoordinator.activeSessionId`.
+    var lastFocusedSessionId: UUID? {
+        didSet { if oldValue != lastFocusedSessionId { persist() } }
+    }
+
     /// The Auto Layout `topAnchor + constant` for the unified toolbar row.
     /// Derived from the live close-button frame by `WorkspaceViewContainer.layout()`
     /// and published here so the SwiftUI sidebar's `+` button stays in sync.
@@ -184,6 +191,7 @@ final class WorkspaceStore: ObservableObject {
         self.sessions = state.sessions
         self.sidebarMode = state.sidebarMode
         self.lastSelectedProjectId = state.lastSelectedProjectId
+        self.lastFocusedSessionId = state.lastFocusedSessionId
         self.hasShownPinMigrationNotice = state.hasShownPinMigrationNotice
         self.hasDismissedPinMigrationNotice = state.hasDismissedPinMigrationNotice
         self.templates = Self.mergedTemplates(presets: [], persisted: state.templates)
@@ -210,6 +218,7 @@ final class WorkspaceStore: ObservableObject {
         self.sessions = state.sessions
         self.sidebarMode = state.sidebarMode
         self.lastSelectedProjectId = state.lastSelectedProjectId
+        self.lastFocusedSessionId = state.lastFocusedSessionId
         self.hasShownPinMigrationNotice = state.hasShownPinMigrationNotice
         self.hasDismissedPinMigrationNotice = state.hasDismissedPinMigrationNotice
         #if DEBUG
@@ -1598,7 +1607,7 @@ final class WorkspaceStore: ObservableObject {
         guard !persistenceDisabled else { return }
         persistTask?.cancel()
         let stateDirectory = self.stateDirectory
-        persistTask = _Concurrency.Task { [projects, sessions, templates, sidebarMode, lastSelectedProjectId, hasShownPinMigrationNotice, hasDismissedPinMigrationNotice] in
+        persistTask = _Concurrency.Task { [projects, sessions, templates, sidebarMode, lastSelectedProjectId, lastFocusedSessionId, hasShownPinMigrationNotice, hasDismissedPinMigrationNotice] in
             try? await _Concurrency.Task.sleep(for: .milliseconds(100))
             guard !_Concurrency.Task.isCancelled else { return }
             let customTemplates = templates.filter { !$0.isDefault }
@@ -1610,6 +1619,7 @@ final class WorkspaceStore: ObservableObject {
                 templates: customTemplates,
                 sidebarMode: sidebarMode.persisted,
                 lastSelectedProjectId: lastSelectedProjectId,
+                lastFocusedSessionId: lastFocusedSessionId,
                 hasShownPinMigrationNotice: hasShownPinMigrationNotice,
                 hasDismissedPinMigrationNotice: hasDismissedPinMigrationNotice
             )
