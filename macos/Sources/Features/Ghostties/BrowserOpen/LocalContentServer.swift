@@ -58,18 +58,63 @@ final class LocalContentServer: @unchecked Sendable {
         return "http://127.0.0.1:\(port)/\(prefix)/\(tail)"
     }
 
+    /// Why `plan(for:)` will not serve a path.
+    enum PlanRefusal: Error, Equatable {
+        case missing
+        /// The folder that would be served (resolved) holds far more than the
+        /// page: see `isTooBroad`.
+        case tooBroad(root: String)
+
+        var message: String {
+            switch self {
+            case .missing: return "no such file or directory"
+            case .tooBroad(let root):
+                return "refusing to serve \(root): too broad. Move the file into its own folder, or open a folder inside it."
+            }
+        }
+    }
+
     /// What to serve for `path`: a file serves its parent folder and opens the
     /// file; a folder serves itself and opens its `index.html` (or its
-    /// listing). Nil when `path` does not exist.
-    static func plan(for path: String, fileManager: FileManager = .default) -> Plan? {
+    /// listing). Refused when `path` does not exist, or when the folder it
+    /// would serve is too broad (`isTooBroad`).
+    static func plan(for path: String, home: String = NSHomeDirectory(), fileManager: FileManager = .default) -> Result<Plan, PlanRefusal> {
         var isDirectory: ObjCBool = false
-        guard fileManager.fileExists(atPath: path, isDirectory: &isDirectory) else { return nil }
+        guard fileManager.fileExists(atPath: path, isDirectory: &isDirectory) else { return .failure(.missing) }
         let url = URL(fileURLWithPath: path)
+        let plan: Plan
         if isDirectory.boolValue {
             let hasIndex = fileManager.fileExists(atPath: url.appendingPathComponent("index.html").path)
-            return Plan(root: url, entry: hasIndex ? "index.html" : "")
+            plan = Plan(root: url, entry: hasIndex ? "index.html" : "")
+        } else {
+            plan = Plan(root: url.deletingLastPathComponent(), entry: url.lastPathComponent)
         }
-        return Plan(root: url.deletingLastPathComponent(), entry: url.lastPathComponent)
+        if isTooBroad(plan.root, home: home) {
+            return .failure(.tooBroad(root: plan.root.resolvingSymlinksInPath().standardizedFileURL.path))
+        }
+        return .success(plan)
+    }
+
+    /// Whether serving `root` would expose far more than one page: `/`,
+    /// `/Users`, the home folder, or home's Desktop, Documents, Downloads or
+    /// Library. Compared after symlinks resolve, and by file identity too, so
+    /// a link to home or a differently cased `~/desktop` is caught.
+    static func isTooBroad(_ root: URL, home: String) -> Bool {
+        let resolved = root.resolvingSymlinksInPath().standardizedFileURL
+        let identity = Self.identity(of: resolved)
+        let homeURL = URL(fileURLWithPath: home, isDirectory: true)
+        let broad = [URL(fileURLWithPath: "/"), URL(fileURLWithPath: "/Users"), homeURL]
+            + ["Desktop", "Documents", "Downloads", "Library"].map { homeURL.appendingPathComponent($0) }
+        return broad.contains { candidate in
+            let other = candidate.resolvingSymlinksInPath().standardizedFileURL
+            if other.path == resolved.path { return true }
+            guard let identity, let otherIdentity = Self.identity(of: other) else { return false }
+            return identity.isEqual(otherIdentity)
+        }
+    }
+
+    private static func identity(of url: URL) -> (any NSObjectProtocol)? {
+        (try? url.resourceValues(forKeys: [.fileResourceIdentifierKey]))?.fileResourceIdentifier
     }
 
     static func randomPrefix() -> String {

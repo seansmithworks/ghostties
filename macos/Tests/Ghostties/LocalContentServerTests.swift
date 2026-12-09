@@ -249,15 +249,44 @@ struct LocalContentServerTests {
     @Test func aFilePlanServesItsParentAndAFolderPlanServesItself() throws {
         let f = try Fixture(); defer { f.cleanup() }
         let file = LocalContentServer.plan(for: f.site.appendingPathComponent("quiz.html").path)
-        #expect(file == .init(root: f.site, entry: "quiz.html"))
+        #expect(file == .success(.init(root: f.site, entry: "quiz.html")))
 
         let withIndex = LocalContentServer.plan(for: f.site.path)
-        #expect(withIndex == .init(root: f.site, entry: "index.html"))
+        #expect(withIndex == .success(.init(root: f.site, entry: "index.html")))
 
         let bare = f.site.appendingPathComponent("empty")
-        #expect(LocalContentServer.plan(for: bare.path) == .init(root: bare, entry: ""))
+        #expect(LocalContentServer.plan(for: bare.path) == .success(.init(root: bare, entry: "")))
 
-        #expect(LocalContentServer.plan(for: f.site.appendingPathComponent("missing").path) == nil)
+        #expect(LocalContentServer.plan(for: f.site.appendingPathComponent("missing").path) == .failure(.missing))
+    }
+
+    /// Against a scratch "home": the home folder and its Desktop are refused
+    /// as served roots, also through a symlink or a different case; a project
+    /// folder inside Desktop is fine.
+    @Test func aPlanWhoseRootIsTooBroadIsRefused() throws {
+        let fm = FileManager.default
+        let home = fm.temporaryDirectory.appendingPathComponent("lcs-home-\(UUID().uuidString)", isDirectory: true)
+        defer { try? fm.removeItem(at: home) }
+        let project = home.appendingPathComponent("Desktop/site", isDirectory: true)
+        try fm.createDirectory(at: project, withIntermediateDirectories: true)
+        for file in ["a.html", "Desktop/a.html", "Desktop/site/a.html"] {
+            try Data("x".utf8).write(to: home.appendingPathComponent(file))
+        }
+        let link = fm.temporaryDirectory.appendingPathComponent("lcs-link-\(UUID().uuidString)")
+        try fm.createSymbolicLink(at: link, withDestinationURL: home)
+        defer { try? fm.removeItem(at: link) }
+
+        func refused(_ path: String) -> Bool {
+            if case .failure(.tooBroad) = LocalContentServer.plan(for: path, home: home.path) { return true }
+            return false
+        }
+        #expect(refused(home.appendingPathComponent("a.html").path))
+        #expect(refused(home.path))
+        #expect(refused(home.appendingPathComponent("Desktop/a.html").path))
+        #expect(refused(link.appendingPathComponent("a.html").path))
+        #expect(refused(home.appendingPathComponent("desktop/a.html").path), "a case-insensitive volume names the same folder")
+        #expect(!refused(project.appendingPathComponent("a.html").path))
+        #expect(!refused(project.path))
     }
 
     @Test func prefixesAreRandomAndLongEnoughToNotGuess() {
@@ -298,6 +327,39 @@ struct LocalContentServerTests {
         var failed = false
         do { _ = try await URLSession.shared.data(from: url) } catch { failed = true }
         #expect(failed)
+    }
+}
+
+/// `gt browser open` serves a file's whole folder, so a file or folder whose
+/// served root would be `/`, `/Users`, home, or home's Desktop, Documents,
+/// Downloads or Library is refused before anything starts listening.
+@MainActor
+struct LocalContentServerBroadRootTests {
+    private func status(_ path: String) -> (Int, String) {
+        guard case .failed(let response) = SessionCoordinator().openAgentBrowserTarget(sessionId: UUID(), target: .path(path)) else {
+            return (200, "")
+        }
+        return (response.status, String(decoding: response.body, as: UTF8.self))
+    }
+
+    @Test func aTooBroadRootIsRefused() {
+        let home = NSHomeDirectory()
+        for path in ["/", "/Users", home, home + "/Desktop", home + "/Documents", home + "/Downloads", home + "/Library"] {
+            let (code, body) = status(path)
+            #expect(code == 403, "\(path) answered \(code)")
+            #expect(body.contains("too broad"), "\(path): \(body)")
+        }
+    }
+
+    @Test func aFileInItsOwnFolderIsNotRefusedAsTooBroad() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("lcs-own-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appendingPathComponent("a.html")
+        try Data("<h1>a</h1>".utf8).write(to: file)
+        // Planned and served, then refused only because no terminal owns this session.
+        let (code, body) = status(file.path)
+        #expect(code == 404 && body.contains("no such terminal session"), "\(code) \(body)")
     }
 }
 
