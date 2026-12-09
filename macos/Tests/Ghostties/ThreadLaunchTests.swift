@@ -74,6 +74,24 @@ struct ThreadLaunchTests {
         #expect(await BrowserOpenEndpoint(token: "tok").respond(to: request(), port: port).status == 503)
     }
 
+    /// The app never opens a path the caller names for the brief: `gt`
+    /// reads `--brief-file` itself and sends text, so Claude's own Read deny
+    /// rules are never bypassed through the app.
+    @Test func releaseRefusesABriefFilePath() async {
+        let called = Flag()
+        let endpoint = endpoint(called)
+        let bodies = [
+            #"{"sessionId":"\#(caller.uuidString)","name":"n","briefFile":"/etc/hosts"}"#,
+            #"{"sessionId":"\#(caller.uuidString)","name":"n","brief":"b","briefFile":"/etc/hosts"}"#,
+        ]
+        for bad in bodies {
+            let response = await endpoint.respond(to: request(body: bad), port: port)
+            #expect(response.status == 400, "body \(bad)")
+            #expect(String(decoding: response.body, as: UTF8.self).contains("brief"))
+        }
+        #expect(!called.value)
+    }
+
     @Test func releaseRefusesANameOver200Characters() async {
         let called = Flag()
         let endpoint = endpoint(called)
@@ -121,7 +139,7 @@ struct ThreadLaunchTests {
         let store = WorkspaceStore(testingStateDirectory: dir)
 
         func open(from caller: UUID, _ name: String) throws -> ThreadLaunch.Prepared {
-            let request = ThreadControl.Request(callerSessionId: caller, name: name, brief: .text("go"), cwd: NSHomeDirectory())
+            let request = ThreadControl.Request(callerSessionId: caller, name: name, brief: "go", cwd: NSHomeDirectory())
             guard case .ready(let prepared) = ThreadLaunch.prepare(request, store: store) else {
                 Issue.record("refused \(name)")
                 throw CancellationError()
@@ -152,7 +170,7 @@ struct ThreadLaunchTests {
         #expect(Set(words.dropFirst()) == ["› thread", "› sub-thread"])
 
         // An unknown caller is refused and adds nothing.
-        let unknown = ThreadControl.Request(callerSessionId: UUID(), name: "x", brief: .text("go"))
+        let unknown = ThreadControl.Request(callerSessionId: UUID(), name: "x", brief: "go")
         guard case .refused(let response) = ThreadLaunch.prepare(unknown, store: store) else {
             Issue.record("an unknown caller was accepted")
             return
@@ -225,18 +243,5 @@ struct ThreadLaunchTests {
     @Test func aLeadingDashBriefIsAfterEndOfOptions() {
         let command = ThreadLaunch.command(claudePath: "claude", name: "n", worktree: "w", brief: "--dangerously-skip-permissions do X")
         #expect(command.hasSuffix(" -- '--dangerously-skip-permissions do X'"))
-    }
-
-    @Test func aBriefFileIsReadAndBoundedAtTheApp() throws {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("brief-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: dir) }
-        let file = dir.appendingPathComponent("brief.md")
-        try "do the thing".write(to: file, atomically: true, encoding: .utf8)
-        #expect(try ThreadLaunch.briefText(.file(file.path)).get() == "do the thing")
-        #expect((try? ThreadLaunch.briefText(.file(dir.path)).get()) == nil, "a folder is not a brief")
-        let big = dir.appendingPathComponent("big.md")
-        try Data(repeating: 0x61, count: ThreadControl.maxBriefBytes + 1).write(to: big)
-        #expect((try? ThreadLaunch.briefText(.file(big.path)).get()) == nil)
     }
 }

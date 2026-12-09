@@ -68,15 +68,44 @@ final class ThreadControlTests: XCTestCase {
             callerSessionId: caller, name: "n", briefWords: [], briefFile: "brief.md", worktree: nil, cwd: nil,
             currentDirectory: tmpDir.path
         )
-        XCTAssertEqual(request.brief, .file((tmpDir.appendingPathComponent("brief.md").path as NSString).standardizingPath))
+        XCTAssertEqual(request.brief, "do the thing")
     }
 
-    func testTheAppRefusesALongName() {
+    /// `gt` reads `--brief-file` itself, in the caller's own process and
+    /// permissions, and sends the text: the app never opens a path for it.
+    func testBriefFileIsReadByTheCLIAndSentAsText() throws {
+        try "do the thing".write(to: tmpDir.appendingPathComponent("brief.md"), atomically: true, encoding: .utf8)
+        var sent: URLRequest?
+        _ = try ThreadControl.open(name: "n", briefWords: [], briefFile: "brief.md", worktree: nil, cwd: nil,
+                                   environment: releaseEnvironment, currentDirectory: tmpDir.path) { request in
+            sent = request
+            return (200, Data(#"{"sessionId":"\#(UUID().uuidString)"}"#.utf8))
+        }
+        let body = try bodyObject(try XCTUnwrap(sent))
+        XCTAssertEqual(body["brief"], "do the thing")
+        XCTAssertNil(body["briefFile"])
+    }
+
+    func testBriefFileMustBeASmallTextFile() throws {
+        func request(_ file: String) throws -> ThreadControl.Request {
+            try ThreadControl.request(callerSessionId: caller, name: "n", briefWords: [], briefFile: file,
+                                      worktree: nil, cwd: nil, currentDirectory: tmpDir.path)
+        }
+        try Data(repeating: 0x61, count: ThreadControl.maxBriefBytes + 1).write(to: tmpDir.appendingPathComponent("big.md"))
+        try Data("  \n".utf8).write(to: tmpDir.appendingPathComponent("blank.md"))
+        try FileManager.default.createDirectory(at: tmpDir.appendingPathComponent("folder"), withIntermediateDirectories: true)
+        XCTAssertThrowsError(try request("big.md")) // over the limit
+        XCTAssertThrowsError(try request("blank.md")) // nothing in it
+        XCTAssertThrowsError(try request("folder")) // not a file
+    }
+
+    func testTheAppRefusesABriefFileAndALongName() {
         func fails(_ json: String) -> Bool {
             if case .failure = ThreadControl.Request.parse(body: Data(json.utf8)) { return true }
             return false
         }
         let id = caller.uuidString
+        XCTAssertTrue(fails(#"{"sessionId":"\#(id)","name":"n","briefFile":"/tmp/b.md"}"#))
         XCTAssertTrue(fails(#"{"sessionId":"\#(id)","name":"\#(String(repeating: "a", count: 201))","brief":"b"}"#))
         XCTAssertFalse(fails(#"{"sessionId":"\#(id)","name":"\#(String(repeating: "a", count: 200))","brief":"b"}"#))
     }
@@ -114,7 +143,7 @@ final class ThreadControlTests: XCTestCase {
     // MARK: - App-side parse
 
     func testRequestRoundTripsThroughTheBody() throws {
-        let request = ThreadControl.Request(callerSessionId: caller, name: "n", brief: .file("/tmp/b.md"), worktree: "w", cwd: "/tmp")
+        let request = ThreadControl.Request(callerSessionId: caller, name: "n", brief: "b", worktree: "w", cwd: "/tmp")
         XCTAssertEqual(try ThreadControl.Request.parse(body: request.body()).get(), request)
     }
 

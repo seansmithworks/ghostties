@@ -55,11 +55,6 @@ enum ThreadLaunch {
               let project = store.projects.first(where: { $0.id == caller.projectId }) else {
             return .refused(.json(404, ["error": "no such terminal session"]))
         }
-        let brief: String
-        switch briefText(request.brief) {
-        case .success(let text): brief = text
-        case .failure(let error): return .refused(.json(400, ["error": message(error)]))
-        }
         var template = store.templates.first(where: { $0.id == AgentTemplate.claudeCode.id }) ?? AgentTemplate.claudeCode
         if let cwd = request.cwd {
             guard let folder = homeFolder(cwd) else {
@@ -69,7 +64,7 @@ enum ThreadLaunch {
         }
         let dispatcherId = ThreadOutline.parentId(forChildOpenedBy: caller)
         let session = store.addSession(name: request.name, templateId: template.id, projectId: project.id, parentSessionId: dispatcherId)
-        return .ready(Prepared(session: session, project: project, template: template, dispatcherId: dispatcherId, brief: brief))
+        return .ready(Prepared(session: session, project: project, template: template, dispatcherId: dispatcherId, brief: request.brief))
     }
 
     /// `path` with symlinks resolved, when that is an existing folder at or
@@ -117,27 +112,5 @@ enum ThreadLaunch {
             "GHOSTTIES_PARENT_SESSION_ID": dispatcher.uuidString,
             "GHOSTTIES_THREAD_REPORT": reportPath(dispatcher: dispatcher, thread: thread, home: home),
         ]
-    }
-
-    /// The brief's text: as given, or read from its file (a regular file,
-    /// no larger than `ThreadControl.maxBriefBytes`).
-    static func briefText(_ brief: ThreadControl.Brief, fileManager: FileManager = .default) -> Result<String, CLIError> {
-        switch brief {
-        case .text(let text):
-            return .success(text)
-        case .file(let path):
-            let url = URL(fileURLWithPath: path)
-            guard let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]), values.isRegularFile == true else {
-                return .failure(.notFound("no such brief file: \(path)"))
-            }
-            guard (values.fileSize ?? 0) <= ThreadControl.maxBriefBytes else {
-                return .failure(.usage("the brief file is over \(ThreadControl.maxBriefBytes / 1024) KB"))
-            }
-            guard let text = try? String(contentsOf: url, encoding: .utf8),
-                  !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                return .failure(.usage("the brief file is empty or not UTF-8 text"))
-            }
-            return .success(text)
-        }
     }
 }
