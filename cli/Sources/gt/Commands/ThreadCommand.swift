@@ -7,7 +7,7 @@ struct ThreadCommand: ParsableCommand {
         commandName: "thread",
         abstract: "Open a thread as a new Claude tab, nested under this one in the sidebar.",
         discussion: """
-        Runs `claude --name <name> [--worktree <slug>] <brief>` in a new Ghostties tab in
+        Runs `claude --name <name> [--worktree <slug>] -- <brief>` in a new Ghostties tab in
         this terminal's project, interactive, and nests it under this session in the
         sidebar (under this session's dispatcher, when this is itself a thread). The
         brief is the trailing text, or --brief-file. Prints the new session's id.

@@ -2,8 +2,9 @@ import Foundation
 
 /// `gt thread` (`gt t`): asks the Ghostties app to open a dispatcher's thread
 /// as a real tab. The app opens a Claude session in the calling terminal's
-/// project running `claude --name <name> [--worktree <slug>] <brief>`, nests
-/// it under the caller in the sidebar, and answers with the new session's id.
+/// project running `claude --name <name> [--worktree <slug>] -- <brief>`, nests
+/// it under the caller's dispatcher in the sidebar (the caller, when it is
+/// not itself a thread), and answers with the new session's id.
 ///
 /// It reaches the app through the same loopback door and token as
 /// `gt browser open` (`BrowserControl.connection`): the Debug app's gateway,

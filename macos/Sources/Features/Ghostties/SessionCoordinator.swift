@@ -551,7 +551,7 @@ final class SessionCoordinator: ObservableObject {
 
     /// Opens a dispatcher's thread as a real tab: a Claude session in the
     /// caller's project running `claude --name <name> [--worktree <slug>]
-    /// <brief>`, interactive, nested under the caller's dispatcher
+    /// -- <brief>`, interactive, nested under the caller's dispatcher
     /// (`ThreadOutline.parentId(forChildOpenedBy:)`, so a thread's own
     /// thread lands beside it, never a third level). Answers
     /// `{"sessionId": <new id>}`.
