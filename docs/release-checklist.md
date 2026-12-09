@@ -9,7 +9,10 @@ Until v1.0, a `-beta` tag publishes to **both** the beta and the stable appcast,
 - [ ] All PRs for this release merged to `main`
 - [ ] Full test suite green: the `xcodebuild test` command in [TESTING.md](../TESTING.md)
 - [ ] **Turn `## [Unreleased]` in `CHANGELOG.md` into a dated section on `main`**: `## [0.5.0-beta.XX] — YYYY-MM-DD`, plain-language notes, no PR numbers, no hashes. Then add a fresh, empty `## [Unreleased]` above it. CI refuses to build a tag whose version has no dated section on `main`, and copies that section into the GitHub release body. This is the source of truth for all release copy.
+- [ ] Confirm the CHANGELOG section for this release is on `main` and covers every PR merged since the last tag
+- [ ] Pre-tag hardening: run a simplify pass and a security and privacy review of the fork's code since the last tag
 - [ ] Smoke test the key changes on a local Release build
+- [ ] Confirm `Contents/MacOS/gt` exists in the built app and the DMG
 
 ## Tagging
 
