@@ -686,7 +686,7 @@ enum SidebarDialTuning {
         motionOpenResponseKey, motionOpenBounceKey, motionCollapseResponseKey, motionCollapseBounceKey,
         motionCloseResponseKey, motionReopenResponseKey, motionReopenBounceKey,
         uiSpringResponseKey, uiSpringBounceKey, uiSpringHoverResponseKey
-    ] + railKeys + trayShadowStateKeys + colorKeys + canvasKeys + SidebarFoldMotion.allKeys
+    ] + railKeys + trayShadowStateKeys + colorKeys + canvasKeys + canvasFocusKeys + SidebarFoldMotion.allKeys
 
     /// The "Sidebar colors" panel's keys (`SidebarColorTuning.allKeys`),
     /// DEBUG only: a Release build has no colour dials to clear.
@@ -702,6 +702,15 @@ enum SidebarDialTuning {
     static var canvasKeys: [String] {
         #if DEBUG
         CanvasTuning.allKeys
+        #else
+        []
+        #endif
+    }
+
+    /// The "Canvas focus" panel's keys (`CanvasFocusTuning.allKeys`), DEBUG only.
+    static var canvasFocusKeys: [String] {
+        #if DEBUG
+        CanvasFocusTuning.allKeys
         #else
         []
         #endif
@@ -1647,6 +1656,7 @@ enum SidebarDialInspector {
     private static var canvasCoordinator: FocusedDialKitCoordinator<CanvasDialPanel>?
     private static var terminalTypeCoordinator: FocusedDialKitCoordinator<TerminalTypeDialPanel>?
     private static var foldMotionCoordinator: FocusedDialKitCoordinator<FoldMotionDialPanel>?
+    private static var canvasFocusCoordinator: FocusedDialKitCoordinator<CanvasFocusDialPanel>?
 
     private static var started = false
 
@@ -1661,7 +1671,7 @@ enum SidebarDialInspector {
             WorkspaceStore.shared.objectWillChange.send()
             NotificationCenter.default.post(name: SidebarDialTuning.didChangeNotification, object: nil)
         }
-        // Parked panels: only Fold motion registers by default. Glass &
+        // Parked panels: only Fold motion and Canvas focus register by default. Glass &
         // Layout, Sidebar list, Rail, Tray shadow, Colors, Canvas and
         // Terminal Type come back with GHOSTTIES_DIALKIT_PANELS=all set at launch. Their
         // tuned values still apply either way (readers use
@@ -1680,6 +1690,9 @@ enum SidebarDialInspector {
         // The idle fold's open and close (`SidebarFoldMotion`), up for
         // picking: read at each click, so nothing re-renders on a change.
         foldMotionCoordinator = FocusedDialKitCoordinator(defaults: SidebarDialTuning.store, onChange: {})
+        // The paired canvases' focus treatment (`CanvasFocus`): a change
+        // repaints the cards (`didChangeNotification`).
+        canvasFocusCoordinator = FocusedDialKitCoordinator(defaults: SidebarDialTuning.store, onChange: onChange)
         DialKitAgent.shared.start(appName: "Ghostties")
     }
 }

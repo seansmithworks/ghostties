@@ -51,6 +51,8 @@ enum CaptureScript {
         case browserFocusURL
         case browserCommitURL
         case browserProbe(name: String)
+        /// The terminal card takes the keys back, as a click on it does.
+        case terminalFocus
     }
 
     /// The product path the `browser` op takes: the composer's launch of the
@@ -101,6 +103,7 @@ enum CaptureScript {
         "browserShortcut": ["op", "key"], "browserOpenTab": ["op", "url"],
         "browserSelectTab": ["op", "index"], "browserCloseTab": ["op", "index"],
         "browserFocusURL": ["op"], "browserCommitURL": ["op"], "browserProbe": ["op", "name"],
+        "terminalFocus": ["op"],
     ]
 
     private static func parseStep(_ d: [String: Any]) throws -> Step {
@@ -160,6 +163,7 @@ enum CaptureScript {
         case "browserFocusURL": return .browserFocusURL
         case "browserCommitURL": return .browserCommitURL
         case "browserProbe": return .browserProbe(name: try name(d, "name", op: op))
+        case "terminalFocus": return .terminalFocus
         default:
             throw Failure("unknown op '\(op)'")
         }
@@ -342,7 +346,7 @@ enum CaptureScript {
             case .unpin(let project): try host.setPinned(project: project, pinned: false)
             case .browser(let route): try await host.openBrowser(route: route)
             case .browserShortcut, .browserOpenTab, .browserSelectTab, .browserCloseTab,
-                 .browserFocusURL, .browserCommitURL, .browserProbe:
+                 .browserFocusURL, .browserCommitURL, .browserProbe, .terminalFocus:
                 if var record = try host.browserStep(step) {
                     record["t"] = Date().timeIntervalSince1970
                     CaptureFixture.appendLine(CaptureFixture.jsonLine(record), to: stateDir.appendingPathComponent("browser.jsonl"))
