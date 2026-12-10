@@ -258,7 +258,7 @@ extension Ghostty {
         init(_ app: ghostty_app_t, baseConfig: SurfaceConfiguration? = nil, uuid: UUID? = nil) {
             self.markedText = NSMutableAttributedString()
             // Only a session's root pane is spawned with this stamp; split
-            // panes are not, so smart paste never fires in them.
+            // panes are not (smart paste reaches them via the process check).
             self.ghosttiesSessionId = baseConfig?.environmentVariables["GHOSTTIES_SESSION_ID"]
                 .flatMap(UUID.init(uuidString:))
 
@@ -1756,12 +1756,14 @@ extension Ghostty {
 
         @IBAction func paste(_ sender: Any?) {
             guard let surface = self.surface else { return }
-            // Smart paste: image-only clipboard in a live Claude session
-            // becomes a real Ctrl+V (Claude Code reads the image itself).
+            // Smart paste: image-only clipboard while Claude runs here (hook
+            // state or foreground process) becomes a real Ctrl+V (Claude Code
+            // reads the image itself).
             if let model = surfaceModel,
                SmartPaste.decision(
                    sessionId: ghosttiesSessionId,
                    store: .shared,
+                   foregroundIsClaude: model.foregroundPID.map(SmartPaste.isClaudeProcess(pid:)) ?? false,
                    pasteboardTypes: (NSPasteboard.general.types ?? []).map(\.rawValue)
                ) == .sendCtrlV {
                 SmartPaste.sendCtrlV(to: model)
