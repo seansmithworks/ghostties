@@ -480,6 +480,7 @@ class AppDelegate: NSObject,
         // Reclaims ⌘T for "New Session" in project-first workspace mode —
         // see `setupNewSessionShortcut()`.
         setupNewSessionShortcut()
+        setupFocusSwapShortcut()
 
         // Reclaims ⌘W for "Close Session" in project-first workspace mode —
         // see `setupCloseSessionShortcut()`.
@@ -840,6 +841,24 @@ class AppDelegate: NSObject,
         browserItem.keyEquivalentModifierMask = [.command]
         browserItem.setImageIfDesired(systemSymbolName: "globe")
 
+        // "Focus Browser" / "Focus Terminal" — ⌥⌘→ / ⌥⌘←. Upstream's
+        // `goto_split:right/left` chord; both items grey out unless the swap
+        // applies, so the key still reaches the split items. The local
+        // monitor in `setupFocusSwapShortcut()` performs it with the browser
+        // holding the keys.
+        let focusBrowserItem = NSMenuItem(
+            title: "Focus Browser",
+            action: #selector(TerminalController.focusWorkspaceBrowser(_:)),
+            keyEquivalent: String(UnicodeScalar(NSRightArrowFunctionKey)!)
+        )
+        focusBrowserItem.keyEquivalentModifierMask = [.command, .option]
+        let focusTerminalItem = NSMenuItem(
+            title: "Focus Terminal",
+            action: #selector(TerminalController.focusWorkspaceTerminal(_:)),
+            keyEquivalent: String(UnicodeScalar(NSLeftArrowFunctionKey)!)
+        )
+        focusTerminalItem.keyEquivalentModifierMask = [.command, .option]
+
         // "Next Session" — Cmd+Shift+]. View-mode-aware: live sessions in
         // project-first mode, task-cycling cursor in task-first mode.
         let nextItem = NSMenuItem(
@@ -936,14 +955,16 @@ class AppDelegate: NSObject,
         viewMenu.insertItem(sidebarItem, at: 0)
         viewMenu.insertItem(sidebarCloseItem, at: 1)
         viewMenu.insertItem(browserItem, at: 2)
-        viewMenu.insertItem(nextItem, at: 3)
-        viewMenu.insertItem(prevItem, at: 4)
-        viewMenu.insertItem(nextProjectItem, at: 5)
-        viewMenu.insertItem(prevProjectItem, at: 6)
-        viewMenu.insertItem(newSessionItem, at: 7)
-        viewMenu.insertItem(newSessionItemCmdShiftT, at: 8)
-        viewMenu.insertItem(sidebarViewParent, at: 9)
-        viewMenu.insertItem(NSMenuItem.separator(), at: 10)
+        viewMenu.insertItem(focusBrowserItem, at: 3)
+        viewMenu.insertItem(focusTerminalItem, at: 4)
+        viewMenu.insertItem(nextItem, at: 5)
+        viewMenu.insertItem(prevItem, at: 6)
+        viewMenu.insertItem(nextProjectItem, at: 7)
+        viewMenu.insertItem(prevProjectItem, at: 8)
+        viewMenu.insertItem(newSessionItem, at: 9)
+        viewMenu.insertItem(newSessionItemCmdShiftT, at: 10)
+        viewMenu.insertItem(sidebarViewParent, at: 11)
+        viewMenu.insertItem(NSMenuItem.separator(), at: 12)
 
         // MARK: - Ghostties fork fence (color scheme reaches every surface)
         let refreshAppearanceItem = NSMenuItem(
@@ -952,7 +973,7 @@ class AppDelegate: NSObject,
             keyEquivalent: ""
         )
         refreshAppearanceItem.target = self
-        viewMenu.insertItem(refreshAppearanceItem, at: 11)
+        viewMenu.insertItem(refreshAppearanceItem, at: 13)
         // MARK: - End Ghostties fork fence (color scheme reaches every surface)
 
         #if DEBUG
@@ -1215,6 +1236,28 @@ class AppDelegate: NSObject,
             guard event.charactersIgnoringModifiers?.lowercased() == "t" else { return event }
 
             NSApp.sendAction(#selector(TerminalController.newWorkspaceSession(_:)), to: nil, from: nil)
+            return nil
+        }
+    }
+
+    /// ⌥⌘←/→ with the browser holding the keys: its page never lets the key
+    /// reach the menu, so the swap back to the terminal is made here. A key
+    /// that is not a swap (a split exists that way, no browser) passes
+    /// through to upstream's `goto_split` untouched.
+    private func setupFocusSwapShortcut() {
+        _ = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            guard event.modifierFlags.intersection([.command, .shift, .control, .option]) == [.command, .option]
+            else { return event }
+            let direction: BrowserFocusSwap.Direction
+            switch event.keyCode {
+            case 123: direction = .left
+            case 124: direction = .right
+            default: return event
+            }
+            guard let window = NSApp.keyWindow, Self.isWorkspaceWindow(window),
+                  let container = window.contentView as? WorkspaceViewContainer,
+                  container.focusSwap(direction)
+            else { return event }
             return nil
         }
     }
