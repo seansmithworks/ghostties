@@ -2,13 +2,13 @@
 
 Follow these steps before tagging any release. The tag triggers CI (`.github/workflows/ghostties-release.yml`), and CI does most of the publishing. Everything before the tag is manual.
 
-Until v1.0, a `-beta` tag publishes to **both** the beta and the stable appcast, because every install defaults to the stable channel. Tagging a beta therefore offers it as an update to every installed copy. Treat the tag as a one-way door.
+Releases are plain `0.x.y` tags. A release publishes to **both** the beta and the stable appcast, because every install defaults to the stable channel. Tagging therefore offers the release as an update to every installed copy. Treat the tag as a one-way door.
 
 ## Before tagging
 
 - [ ] All PRs for this release merged to `main`
 - [ ] Full test suite green: the `xcodebuild test` command in [TESTING.md](../TESTING.md)
-- [ ] **Turn `## [Unreleased]` in `CHANGELOG.md` into a dated section on `main`**: `## [0.5.0-beta.XX] — YYYY-MM-DD`, plain-language notes, no PR numbers, no hashes. Then add a fresh, empty `## [Unreleased]` above it. CI refuses to build a tag whose version has no dated section on `main`, and copies that section into the GitHub release body. This is the source of truth for all release copy.
+- [ ] **Turn `## [Unreleased]` in `CHANGELOG.md` into a dated section on `main`**: `## [0.x.y] — YYYY-MM-DD`, plain-language notes, no PR numbers, no hashes. Then add a fresh, empty `## [Unreleased]` above it. CI refuses to build a tag whose version has no dated section on `main`, and copies that section into the GitHub release body. This is the source of truth for all release copy.
 - [ ] Confirm the CHANGELOG section for this release is on `main` and covers every PR merged since the last tag
 - [ ] Pre-tag hardening: run a simplify pass and a security and privacy review of the fork's code since the last tag
 - [ ] Smoke test the key changes on a local Release build
@@ -17,7 +17,7 @@ Until v1.0, a `-beta` tag publishes to **both** the beta and the stable appcast,
 ## Tagging
 
 ```bash
-git tag v0.5.0-beta.XX && git push origin v0.5.0-beta.XX
+git tag v0.6.1 && git push origin v0.6.1
 ```
 
 CI runs these jobs in order:

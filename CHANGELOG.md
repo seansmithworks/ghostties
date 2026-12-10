@@ -2,11 +2,17 @@
 
 All notable changes to Ghostties are documented here. Ghostties is a macOS terminal app built on top of [Ghostty](https://ghostty.org) that adds a multi-agent workspace sidebar.
 
-Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions are pre-release betas until v1.0.0 stable.
+Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Releases are plain 0.x.y versions until v1.0.0.
 
 ---
 
 ## [Unreleased]
+
+---
+
+## [0.6.1] — 2026-12-09
+
+The beta label is gone: releases are now plain version numbers. Threads that were open when Ghostties went away, whether you quit, an update restarted it or it crashed, come back on the next launch.
 
 ### Added
 
