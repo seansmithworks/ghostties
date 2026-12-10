@@ -1093,7 +1093,7 @@ class WorkspaceViewContainer: NSView {
     /// window does it. Never in a test host or a capture run (a fixture
     /// opts in).
     func reopenThreadsOnLaunch() {
-        guard !isRunningUnderXCTest, !CaptureFixture.isActive || CaptureFixture.seedKnobs.reopens else { return }
+        guard !isRunningUnderXCTest, !CaptureFixture.isActive || CaptureFixture.reopens else { return }
         _Concurrency.Task { await coordinator.reopenThreadsFromLastRun() }
     }
 
