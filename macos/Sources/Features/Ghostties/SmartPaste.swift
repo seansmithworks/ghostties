@@ -72,11 +72,13 @@ enum SmartPaste {
     }
 
     static func isClaudeProcess(executablePath: String, arguments: [String]) -> Bool {
-        let looksLikeClaude: (String) -> Bool = { path in
-            let parts = path.split(separator: "/").map { $0.lowercased() }
-            return parts.contains("claude") || parts.contains("claude-code") || parts.contains("claudecode.app")
-        }
-        return looksLikeClaude(executablePath) || arguments.prefix(3).contains(where: looksLikeClaude)
+        let parts = executablePath.split(separator: "/").map(String.init)
+        guard let name = parts.last else { return false }
+        // Native: the binary is `claude`, or `.../claude/versions/<version>`.
+        if name == "claude" { return true }
+        if parts.count >= 3, parts[parts.count - 2] == "versions", parts[parts.count - 3] == "claude" { return true }
+        // npm: `node .../claude-code/cli.js`.
+        return name == "node" && arguments.count > 1 && arguments[1].hasSuffix("claude-code/cli.js")
     }
 
     /// argv of a process (KERN_PROCARGS2). Empty when unreadable.

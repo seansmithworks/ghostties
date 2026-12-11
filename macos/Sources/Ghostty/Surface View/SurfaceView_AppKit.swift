@@ -258,7 +258,7 @@ extension Ghostty {
         init(_ app: ghostty_app_t, baseConfig: SurfaceConfiguration? = nil, uuid: UUID? = nil) {
             self.markedText = NSMutableAttributedString()
             // Only a session's root pane is spawned with this stamp; split
-            // panes are not (smart paste reaches them via the process check).
+            // panes are not, so smart paste never fires in them.
             self.ghosttiesSessionId = baseConfig?.environmentVariables["GHOSTTIES_SESSION_ID"]
                 .flatMap(UUID.init(uuidString:))
 

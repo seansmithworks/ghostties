@@ -103,7 +103,25 @@ final class SmartPasteTests: XCTestCase {
             executablePath: "/opt/homebrew/bin/node",
             arguments: ["node", "/opt/homebrew/lib/node_modules/@anthropic-ai/claude-code/cli.js"]))
         XCTAssertFalse(SmartPaste.isClaudeProcess(executablePath: "/bin/zsh", arguments: ["-zsh"]))
-        XCTAssertFalse(SmartPaste.isClaudeProcess(executablePath: "/usr/bin/vim", arguments: ["vim", "notes.md"]))
+        // Paths that merely mention claude are not Claude.
+        XCTAssertFalse(SmartPaste.isClaudeProcess(
+            executablePath: "/usr/bin/vim", arguments: ["vim", "/Users/x/claude/notes.md"]))
+        XCTAssertFalse(SmartPaste.isClaudeProcess(
+            executablePath: "/usr/bin/less", arguments: ["less", "/Users/x/Code/claude/log"]))
+        XCTAssertFalse(SmartPaste.isClaudeProcess(
+            executablePath: "/usr/bin/git", arguments: ["git", "-C", "/Users/x/claude", "diff"]))
+    }
+
+    /// The real pid -> path -> argv chain against a live child that is not Claude.
+    func testRealNonClaudeChildIsNotClaude() throws {
+        let child = Process()
+        child.executableURL = URL(fileURLWithPath: "/bin/sleep")
+        child.arguments = ["30"]
+        try child.run()
+        defer { child.terminate(); child.waitUntilExit() }
+        XCTAssertFalse(SmartPaste.isClaudeProcess(pid: Int(child.processIdentifier)))
+        // Control: the chain does read this process (an xctest host), not claude.
+        XCTAssertFalse(SmartPaste.isClaudeProcess(pid: Int(ProcessInfo.processInfo.processIdentifier)))
     }
 
     // MARK: Screenshot clipboard
