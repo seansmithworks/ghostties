@@ -102,6 +102,10 @@ final class SmartPasteTests: XCTestCase {
         XCTAssertTrue(SmartPaste.isClaudeProcess(
             executablePath: "/opt/homebrew/bin/node",
             arguments: ["node", "/opt/homebrew/lib/node_modules/@anthropic-ai/claude-code/cli.js"]))
+        XCTAssertTrue(SmartPaste.isClaudeProcess(
+            executablePath: "/opt/homebrew/bin/node", arguments: ["node", "/opt/homebrew/bin/claude"]))
+        XCTAssertFalse(SmartPaste.isClaudeProcess(
+            executablePath: "/opt/homebrew/bin/node", arguments: ["node", "/x/notclaude.js"]))
         XCTAssertFalse(SmartPaste.isClaudeProcess(executablePath: "/bin/zsh", arguments: ["-zsh"]))
         // Paths that merely mention claude are not Claude.
         XCTAssertFalse(SmartPaste.isClaudeProcess(

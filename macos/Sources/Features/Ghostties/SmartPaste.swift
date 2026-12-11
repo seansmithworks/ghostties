@@ -77,8 +77,9 @@ enum SmartPaste {
         // Native: the binary is `claude`, or `.../claude/versions/<version>`.
         if name == "claude" { return true }
         if parts.count >= 3, parts[parts.count - 2] == "versions", parts[parts.count - 3] == "claude" { return true }
-        // npm: `node .../claude-code/cli.js`.
-        return name == "node" && arguments.count > 1 && arguments[1].hasSuffix("claude-code/cli.js")
+        // npm: `node <bin>/claude` (the env-node shim) or `node .../claude-code/cli.js`.
+        guard name == "node", arguments.count > 1 else { return false }
+        return arguments[1].hasSuffix("claude-code/cli.js") || arguments[1].split(separator: "/").last == "claude"
     }
 
     /// argv of a process (KERN_PROCARGS2). Empty when unreadable.
