@@ -1391,6 +1391,17 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
         container.toggleBrowser()
     }
 
+    /// ⌥⌘→ and ⌥⌘← (`goto_split:right/left`): the browser beside the
+    /// terminal, and back. Enabled only when the swap applies, so the key
+    /// otherwise reaches the split menu items.
+    @IBAction func focusWorkspaceBrowser(_ sender: Any?) {
+        (window?.contentView as? WorkspaceViewContainer)?.focusSwap(.right)
+    }
+
+    @IBAction func focusWorkspaceTerminal(_ sender: Any?) {
+        (window?.contentView as? WorkspaceViewContainer)?.focusSwap(.left)
+    }
+
     @IBAction func selectNextProject(_ sender: Any?) {
         NotificationCenter.default.post(name: .workspaceSelectNextProject, object: window)
     }
@@ -1946,6 +1957,12 @@ extension TerminalController {
         case #selector(TerminalController.newWorkspaceSession(_:)),
             #selector(TerminalController.newWorkspaceSessionInstant(_:)):
             return window?.contentView is WorkspaceViewContainer
+
+        case #selector(focusWorkspaceBrowser(_:)):
+            return (window?.contentView as? WorkspaceViewContainer)?.focusSwapTarget(.right) == .browser
+
+        case #selector(focusWorkspaceTerminal(_:)):
+            return (window?.contentView as? WorkspaceViewContainer)?.focusSwapTarget(.left) == .terminal
 
         case #selector(showProjectsView(_:)):
             let mode = AppDefaults.store.string(forKey: "ghostties.sidebarViewMode") ?? "projectFirst"
