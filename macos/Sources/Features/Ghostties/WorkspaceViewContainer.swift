@@ -2572,6 +2572,46 @@ class WorkspaceViewContainer: NSView {
         )
     }
 
+    /// Where ⌥⌘←/→ sends the keys: the browser beside the terminal, or back
+    /// to the terminal. Nil leaves the key to upstream's `goto_split`.
+    func focusSwapTarget(_ direction: BrowserFocusSwap.Direction) -> BrowserFocusSwap.Focus? {
+        let focus: BrowserFocusSwap.Focus
+        switch keyHolder {
+        case .browser: focus = .browser
+        case .terminalCard: focus = .terminal
+        case .nobody, .elsewhere: return nil
+        }
+        let controller = window?.windowController as? BaseTerminalController
+        let hasSplit: Bool = {
+            guard let controller, let surface = controller.focusedSurface,
+                  let node = controller.surfaceTree.root?.node(view: surface) else { return false }
+            let toward: SplitTree<Ghostty.SurfaceView>.FocusDirection = direction == .left ? .spatial(.left) : .spatial(.right)
+            return controller.surfaceTree.focusTarget(for: toward, from: node) != nil
+        }()
+        return BrowserFocusSwap.route(
+            direction: direction,
+            hasSplitInDirection: hasSplit,
+            browserSide: isBrowserSplit ? .right : nil,
+            focus: focus)
+    }
+
+    /// Performs the swap; false when the key is upstream's.
+    @discardableResult
+    func focusSwap(_ direction: BrowserFocusSwap.Direction) -> Bool {
+        switch focusSwapTarget(direction) {
+        case .browser:
+            guard let page = _activeBrowserManager?.activeBrowserView else { return false }
+            window?.makeFirstResponder(page)
+            return true
+        case .terminal:
+            guard let terminalKeyTarget else { return false }
+            window?.makeFirstResponder(terminalKeyTarget)
+            return true
+        case nil:
+            return false
+        }
+    }
+
     /// Handles a Command-only key press for the browser. Returns true when it
     /// was the browser's (focus is in the browser and the key is one of its
     /// shortcuts), false to leave the event to its normal handling.
