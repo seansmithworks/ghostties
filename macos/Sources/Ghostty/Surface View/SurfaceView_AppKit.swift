@@ -225,6 +225,10 @@ extension Ghostty {
         // or matching mouse-up to the terminal.
         private var suppressLeftMouseUntilRelease: Bool = false
 
+        // Ghostties: a left click on a link in a thread, held back from the
+        // terminal until release opens it (see `PendingLinkClick`).
+        private var pendingLinkClick: PendingLinkClick?
+
         // A small delay that is introduced before a title change to avoid flickers
         private var titleChangeTimer: Timer?
 
@@ -1012,6 +1016,12 @@ extension Ghostty {
             // mouseUp suppresses the matching release.
             if suppressLeftMouseUntilRelease { return }
             guard let surface = self.surface else { return }
+            // Ghostties: a click on a link in a thread goes to its browser.
+            // The press is held back so the app in the terminal never sees it.
+            if let click = linkClick(for: event) {
+                pendingLinkClick = click
+                return
+            }
             let mods = Ghostty.ghosttyMods(event.modifierFlags)
             ghostty_surface_mouse_button(surface, GHOSTTY_MOUSE_PRESS, GHOSTTY_MOUSE_LEFT, mods)
         }
@@ -1029,6 +1039,15 @@ extension Ghostty {
 
             // If we have an active surface, report the event
             guard let surface = self.surface else { return }
+
+            // Ghostties: open a held link click. If it could not open, the
+            // terminal gets the click it would have had.
+            if let click = pendingLinkClick {
+                pendingLinkClick = nil
+                if BrowserAgentControl.openClickedLink(click.open, sessionId: click.sessionId) { return }
+                ghostty_surface_mouse_button(surface, GHOSTTY_MOUSE_PRESS, GHOSTTY_MOUSE_LEFT, click.mods)
+            }
+
             let mods = Ghostty.ghosttyMods(event.modifierFlags)
             ghostty_surface_mouse_button(surface, GHOSTTY_MOUSE_RELEASE, GHOSTTY_MOUSE_LEFT, mods)
 
@@ -1154,6 +1173,14 @@ extension Ghostty {
         }
 
         override func mouseDragged(with event: NSEvent) {
+            // Ghostties: a held link click that moves is a drag. Give the
+            // terminal its press where it began, so the selection starts there.
+            if let click = pendingLinkClick, click.isDrag(to: event.locationInWindow), let surface {
+                pendingLinkClick = nil
+                let start = convert(click.location, from: nil)
+                ghostty_surface_mouse_pos(surface, start.x, frame.height - start.y, click.mods)
+                ghostty_surface_mouse_button(surface, GHOSTTY_MOUSE_PRESS, GHOSTTY_MOUSE_LEFT, click.mods)
+            }
             self.mouseMoved(with: event)
         }
 

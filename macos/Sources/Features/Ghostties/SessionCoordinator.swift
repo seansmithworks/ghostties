@@ -766,7 +766,7 @@ final class SessionCoordinator: ObservableObject {
             server?.stop()
             return false
         }
-        if let server { localContentServers[session.id] = server }
+        if let server { localContentServers[session.id] = [server] }
         return true
     }
 
@@ -786,17 +786,18 @@ final class SessionCoordinator: ObservableObject {
         #endif
     }
 
-    /// Opens a new tab in `manager`'s browser and makes it the active one.
+    /// Opens a new tab in `manager`'s browser and makes it the active one
+    /// (unless `select` is false: a Cmd-clicked link's background tab).
     /// Every new-tab entry point (Cmd+T in the browser, the tab bar's +) goes
     /// through here, so a tab always has a page view behind it.
     @discardableResult
-    func addBrowserTab(to manager: BrowserTabManager, url: String = "about:blank") -> BrowserTabManager.Tab? {
+    func addBrowserTab(to manager: BrowserTabManager, url: String = "about:blank", select: Bool = true) -> BrowserTabManager.Tab? {
         guard let bridge = bridge(for: manager) else { return nil }
         let tab = manager.createTab(url: url)
         let view = CEFBrowserView(frame: NSRect(x: 0, y: 0, width: 800, height: 600), url: url)
         view.delegate = bridge
         manager.registerBrowserView(view, for: tab.id)
-        manager.switchTab(id: tab.id)
+        if select { manager.switchTab(id: tab.id) }
         return tab
     }
 
@@ -825,10 +826,10 @@ final class SessionCoordinator: ObservableObject {
     }
 
     /// Folders being served to agent-opened browsers (`gt browser open
-    /// <path>`), by browser session. Runtime only. Each lives as long as its
-    /// browser: replaced when that browser is pointed at another path, and
-    /// stopped when the browser session closes.
-    var localContentServers: [UUID: LocalContentServer] = [:]
+    /// <path>`, a clicked file), by browser session. Runtime only. Each lives
+    /// as long as its browser, since any of its tabs (or their history) may
+    /// still show it, and is stopped when the browser session closes.
+    var localContentServers: [UUID: [LocalContentServer]] = [:]
 
     /// The browser `gt browser open` just opened or navigated.
     struct AgentBrowserOpened {
@@ -854,8 +855,10 @@ final class SessionCoordinator: ObservableObject {
     ///
     /// It never moves the user: the new browser is not selected, and the
     /// terminal keeps focus. A path target is served over loopback by a
-    /// `LocalContentServer` that lives as long as the browser.
-    func openAgentBrowserTarget(sessionId: UUID, target: AgentBrowserTarget) -> AgentBrowserOpenOutcome {
+    /// `LocalContentServer` that lives as long as the browser; a folder that
+    /// browser already serves is reused. `newTab` opens it in a new
+    /// background tab instead of the current one.
+    func openAgentBrowserTarget(sessionId: UUID, target: AgentBrowserTarget, newTab: Bool = false) -> AgentBrowserOpenOutcome {
         var server: LocalContentServer?
         let url: String
         switch target {
@@ -874,12 +877,17 @@ final class SessionCoordinator: ObservableObject {
             case .failure(.missing): return .failed(.json(404, ["error": "no such file or directory: \(path)"]))
             case .failure(let refusal): return .failed(.json(403, ["error": refusal.message]))
             }
-            let candidate = LocalContentServer(root: plan.root)
-            guard candidate.start() != nil else {
-                return .failed(.json(503, ["error": "could not start the local file server"]))
+            let root = plan.root.resolvingSymlinksInPath().standardizedFileURL
+            if let running = pairedBrowserByTerminal[sessionId].flatMap({ localContentServers[$0] })?.first(where: { $0.root == root }) {
+                url = running.url(for: plan.entry)
+            } else {
+                let candidate = LocalContentServer(root: plan.root)
+                guard candidate.start() != nil else {
+                    return .failed(.json(503, ["error": "could not start the local file server"]))
+                }
+                server = candidate
+                url = candidate.url(for: plan.entry)
             }
-            server = candidate
-            url = candidate.url(for: plan.entry)
         }
         guard ownsTerminalSession(sessionId) else {
             server?.stop()
@@ -891,7 +899,14 @@ final class SessionCoordinator: ObservableObject {
         if let pairedId = pairedBrowserByTerminal[sessionId],
            let existing = browserManagers[pairedId],
            let view = existing.activeBrowserView as? CEFBrowserView {
-            view.loadURL(url)
+            if newTab {
+                guard addBrowserTab(to: existing, url: url, select: false) != nil else {
+                    server?.stop()
+                    return .failed(.json(503, ["error": "the browser could not start"]))
+                }
+            } else {
+                view.loadURL(url)
+            }
             manager = existing
             browserId = pairedId
         } else {
@@ -919,10 +934,7 @@ final class SessionCoordinator: ObservableObject {
             NSLog("[BrowserAgent] opened browser session %@ for terminal %@", session.id.uuidString, sessionId.uuidString)
         }
         syncBrowserPanelToActiveSession()
-        if let server {
-            localContentServers[browserId]?.stop()
-            localContentServers[browserId] = server
-        }
+        if let server { localContentServers[browserId, default: []].append(server) }
         let shownName = sessionStore.sessions.first(where: { $0.id == browserId })?.name ?? AgentTemplate.browser.name
         return .opened(AgentBrowserOpened(
             manager: manager, browserId: browserId, name: shownName,
@@ -943,6 +955,20 @@ final class SessionCoordinator: ObservableObject {
             if case .failed(let response) = openAgentBrowserTarget(sessionId: id, target: .url(Self.defaultBrowserStartURL)) {
                 NSLog("[Browser] Cmd+B could not open the thread's browser: %@", String(describing: response))
             }
+        }
+        return true
+    }
+
+    /// A link clicked in the terminal `sessionId` (`LinkRouting`). In front,
+    /// it loads in the thread's browser and the page takes the keys; behind,
+    /// it loads in a new tab and the terminal keeps them. Either way the
+    /// browser is shown beside the terminal. False when it did not open.
+    func openClickedLink(_ open: LinkRouting.Open, sessionId: UUID) -> Bool {
+        guard case .opened(let opened) = openAgentBrowserTarget(
+            sessionId: sessionId, target: open.target, newTab: open.placement == .background)
+        else { return false }
+        if open.placement == .foreground, opened.shown, let page = opened.manager.activeBrowserView {
+            page.window?.makeFirstResponder(page)
         }
         return true
     }
@@ -1459,7 +1485,7 @@ final class SessionCoordinator: ObservableObject {
             browserBridges.removeValue(forKey: id)
             let pairedTerminal = PairedBrowserRows.rowId(for: id, pairedBrowsers: pairedBrowserByTerminal)
             pairedBrowserByTerminal = pairedBrowserByTerminal.filter { $0.value != id }
-            localContentServers.removeValue(forKey: id)?.stop()
+            localContentServers.removeValue(forKey: id)?.forEach { $0.stop() }
             setStatus(.killed, for: id)
             #if DEBUG
             devToolsTargetByBrowser.removeValue(forKey: id)
@@ -1599,7 +1625,7 @@ final class SessionCoordinator: ObservableObject {
         sessionTrees.removeValue(forKey: id)
         browserManagers.removeValue(forKey: id)
         browserBridges.removeValue(forKey: id)
-        localContentServers.removeValue(forKey: id)?.stop()
+        localContentServers.removeValue(forKey: id)?.forEach { $0.stop() }
         statuses.removeValue(forKey: id)
         outputSubscriptions.removeValue(forKey: id)
         lastOutputTimestamps.removeValue(forKey: id)
@@ -2672,7 +2698,7 @@ final class SessionCoordinator: ObservableObject {
         // SessionCoordinator is always deallocated on the main thread (UI object),
         // so assumeIsolated is safe here.
         MainActor.assumeIsolated {
-            for server in localContentServers.values { server.stop() }
+            for server in localContentServers.values.joined() { server.stop() }
             for id in statuses.keys {
                 sessionStore.removeSessionStatus(id: id)
                 sessionStore.removeIndicatorState(id: id)
