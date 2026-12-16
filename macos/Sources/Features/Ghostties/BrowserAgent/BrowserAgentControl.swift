@@ -58,12 +58,10 @@ enum BrowserAgentControl {
         entries.compactMap(\.coordinator).first { $0.ownsTerminalSession(sessionId) }
     }
 
-    /// A Cmd-clicked link: the same open `gt browser open <url>` does, minus
-    /// the HTTP reply. False when it did not open, so the caller can fall back.
-    static func openLink(_ url: String, sessionId: UUID) -> Bool {
-        guard let coordinator = coordinator(owning: sessionId) else { return false }
-        if case .opened = coordinator.openAgentBrowserTarget(sessionId: sessionId, target: .url(url)) { return true }
-        return false
+    /// A link clicked in a thread terminal (`LinkRouting`). False when it did
+    /// not open, so the caller can fall back.
+    static func openClickedLink(_ open: LinkRouting.Open, sessionId: UUID) -> Bool {
+        coordinator(owning: sessionId)?.openClickedLink(open, sessionId: sessionId) ?? false
     }
 
     /// `gt thread`: routes to the window whose terminal asked, which opens

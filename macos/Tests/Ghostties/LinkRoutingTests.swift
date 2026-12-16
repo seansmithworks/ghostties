@@ -1,50 +1,127 @@
+import AppKit
 import XCTest
 @testable import Ghostty
 
-/// A web link clicked in a Ghostties thread goes to the paired browser;
-/// everything else keeps the default opener.
+/// A link clicked in a Ghostties thread opens in the paired browser: a plain
+/// click in front, Cmd-click in a background tab. Web links, and files and
+/// folders that exist; everything else stays the terminal's click.
 final class LinkRoutingTests: XCTestCase {
     private let thread = UUID()
+    private var dir: String!
 
-    private func route(_ url: String, kind: Ghostty.Action.OpenURL.Kind = .unknown,
-                       available: Bool = true) -> LinkRouting.Route {
-        LinkRouting.route(url: url, kind: kind, sessionId: thread, browserAvailable: available)
+    override func setUpWithError() throws {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("LinkRoutingTests-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: url.appendingPathComponent("docs/foo"), withIntermediateDirectories: true)
+        for file in ["docs/foo/index.html", "build_sn.py", "shot.png", "notes.txt", "with space.md"] {
+            FileManager.default.createFile(atPath: url.appendingPathComponent(file).path, contents: Data("x".utf8))
+        }
+        dir = url.resolvingSymlinksInPath().standardizedFileURL.path
     }
 
-    func testHttpAndHttpsGoToPairedBrowser() {
-        XCTAssertEqual(route("https://example.com/a?b=1"), .paired)
-        XCTAssertEqual(route("http://localhost:3000"), .paired)
-        XCTAssertEqual(route("HTTPS://example.com"), .paired)
+    override func tearDownWithError() throws {
+        try? FileManager.default.removeItem(atPath: dir)
     }
 
-    func testOSC8WebLinkGoesToPairedBrowser() {
-        XCTAssertEqual(route("https://example.com", kind: .osc8), .paired)
+    private func route(_ link: String, _ modifiers: NSEvent.ModifierFlags = [],
+                       sessionId: UUID? = nil, available: Bool = true) -> LinkRouting.Open? {
+        LinkRouting.route(link: link, modifiers: modifiers, sessionId: sessionId ?? thread,
+                          browserAvailable: available, pwd: dir)
     }
 
-    func testNoSessionStampKeepsDefault() {
-        XCTAssertEqual(LinkRouting.route(url: "https://example.com", kind: .unknown, sessionId: nil, browserAvailable: true), .defaultBrowser)
+    private func file(_ relative: String) -> AgentBrowserTarget { .path(dir + "/" + relative) }
+
+    // MARK: Placement
+
+    func testPlainClickOpensInFront() {
+        XCTAssertEqual(route("https://example.com/a?b=1"), .init(target: .url("https://example.com/a?b=1"), placement: .foreground))
     }
 
-    func testBrowserUnavailableKeepsDefault() {
-        XCTAssertEqual(route("https://example.com", available: false), .defaultBrowser)
+    func testCmdClickOpensBehind() {
+        XCTAssertEqual(route("https://example.com", .command), .init(target: .url("https://example.com"), placement: .background))
     }
 
-    func testNonWebSchemesKeepDefault() {
-        XCTAssertEqual(route("mailto:a@example.com"), .defaultBrowser)
-        XCTAssertEqual(route("file:///tmp/a.txt"), .defaultBrowser)
-        XCTAssertEqual(route("ssh://host"), .defaultBrowser)
-        XCTAssertEqual(route("~/notes.txt"), .defaultBrowser)
-        XCTAssertEqual(route("/tmp/a.txt"), .defaultBrowser)
+    func testOtherModifiersStayTheTerminals() {
+        XCTAssertNil(route("https://example.com", .shift))
+        XCTAssertNil(route("https://example.com", .option))
+        XCTAssertNil(route("https://example.com", .control))
+        XCTAssertNil(route("https://example.com", [.command, .shift]))
     }
 
-    func testMalformedAndUnsafeWebKeepDefault() {
-        XCTAssertEqual(route("https:relative"), .defaultBrowser)
-        XCTAssertEqual(route("https://exa\u{202E}mple.com"), .defaultBrowser)
-        XCTAssertEqual(route(""), .defaultBrowser)
+    func testCapsLockAndDeviceBitsDoNotCount() {
+        XCTAssertEqual(route("https://example.com", .capsLock)?.placement, .foreground)
+        XCTAssertEqual(route("https://example.com", [.command, .capsLock])?.placement, .background)
     }
 
-    func testConfigAndHTMLKindsKeepDefault() {
-        XCTAssertEqual(route("https://example.com", kind: .text), .defaultBrowser)
-        XCTAssertEqual(route("https://example.com", kind: .html), .defaultBrowser)
+    // MARK: Web links
+
+    func testWebLinks() {
+        XCTAssertEqual(route("http://localhost:3000")?.target, .url("http://localhost:3000"))
+        XCTAssertEqual(route("HTTPS://example.com")?.target, .url("HTTPS://example.com"))
+    }
+
+    func testMalformedAndUnsafeWebStayTheTerminals() {
+        XCTAssertNil(route("https:relative"))
+        XCTAssertNil(route("https://exa\u{202E}mple.com"))
+        XCTAssertNil(route(""))
+    }
+
+    func testNonWebSchemesStayTheTerminals() {
+        XCTAssertNil(route("mailto:a@example.com"))
+        XCTAssertNil(route("ssh://host"))
+        XCTAssertNil(route("ftp://example.com/a"))
+    }
+
+    // MARK: Files
+
+    func testRelativePathsResolveAgainstPwd() {
+        XCTAssertEqual(route("docs/foo/index.html")?.target, file("docs/foo/index.html"))
+        XCTAssertEqual(route("./docs/foo/index.html")?.target, file("docs/foo/index.html"))
+        XCTAssertEqual(route("docs/foo/../foo/index.html")?.target, file("docs/foo/index.html"))
+    }
+
+    func testLineAndColumnSuffixesComeOff() {
+        XCTAssertEqual(route("build_sn.py:561")?.target, file("build_sn.py"))
+        XCTAssertEqual(route("build_sn.py:561:12")?.target, file("build_sn.py"))
+        XCTAssertEqual(route("docs/foo/index.html:3")?.target, file("docs/foo/index.html"))
+    }
+
+    func testImagesHtmlAndTextAllOpen() {
+        XCTAssertEqual(route("shot.png")?.target, file("shot.png"))
+        XCTAssertEqual(route("notes.txt", .command), .init(target: file("notes.txt"), placement: .background))
+        XCTAssertEqual(route("with space.md")?.target, file("with space.md"))
+    }
+
+    func testAbsoluteAndFileURLs() {
+        XCTAssertEqual(route(dir + "/shot.png")?.target, file("shot.png"))
+        XCTAssertEqual(route(URL(fileURLWithPath: dir + "/with space.md").absoluteString)?.target, file("with space.md"))
+        XCTAssertNil(route("file://otherhost" + dir + "/shot.png"))
+    }
+
+    func testFoldersOpenOnlyAsPaths() {
+        XCTAssertEqual(route("docs/foo/")?.target, file("docs/foo"))
+        XCTAssertNil(route("docs"), "a bare word naming a folder stays the terminal's")
+    }
+
+    func testMissingFilesStayTheTerminals() {
+        XCTAssertNil(route("docs/missing.html"))
+        XCTAssertNil(route("missing.py:12"))
+        XCTAssertNil(route("/definitely/not/here.png"))
+    }
+
+    func testRelativePathWithoutPwdStaysTheTerminals() {
+        XCTAssertNil(LinkRouting.route(link: "shot.png", modifiers: [], sessionId: thread, browserAvailable: true, pwd: nil))
+        XCTAssertNil(LinkRouting.route(link: "shot.png", modifiers: [], sessionId: thread, browserAvailable: true, pwd: "relative/dir"))
+    }
+
+    // MARK: Fallbacks
+
+    func testNoSessionStampStaysTheTerminals() {
+        XCTAssertNil(LinkRouting.route(link: "https://example.com", modifiers: [], sessionId: nil, browserAvailable: true, pwd: dir))
+    }
+
+    func testBrowserUnavailableStaysTheTerminals() {
+        XCTAssertNil(route("https://example.com", available: false))
+        XCTAssertNil(route("shot.png", .command, available: false))
     }
 }
