@@ -115,8 +115,8 @@ extension Ghostty {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
 
-                // Ghostties: a preview card for a link held under the pointer.
-                LinkHoverPreviewOverlay(surfaceView: surfaceView)
+                // Ghostties: a preview card for a link under a resting pointer.
+                LinkHoverPreviewOverlay(surfaceView: surfaceView, model: surfaceView.linkPreview)
 
                 // If we have secure input enabled and we're the focused surface and window
                 // then we want to show the secure input overlay.

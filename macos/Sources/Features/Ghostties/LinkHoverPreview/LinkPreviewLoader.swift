@@ -18,14 +18,15 @@ final class LinkPreviewLoader {
     static let shared = LinkPreviewLoader()
 
     /// Remote fetches: 3s end to end, no cookies or cache on disk.
-    private let session: URLSession = {
-        let config = URLSessionConfiguration.ephemeral
+    private let session: URLSession
+
+    init(configuration config: URLSessionConfiguration = .ephemeral) {
         config.timeoutIntervalForRequest = 3
         config.timeoutIntervalForResource = 3
         config.httpCookieAcceptPolicy = .never
         config.httpShouldSetCookies = false
-        return URLSession(configuration: config)
-    }()
+        session = URLSession(configuration: config)
+    }
 
     private var cache: [String: LinkPreviewContent] = [:]
     private var inFlight: [String: Task<(LinkPreviewContent?, Bool), Never>] = [:]
@@ -109,7 +110,7 @@ final class LinkPreviewLoader {
 
         case let .web(url):
             let host = url.host ?? url.absoluteString
-            guard let (data, _) = await read(url, cap: htmlByteCap, session: session, stopAt: "</title") else {
+            guard let (data, _) = await read(url, cap: htmlByteCap, session: session, stopAt: "</title>") else {
                 return (.page(title: nil, host: host), false)
             }
             let html = String(decoding: data, as: UTF8.self)

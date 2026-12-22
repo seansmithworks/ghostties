@@ -1,3 +1,4 @@
+import GhosttyKit
 import SwiftUI
 
 /// The hover card's values. Sizes land on the 4pt grid; spacing and radius
@@ -34,68 +35,146 @@ enum LinkHoverPreviewLayout {
     static let fallbackLineHeight: CGFloat = 16
 }
 
-/// Watches one surface's `hoverUrl` and decides what card, if any, is up.
-/// Any change to the hovered link closes the open card at once; a link held
-/// for `dwell` opens a new one at the pointer.
+/// Watches the pointer over one surface and decides what card, if any, is up.
+///
+/// The link lookup is a regex over the line under the pointer, so it never
+/// runs per mouse-move event: with no card up, once the pointer has rested in
+/// one cell for `dwell`; with a card up, once per cell crossed and twice a
+/// second to catch the content changing under a still pointer.
 @MainActor
 final class LinkHoverPreviewModel: ObservableObject {
-    struct Presentation: Equatable {
+    /// A previewable link under the pointer.
+    struct Hit: Equatable {
         let link: String
         let target: LinkPreviewTarget
+        /// How to open it from this terminal; the card's last line.
+        let footer: String
+
+        /// A thread terminal opens links on a plain click. Elsewhere the
+        /// engine needs Command, plus Shift when the app has the mouse.
+        static func footer(opensOnClick: Bool, mouseCaptured: Bool) -> String {
+            if opensOnClick { return "Click to open · ⌘-click in background" }
+            return mouseCaptured ? "⇧⌘-click to open" : "⌘-click to open"
+        }
+    }
+
+    struct Presentation: Equatable {
+        let hit: Hit
         /// The pointer when the card opened, in the surface's AppKit
         /// coordinates (origin bottom left). The card stays put after that.
         let anchor: CGPoint
         var content: LinkPreviewContent
     }
 
+    /// What has to change for the pointer to be somewhere new.
+    private struct Spot: Equatable {
+        let column: Int
+        let row: Int
+        var commandHeld: Bool
+    }
+
     @Published private(set) var presentation: Presentation?
 
-    private var hovered: String?
+    private let dwell: TimeInterval
+    private let loader: LinkPreviewLoader
+    private var spot: Spot?
+    private var point = CGPoint.zero
+    private var lookup: ((_ commandHeld: Bool) -> Hit?)?
     private var pending: Task<Void, Never>?
+    private var watch: Task<Void, Never>?
 
-    func hoverChanged(to link: String?, cwd: String?, pointer: @escaping () -> CGPoint?) {
-        guard link != hovered else { return }
-        hovered = link
+    init(dwell: TimeInterval = LinkHoverPreviewLayout.dwell, loader: LinkPreviewLoader? = nil) {
+        self.dwell = dwell
+        self.loader = loader ?? .shared
+    }
+
+    func pointerMoved(
+        to point: CGPoint,
+        cellSize: CGSize,
+        commandHeld: Bool,
+        lookup: @escaping (_ commandHeld: Bool) -> Hit?
+    ) {
+        self.point = point
+        self.lookup = lookup
+        let width = cellSize.width > 0 ? cellSize.width : LinkHoverPreviewLayout.fallbackLineHeight / 2
+        let height = cellSize.height > 0 ? cellSize.height : LinkHoverPreviewLayout.fallbackLineHeight
+        move(to: Spot(column: Int(point.x / width), row: Int(point.y / height), commandHeld: commandHeld))
+    }
+
+    /// Command pressed or released with the pointer still.
+    func commandChanged(_ held: Bool) {
+        guard var next = spot else { return }
+        next.commandHeld = held
+        move(to: next)
+    }
+
+    /// Scroll, key press, click or the pointer leaving: the card goes, and
+    /// nothing is looked up until the pointer moves again.
+    func dismiss() {
+        spot = nil
+        lookup = nil
         pending?.cancel()
-        pending = nil
+        close()
+    }
 
-        if presentation != nil {
-            withAnimation(LinkHoverPreviewLayout.closeAnimation) { presentation = nil }
+    private func move(to next: Spot) {
+        guard next != spot else { return }
+        spot = next
+        if let shown = presentation {
+            if lookup?(next.commandHeld) == shown.hit { return }
+            close()
         }
-
-        guard let link, let target = LinkPreviewTarget.classify(link, cwd: cwd) else { return }
-
-        pending = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(LinkHoverPreviewLayout.dwell * 1_000_000_000))
-            guard !Task.isCancelled, let self, self.hovered == link, let anchor = pointer() else { return }
-            await self.open(link: link, target: target, anchor: anchor)
+        pending?.cancel()
+        pending = Task { [weak self, dwell] in
+            try? await Task.sleep(nanoseconds: UInt64(dwell * 1_000_000_000))
+            guard !Task.isCancelled, let self, let held = self.spot?.commandHeld,
+                  let hit = self.lookup?(held) else { return }
+            await self.open(hit)
         }
     }
 
-    private func open(link: String, target: LinkPreviewTarget, anchor: CGPoint) async {
-        let loader = LinkPreviewLoader.shared
-        let first = loader.cached(target) ?? LinkPreviewLoader.placeholder(target)
+    private func open(_ hit: Hit) async {
+        let first = loader.cached(hit.target) ?? LinkPreviewLoader.placeholder(hit.target)
         withAnimation(LinkHoverPreviewLayout.openAnimation) {
-            presentation = Presentation(link: link, target: target, anchor: anchor, content: first)
+            presentation = Presentation(hit: hit, anchor: point, content: first)
         }
+        watchContent(of: hit)
         if case .loading = first {} else { return }
 
-        let loaded = await loader.load(target)
-        guard !Task.isCancelled, presentation?.link == link else { return }
+        let loaded = await loader.load(hit.target)
+        guard !Task.isCancelled, presentation?.hit == hit else { return }
         if let loaded {
             presentation?.content = loaded
         } else {
-            // A path that doesn't exist has nothing to show.
-            withAnimation(LinkHoverPreviewLayout.closeAnimation) { presentation = nil }
+            close()
         }
+    }
+
+    private func watchContent(of hit: Hit) {
+        watch = Task { [weak self] in
+            while true {
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                guard !Task.isCancelled, let self, let held = self.spot?.commandHeld else { return }
+                if self.lookup?(held) != hit {
+                    self.close()
+                    return
+                }
+            }
+        }
+    }
+
+    private func close() {
+        watch?.cancel()
+        guard presentation != nil else { return }
+        withAnimation(LinkHoverPreviewLayout.closeAnimation) { presentation = nil }
     }
 }
 
-/// The overlay hung on every terminal surface. Draws nothing until a link
-/// is held; never takes the mouse.
+/// The overlay hung on every terminal surface. Draws nothing until the
+/// pointer rests on a link; never takes the mouse.
 struct LinkHoverPreviewOverlay: View {
-    @ObservedObject var surfaceView: Ghostty.SurfaceView
-    @StateObject private var model = LinkHoverPreviewModel()
+    let surfaceView: Ghostty.SurfaceView
+    @ObservedObject var model: LinkHoverPreviewModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -104,8 +183,8 @@ struct LinkHoverPreviewOverlay: View {
                 .overlay(alignment: .topLeading) {
                     if let presentation = model.presentation {
                         let place = Placement(presentation: presentation, size: geo.size, cellHeight: surfaceView.cellSize.height)
-                        LinkHoverPreviewCard(content: presentation.content)
-                            .id(presentation.link)
+                        LinkHoverPreviewCard(content: presentation.content, footer: presentation.hit.footer)
+                            .id(presentation.hit.link)
                             .transition(transition(anchor: place.below ? .top : .bottom))
                             // Above the link, the card's bottom edge sits on `edge`.
                             .alignmentGuide(.top) { place.below ? $0[.top] : $0[.bottom] }
@@ -114,13 +193,7 @@ struct LinkHoverPreviewOverlay: View {
                 }
         }
         .allowsHitTesting(false)
-        .onAppear { update(surfaceView.hoverUrl) }
-        .onChange(of: surfaceView.hoverUrl) { update($0) }
-    }
-
-    private func update(_ link: String?) {
-        let view = surfaceView
-        model.hoverChanged(to: link, cwd: view.pwd) { [weak view] in view?.mouseLocationInSurface }
+        .onDisappear { model.dismiss() }
     }
 
     private typealias Presentation = LinkHoverPreviewModel.Presentation
@@ -145,11 +218,13 @@ struct LinkHoverPreviewOverlay: View {
         init(presentation: Presentation, size: CGSize, cellHeight: CGFloat) {
             typealias L = LinkHoverPreviewLayout
             let pointerY = size.height - presentation.anchor.y
-            let halfLine = (cellHeight > 0 ? cellHeight : L.fallbackLineHeight) / 2
-            let belowTop = pointerY + halfLine + L.linkGap
-            let aboveBottom = pointerY - halfLine - L.linkGap
+            // A whole line each way: the pointer can sit anywhere in the
+            // link's row.
+            let line = cellHeight > 0 ? cellHeight : L.fallbackLineHeight
+            let belowTop = pointerY + line + L.linkGap
+            let aboveBottom = pointerY - line - L.linkGap
             let tallest: CGFloat
-            if case .image = presentation.target {
+            if case .image = presentation.hit.target {
                 tallest = L.imageCardHeight
             } else {
                 tallest = L.textCardHeight
@@ -165,9 +240,10 @@ struct LinkHoverPreviewOverlay: View {
 }
 
 /// The card itself: thumbnail, page title + host, or file icon + name, over
-/// a "⌘-click to open" footer.
+/// a line saying how to open it.
 struct LinkHoverPreviewCard: View {
     let content: LinkPreviewContent
+    let footer: String
 
     @ChromeScheme private var colorScheme
 
@@ -181,7 +257,7 @@ struct LinkHoverPreviewCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: L.rowGap) {
             body(for: content)
-            Text("⌘-click to open")
+            Text(footer)
                 .typeRamp(.caption)
                 .foregroundStyle(tertiaryText)
         }
@@ -247,6 +323,36 @@ struct LinkHoverPreviewCard: View {
                     .truncationMode(.middle)
                     .fixedSize(horizontal: false, vertical: true)
             }
+        }
+    }
+}
+
+extension Ghostty.SurfaceView {
+    /// The previewable link at the pointer position the terminal last saw:
+    /// what the engine's link detection finds there (OSC 8 target or matched
+    /// text), else, where a click would open it, a bare image name.
+    func linkPreviewHit(commandHeld: Bool) -> LinkHoverPreviewModel.Hit? {
+        guard let surface else { return nil }
+        let opensOnClick = ghosttiesSessionId.map(BrowserAgentControl.canOpen) ?? false
+        func hit(_ link: String) -> LinkHoverPreviewModel.Hit? {
+            guard let target = LinkPreviewTarget.resolve(link, pwd: pwd, allowWeb: commandHeld) else { return nil }
+            return .init(link: link, target: target, footer: LinkHoverPreviewModel.Hit.footer(
+                opensOnClick: opensOnClick, mouseCaptured: ghostty_surface_mouse_captured(surface)))
+        }
+        if let link = terminalText(ghostty_surface_link_at_cursor), let found = hit(link) { return found }
+        if opensOnClick, let word = terminalText(ghostty_surface_quicklook_word),
+           let found = hit(word), case .image = found.target {
+            return found
+        }
+        return nil
+    }
+
+    /// The pointer is at `point` (this view's coordinates) with no button down.
+    func linkPreviewPointerMoved(to point: CGPoint, modifiers: NSEvent.ModifierFlags) {
+        linkPreview.pointerMoved(
+            to: point, cellSize: cellSize, commandHeld: modifiers.contains(.command)
+        ) { [weak self] commandHeld in
+            self?.linkPreviewHit(commandHeld: commandHeld)
         }
     }
 }

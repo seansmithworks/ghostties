@@ -1,71 +1,83 @@
 import XCTest
 @testable import Ghostty
 
-/// A hovered link is classified into an image, a web page or a local file;
-/// a page's `<title>` is read out of the first bytes of its HTML.
+/// A link under the pointer becomes an image, a web page or a local file,
+/// resolved the way a click resolves it; a page's `<title>` is read out of
+/// the first bytes of its HTML.
 final class LinkPreviewTargetTests: XCTestCase {
-    private let home = "/Users/fixture"
+    private var root: URL!
 
-    private func classify(_ link: String, cwd: String? = "/tmp/project") -> LinkPreviewTarget? {
-        LinkPreviewTarget.classify(link, cwd: cwd, home: home)
-    }
-
-    // MARK: Classification
-
-    func testWebPage() {
-        XCTAssertEqual(classify("https://example.com/docs"), .web(URL(string: "https://example.com/docs")!))
-        XCTAssertEqual(classify("http://example.com"), .web(URL(string: "http://example.com")!))
-    }
-
-    func testRemoteImageByExtension() {
-        for ext in ["png", "jpg", "jpeg", "gif", "webp", "heic", "PNG"] {
-            let link = "https://example.com/a/pic.\(ext)?v=2"
-            XCTAssertEqual(classify(link), .image(URL(string: link)!), ext)
+    override func setUpWithError() throws {
+        root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("LinkPreviewTargetTests-\(UUID().uuidString)")
+            .standardizedFileURL
+        for name in ["shots/graph-1440-light.png", "shots/pic.JPG", "notes.md"] {
+            let url = root.appendingPathComponent(name)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data().write(to: url)
         }
     }
 
-    func testImageWordInPathIsStillAPage() {
-        XCTAssertEqual(classify("https://example.com/png"), .web(URL(string: "https://example.com/png")!))
+    override func tearDown() {
+        try? FileManager.default.removeItem(at: root)
     }
 
-    func testAbsoluteImagePath() {
-        XCTAssertEqual(classify("/tmp/shot.png"), .image(URL(fileURLWithPath: "/tmp/shot.png")))
+    private func resolve(_ link: String, allowWeb: Bool = false, pwd: String? = nil) -> LinkPreviewTarget? {
+        LinkPreviewTarget.resolve(link, pwd: pwd ?? root.path, allowWeb: allowWeb)
     }
 
-    func testFileURL() {
-        XCTAssertEqual(classify("file:///tmp/shot.jpeg"), .image(URL(fileURLWithPath: "/tmp/shot.jpeg")))
-        XCTAssertEqual(classify("file:///tmp/notes.md"), .file(URL(fileURLWithPath: "/tmp/notes.md")))
+    private func file(_ name: String) -> URL {
+        URL(fileURLWithPath: root.appendingPathComponent(name).path)
     }
 
-    func testTildePath() {
-        XCTAssertEqual(classify("~/Desktop/a.gif"), .image(URL(fileURLWithPath: "/Users/fixture/Desktop/a.gif")))
+    // MARK: Resolution
+
+    func testRelativeImagePathResolvesAgainstPwd() {
+        XCTAssertEqual(resolve("shots/graph-1440-light.png"), .image(file("shots/graph-1440-light.png")))
+        XCTAssertEqual(resolve("./shots/pic.JPG"), .image(file("shots/pic.JPG")))
     }
 
-    func testRelativePathResolvesAgainstPwd() {
-        XCTAssertEqual(classify("src/main.swift"), .file(URL(fileURLWithPath: "/tmp/project/src/main.swift")))
-        XCTAssertEqual(classify("./out/a.webp"), .image(URL(fileURLWithPath: "/tmp/project/out/a.webp")))
-        XCTAssertEqual(classify("../other/README.md"), .file(URL(fileURLWithPath: "/tmp/other/README.md")))
+    func testAbsolutePathAndFileURI() {
+        let image = file("shots/graph-1440-light.png")
+        XCTAssertEqual(resolve(image.path), .image(image))
+        XCTAssertEqual(resolve(image.absoluteString, pwd: "/"), .image(image))
     }
 
-    func testRelativePathWithoutPwdHasNoPreview() {
-        XCTAssertNil(classify("src/main.swift", cwd: nil))
+    func testLineSuffixDropped() {
+        XCTAssertEqual(resolve("notes.md:12:4"), .file(file("notes.md")))
     }
 
-    func testLineAndColumnSuffixDropped() {
-        XCTAssertEqual(classify("src/main.swift:12:4"), .file(URL(fileURLWithPath: "/tmp/project/src/main.swift")))
-        XCTAssertEqual(classify("notes.md:7"), .file(URL(fileURLWithPath: "/tmp/project/notes.md")))
+    func testNonexistentPathHasNoPreview() {
+        XCTAssertNil(resolve("shots/missing.png"))
+        XCTAssertNil(resolve("file:///nonexistent/shot.png"))
+    }
+
+    func testWebLinkNeedsCommand() {
+        for link in ["https://example.com/docs", "https://example.com/a/pic.png?v=2"] {
+            XCTAssertNil(resolve(link), link)
+        }
+        XCTAssertEqual(
+            resolve("https://example.com/docs", allowWeb: true),
+            .web(URL(string: "https://example.com/docs")!))
+        XCTAssertEqual(
+            resolve("https://example.com/a/pic.png?v=2", allowWeb: true),
+            .image(URL(string: "https://example.com/a/pic.png?v=2")!))
     }
 
     func testOtherSchemesHaveNoPreview() {
-        XCTAssertNil(classify("mailto:someone@example.com"))
-        XCTAssertNil(classify("ssh://example.com"))
-        XCTAssertNil(classify("tel:5551234"))
-        XCTAssertNil(classify("magnet:?xt=urn:btih:abc"))
+        for link in ["mailto:someone@example.com", "ssh://example.com", "tel:5551234", "", "   "] {
+            XCTAssertNil(resolve(link, allowWeb: true), link)
+        }
     }
 
-    func testEmptyHasNoPreview() {
-        XCTAssertNil(classify(""))
-        XCTAssertNil(classify("   "))
+    // MARK: Footer
+
+    @MainActor
+    func testFooterSaysHowThisTerminalOpensTheLink() {
+        typealias Hit = LinkHoverPreviewModel.Hit
+        XCTAssertEqual(Hit.footer(opensOnClick: true, mouseCaptured: true), "Click to open · ⌘-click in background")
+        XCTAssertEqual(Hit.footer(opensOnClick: false, mouseCaptured: false), "⌘-click to open")
+        XCTAssertEqual(Hit.footer(opensOnClick: false, mouseCaptured: true), "⇧⌘-click to open")
     }
 
     // MARK: Title extraction

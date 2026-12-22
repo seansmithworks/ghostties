@@ -34,17 +34,10 @@ extension Ghostty.SurfaceView {
               BrowserAgentControl.canOpen(sessionId: sessionId)
         else { return nil }
 
-        var candidates: [String] = []
-        var text = ghostty_text_s()
-        if ghostty_surface_link_at_cursor(surface, &text) {
-            candidates.append(String(cString: text.text))
-            ghostty_surface_free_text(surface, &text)
-        }
-        text = ghostty_text_s()
-        if ghostty_surface_quicklook_word(surface, &text) {
-            candidates.append(String(cString: text.text))
-            ghostty_surface_free_text(surface, &text)
-        }
+        let candidates = [
+            terminalText(ghostty_surface_link_at_cursor),
+            terminalText(ghostty_surface_quicklook_word),
+        ].compactMap { $0 }
 
         for link in candidates {
             if let open = LinkRouting.route(
@@ -56,5 +49,16 @@ extension Ghostty.SurfaceView {
             }
         }
         return nil
+    }
+
+    /// Text the engine reports for the pointer position it last saw.
+    func terminalText(
+        _ read: (ghostty_surface_t, UnsafeMutablePointer<ghostty_text_s>) -> Bool
+    ) -> String? {
+        guard let surface else { return nil }
+        var text = ghostty_text_s()
+        guard read(surface, &text) else { return nil }
+        defer { ghostty_surface_free_text(surface, &text) }
+        return String(cString: text.text)
     }
 }

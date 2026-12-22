@@ -1,7 +1,8 @@
 import Foundation
 
-/// What a hovered link points at, decided from the string Ghostty publishes
-/// as `hoverUrl`. Pure: no disk or network access, so it is unit-tested.
+/// What a hovered link points at. Which strings count, and where a path
+/// resolves to, is `LinkRouting`'s answer: the card previews exactly what a
+/// click would open.
 enum LinkPreviewTarget: Equatable {
     /// An image, local (`file:` URL) or remote (http/https).
     case image(URL)
@@ -12,72 +13,25 @@ enum LinkPreviewTarget: Equatable {
 
     static let imageExtensions: Set<String> = ["png", "jpg", "jpeg", "gif", "webp", "heic"]
 
-    /// Classifies a hovered link. Returns nil for anything with no preview
-    /// (mailto:, ssh:, tel: and other schemes, or an empty string).
-    ///
-    /// Bare paths are what Ghostty's path matcher finds: absolute, `~/`, or
-    /// relative to `cwd` (the surface's pwd). A trailing `:line` or
-    /// `:line:col` (compiler output) is dropped.
-    static func classify(_ raw: String, cwd: String?, home: String = NSHomeDirectory()) -> LinkPreviewTarget? {
-        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return nil }
-
-        if let scheme = schemePrefix(of: text) {
-            switch scheme {
-            case "http", "https":
-                guard let url = URL(string: text), url.host != nil else { return nil }
-                return isImage(url) ? .image(url) : .web(url)
-            case "file":
-                guard let url = URL(string: text), url.isFileURL, !url.path.isEmpty else { return nil }
-                return local(URL(fileURLWithPath: url.path))
-            default:
-                return nil
-            }
-        }
-
-        let path = stripLineSuffix(text)
-        let absolute: String
-        if path == "~" {
-            absolute = home
-        } else if path.hasPrefix("~/") {
-            absolute = (home as NSString).appendingPathComponent(String(path.dropFirst(2)))
-        } else if path.hasPrefix("/") {
-            absolute = path
-        } else if let cwd, cwd.hasPrefix("/") {
-            absolute = (cwd as NSString).appendingPathComponent(path)
-        } else {
+    /// Nil when there is nothing to preview: a path that doesn't exist, a
+    /// scheme a click wouldn't open, or a web link without `allowWeb`. A web
+    /// preview makes a network request, so it takes Command held.
+    static func resolve(_ link: String, pwd: String?, allowWeb: Bool) -> LinkPreviewTarget? {
+        let text = link.trimmingCharacters(in: .whitespacesAndNewlines)
+        switch LinkRouting.target(for: text, pwd: pwd) {
+        case let .path(path):
+            let url = URL(fileURLWithPath: path)
+            return isImage(url) ? .image(url) : .file(url)
+        case let .url(string):
+            guard allowWeb, let url = URL(string: string), url.host != nil else { return nil }
+            return isImage(url) ? .image(url) : .web(url)
+        case nil:
             return nil
         }
-        return local(URL(fileURLWithPath: (absolute as NSString).standardizingPath))
-    }
-
-    private static func local(_ url: URL) -> LinkPreviewTarget {
-        isImage(url) ? .image(url) : .file(url)
     }
 
     private static func isImage(_ url: URL) -> Bool {
         imageExtensions.contains(url.pathExtension.lowercased())
-    }
-
-    /// The lowercased scheme if `text` starts with one (`https:`, `mailto:`).
-    /// A Windows-style drive letter or a `path:12` suffix is not a scheme.
-    private static func schemePrefix(of text: String) -> String? {
-        guard let colon = text.firstIndex(of: ":") else { return nil }
-        let scheme = text[..<colon]
-        guard scheme.count > 1,
-              let first = scheme.first, first.isLetter,
-              scheme.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "+" || $0 == "-" || $0 == "." }),
-              !scheme.contains("/")
-        else { return nil }
-        // `notes.md:12` is a path with a line number, not a scheme.
-        if scheme.contains(".") { return nil }
-        return scheme.lowercased()
-    }
-
-    /// `src/a.swift:12:4` -> `src/a.swift`.
-    static func stripLineSuffix(_ path: String) -> String {
-        guard let match = path.range(of: #":\d+(:\d+)?$"#, options: .regularExpression) else { return path }
-        return String(path[..<match.lowerBound])
     }
 }
 

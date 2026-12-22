@@ -229,6 +229,9 @@ extension Ghostty {
         // terminal until release opens it (see `PendingLinkClick`).
         private var pendingLinkClick: PendingLinkClick?
 
+        // Ghostties: the hover preview card for the link under the pointer.
+        private(set) lazy var linkPreview = LinkHoverPreviewModel()
+
         // A small delay that is introduced before a title change to avoid flickers
         private var titleChangeTimer: Timer?
 
@@ -1012,6 +1015,7 @@ extension Ghostty {
         }
 
         override func mouseDown(with event: NSEvent) {
+            linkPreview.dismiss()
             // A focus-only click activates the split without sending input to the terminal.
             // mouseUp suppresses the matching release.
             if suppressLeftMouseUntilRelease { return }
@@ -1056,6 +1060,7 @@ extension Ghostty {
         }
 
         override func otherMouseDown(with event: NSEvent) {
+            linkPreview.dismiss()
             guard let surface = self.surface else { return }
             let mods = Ghostty.ghosttyMods(event.modifierFlags)
             let button = Ghostty.Input.MouseButton(fromNSEventButtonNumber: event.buttonNumber)
@@ -1070,6 +1075,7 @@ extension Ghostty {
         }
 
         override func rightMouseDown(with event: NSEvent) {
+            linkPreview.dismiss()
             guard let surface = self.surface else { return super.rightMouseDown(with: event) }
 
             let mods = Ghostty.ghosttyMods(event.modifierFlags)
@@ -1129,6 +1135,7 @@ extension Ghostty {
         override func mouseExited(with event: NSEvent) {
             mouseOverSurface = false
             mouseLocationInSurface = nil
+            linkPreview.dismiss()
             guard let surfaceModel else { return }
 
             // If the mouse is being dragged then we don't have to emit
@@ -1160,6 +1167,12 @@ extension Ghostty {
                 mods: .init(nsFlags: event.modifierFlags)
             )
             surfaceModel.sendMousePos(mouseEvent)
+
+            if NSEvent.pressedMouseButtons == 0 {
+                linkPreviewPointerMoved(to: pos, modifiers: event.modifierFlags)
+            } else {
+                linkPreview.dismiss()
+            }
 
             // Handle focus-follows-mouse
             if let window,
@@ -1193,6 +1206,7 @@ extension Ghostty {
         }
 
         override func scrollWheel(with event: NSEvent) {
+            linkPreview.dismiss()
             guard let surfaceModel else { return }
 
             var x = event.scrollingDeltaX
@@ -1236,6 +1250,7 @@ extension Ghostty {
         }
 
         override func keyDown(with event: NSEvent) {
+            linkPreview.dismiss()
             guard let surface = self.surface else {
                 self.interpretKeyEvents([event])
                 return
@@ -1563,6 +1578,7 @@ extension Ghostty {
         }
 
         override func flagsChanged(with event: NSEvent) {
+            linkPreview.commandChanged(event.modifierFlags.contains(.command))
             let mod: UInt32
             switch event.keyCode {
             case 0x39: mod = GHOSTTY_MODS_CAPS.rawValue
