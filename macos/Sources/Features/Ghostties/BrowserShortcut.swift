@@ -26,6 +26,20 @@ enum BrowserShortcut: Equatable {
         }
     }
 
+    /// What Cmd+W closes.
+    enum CloseTarget: Equatable {
+        /// The focused browser's selected tab; the browser stays open.
+        case browserTab
+        /// The active session, through the existing session close.
+        case session
+    }
+
+    /// Cmd+W with the browser focused closes its selected tab while it has
+    /// others. Its last tab, or any other focus, closes the session as before.
+    static func closeTarget(browserHasFocus: Bool, tabCount: Int) -> CloseTarget {
+        browserHasFocus && tabCount > 1 ? .browserTab : .session
+    }
+
     /// Whether `responder` is the browser: the page (CEF's view lives under
     /// `contentArea`) or the URL field, whose text is edited by a shared
     /// field editor that names the field as its delegate.

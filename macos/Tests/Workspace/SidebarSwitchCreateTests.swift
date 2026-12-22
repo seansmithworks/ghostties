@@ -218,38 +218,30 @@ final class SidebarSwitchCreateTests: XCTestCase {
         let size = ProjectAccordionHeader.newThreadChipSize
         // "7" and "128" as drawn: different widths, both ending at 200.
         let centres = [(193.0, 200.0), (180.0, 200.0)].map { minX, maxX in
-            ProjectAccordionHeader.newThreadChipMinX(labelMinX: minX, labelMaxX: maxX, needYouCount: 0) + size / 2
+            ProjectAccordionHeader.newThreadChipMinX(labelMinX: minX, labelMaxX: maxX) + size / 2
         }
         XCTAssertEqual(centres, [196.5, 190])
         // The chip drawn is the click target: one size, a square on the 8pt grid.
         XCTAssertEqual(size, 24)
     }
 
-    func testTheChipSitsBesideANeedYouLabelAndNeverOverIt() {
-        let size = ProjectAccordionHeader.newThreadChipSize
-        let minX = ProjectAccordionHeader.newThreadChipMinX(labelMinX: 140, labelMaxX: 200, needYouCount: 2)
-        XCTAssertEqual(minX + size, 140 - ProjectAccordionHeader.newThreadLabelGap, "the chip ends one gap before the label")
-        // The label keeps drawing under hover; a plain count gives way.
-        XCTAssertFalse(ProjectAccordionHeader.hidesCountLabel(showsNewThread: true, needYouCount: 2))
-        XCTAssertTrue(ProjectAccordionHeader.hidesCountLabel(showsNewThread: true, needYouCount: 0))
-        XCTAssertFalse(ProjectAccordionHeader.hidesCountLabel(showsNewThread: false, needYouCount: 0))
+    /// "N need you" is a line under the name now, so the count column
+    /// always holds the count, and the chip always takes its place.
+    func testTheChipAlwaysTakesTheCountsPlace() {
+        XCTAssertTrue(ProjectAccordionHeader.hidesCountLabel(showsNewThread: true))
+        XCTAssertFalse(ProjectAccordionHeader.hidesCountLabel(showsNewThread: false))
     }
 
-    func testANeedYouHeaderAlwaysKeepsRoomForTheChip() {
-        XCTAssertEqual(ProjectAccordionHeader.newThreadReserve(needYouCount: 0, canCreate: true), 0)
-        XCTAssertEqual(
-            ProjectAccordionHeader.newThreadReserve(needYouCount: 1, canCreate: true),
-            ProjectAccordionHeader.newThreadChipSize + ProjectAccordionHeader.newThreadLabelGap
-        )
-        // The "Unknown" group has no project to create in.
-        XCTAssertEqual(ProjectAccordionHeader.newThreadReserve(needYouCount: 1, canCreate: false), 0)
-        // The name gives way to the reserve, never the chip to the name.
-        XCTAssertEqual(ProjectAccordionHeader.trailingLabelSpacing(needYouCount: 0, canCreate: true), 8)
-        XCTAssertEqual(ProjectAccordionHeader.trailingLabelSpacing(needYouCount: 1, canCreate: false), 8)
-        XCTAssertGreaterThan(
-            ProjectAccordionHeader.trailingLabelSpacing(needYouCount: 1, canCreate: true),
-            ProjectAccordionHeader.newThreadReserve(needYouCount: 1, canCreate: true)
-        )
+    /// Centred on a one-digit count, the chip ends short of the chevron
+    /// column, so the chevron's glyph (10pt, centred in its column) stays
+    /// clear under hover.
+    func testTheChipStaysClearOfTheChevronColumn() {
+        let trailing: CGFloat = 300
+        let countMaxX = trailing - ProjectAccordionHeader.chevronColumnWidth - ProjectAccordionHeader.chevronColumnGap
+        let chipMaxX = ProjectAccordionHeader.newThreadChipMinX(labelMinX: countMaxX - 7, labelMaxX: countMaxX)
+            + ProjectAccordionHeader.newThreadChipSize
+        let glyphMinX = trailing - ProjectAccordionHeader.chevronColumnWidth / 2 - 5
+        XCTAssertLessThanOrEqual(chipMaxX, glyphMinX)
     }
 
     func testTheChipShowsOnHoverOrFocusOnTheExpandedSidebarOnly() {

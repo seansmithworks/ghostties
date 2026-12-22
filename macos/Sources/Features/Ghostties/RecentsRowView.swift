@@ -46,6 +46,11 @@ struct RecentsRowView: View, Equatable {
     /// the row shows a browser icon after its status, since the browser has
     /// no row of its own (`PairedBrowserRows`).
     var hasPairedBrowser: Bool = false
+    /// Where the row sits in its project's dispatcher outline
+    /// (`ThreadOutline`): a thread is indented on the guide rail; a
+    /// dispatcher carries a chevron that calls `onToggleThreads`.
+    var thread: ThreadOutline.Role = .flat
+    var onToggleThreads: () -> Void = {}
     let isActive: Bool
     var isEditing: Bool = false
     @Binding var editingName: String
@@ -96,6 +101,7 @@ struct RecentsRowView: View, Equatable {
             && lhs.prompt == rhs.prompt
             && lhs.approvalsEnabled == rhs.approvalsEnabled
             && lhs.hasPairedBrowser == rhs.hasPairedBrowser
+            && lhs.thread == rhs.thread
             && lhs.isActive == rhs.isActive
             && lhs.isEditing == rhs.isEditing
             && lhs.staggerIndex == rhs.staggerIndex
@@ -117,7 +123,9 @@ struct RecentsRowView: View, Equatable {
             redlineID: RedlineID.row(session.id),
             mixID: session.id,
             popover: (session.id, coordinator.sessionPopover),
-            actions: actionLine
+            actions: actionLine,
+            isThreadChild: thread == .child,
+            disclosure: thread.summary.map { ThreadDisclosure(isCollapsed: $0.isCollapsed, onToggle: onToggleThreads) }
         ) {
             if isEditing {
                 TextField("Session name", text: $editingName)
@@ -161,6 +169,7 @@ struct RecentsRowView: View, Equatable {
             actions: SessionRowPromptAccessibility.actions(prompt: prompt, approval: liveApproval, isEditing: isEditing),
             onAnswerInTerminal: onAnswerInTerminal, onApprovalDecision: onApprovalDecision
         ))
+        .modifier(ThreadDisclosureAccessibility(summary: thread.summary, onToggle: onToggleThreads))
         .task(id: prompt?.approvalPrompt) { await expireWhenStale(prompt?.approvalPrompt) }
         // An answer recorded for an earlier prompt is forgotten once the
         // row shows a different one.
@@ -282,6 +291,23 @@ struct RecentsRowView: View, Equatable {
         f.dateFormat = "MMM d"
         return f
     }()
+}
+
+/// A dispatcher row's fold as VoiceOver sees it: the row is one combined
+/// element, so its chevron is a named action and its state a value.
+private struct ThreadDisclosureAccessibility: ViewModifier {
+    let summary: ThreadOutline.Summary?
+    let onToggle: () -> Void
+
+    func body(content: Content) -> some View {
+        if let summary {
+            content
+                .accessibilityValue(summary.isCollapsed ? "threads collapsed, \(summary.label)" : "threads expanded")
+                .accessibilityAction(named: Text(summary.isCollapsed ? "Show threads" : "Hide threads"), onToggle)
+        } else {
+            content
+        }
+    }
 }
 
 // MARK: - Row height
@@ -545,6 +571,14 @@ struct SidebarListRowChrome<Title: View, Glyph: View>: View {
     /// its height in the sidebar and keeps that room on the rail, where
     /// only the glyph shows; the glyph never moves off the title band.
     var actions: SessionRowActionLine? = nil
+    /// A dispatcher's thread (`ThreadOutline`): the row sits
+    /// `ThreadOutline.indent` in from its dispatcher's, the guide rail
+    /// beside it. On the rail the indent closes, so every glyph shares the
+    /// column.
+    var isThreadChild = false
+    /// A dispatcher's chevron, in the headers' count column; nil for every
+    /// other row.
+    var disclosure: ThreadDisclosure? = nil
     @ViewBuilder let title: () -> Title
     /// The status glyph at a given side (the morph's size for this frame).
     @ViewBuilder let glyph: (CGFloat) -> Glyph
@@ -579,6 +613,12 @@ struct SidebarListRowChrome<Title: View, Glyph: View>: View {
         // (where the line itself fades out), so no tile or glyph below a
         // needs-you row ever moves across the morph or the hover reveal.
         let actionsHeight = SidebarListRowHeight.actionLine(hasActions: actions != nil)
+        // A thread's indent, and how much further right its card starts so
+        // it clears the guide rail (`ThreadOutline.cardShift`); both close
+        // on the rail, so every glyph and chip there is where it always was.
+        let threadOpen = isThreadChild ? 1 - min(max(progress, 0), 1) : 0
+        let threadIndent = ThreadOutline.indent * threadOpen
+        let cardShift = ThreadOutline.cardShift() * threadOpen
         // The selection (`SelectedRowMix`): this instant's outline, tint,
         // and, for a new row, its growing slot and fading-in content.
         SelectedRowMixRowReader(id: mixID, isActive: isActive) { look in
@@ -623,6 +663,10 @@ struct SidebarListRowChrome<Title: View, Glyph: View>: View {
                             .modifier(MorphLabelFade(staggerIndex: staggerIndex))
                             .accessibilityHidden(true)
                     }
+
+                    if let disclosure {
+                        disclosureChevron(disclosure, metrics: metrics, progress: progress)
+                    }
                 }
                 // The title band: the glyph and labels centre in it whether or
                 // not an action line follows.
@@ -638,7 +682,9 @@ struct SidebarListRowChrome<Title: View, Glyph: View>: View {
             }
             .opacity(look.content)
             .redlineFrame(redlineID + ".content")
-            .padding(.leading, SidebarDialTuning.rowLeadingPadding())
+            // Less the card's shift, so the glyph and title stay put while
+            // the card's leading edge moves past the rail.
+            .padding(.leading, SidebarDialTuning.rowLeadingPadding() - cardShift)
             .padding(.trailing, SidebarDialTuning.rowTrailingPadding())
             // Two lines: 48pt + the enclosing `VStack`'s 4pt row gap = a 52pt
             // pitch; one line: 32pt, a 36pt pitch; plus a needs-you row's
@@ -658,8 +704,9 @@ struct SidebarListRowChrome<Title: View, Glyph: View>: View {
                 SelectedRowOutlineSurface(
                     look: look,
                     progress: progress,
-                    chipCenterX: dials.rowLeadingPadding + dials.sidebarTileSize / 2,
-                    chipTravel: metrics.tileTravel,
+                    // In the card's frame, which a thread shifts right.
+                    chipCenterX: dials.rowLeadingPadding + dials.sidebarTileSize / 2 - ThreadOutline.cardShift() * (isThreadChild ? 1 : 0),
+                    chipTravel: metrics.tileTravel + ThreadOutline.cardShift() * (isThreadChild ? 1 : 0),
                     chipSizes: chipSizes,
                     // The content centres in the row, so the band's centre
                     // sits half the action line above the row's.
@@ -667,6 +714,14 @@ struct SidebarListRowChrome<Title: View, Glyph: View>: View {
                 )
             }
             .padding(.top, look.height == 1 ? 0 : SidebarDialTuning.rowGap() * (look.height - 1))
+            // Outside the row's tint and outline, so a selected thread's
+            // card starts past the guide rail.
+            .padding(.leading, threadIndent + cardShift)
+            .background(alignment: .leading) {
+                if isThreadChild {
+                    ThreadGuideRail().modifier(MorphLabelFade(staggerIndex: staggerIndex))
+                }
+            }
         }
         .contentShape(Rectangle())
         .onHover { isHovered = $0 }
@@ -678,5 +733,31 @@ struct SidebarListRowChrome<Title: View, Glyph: View>: View {
         }
         // Mid-morph the row is in flight: no clicks, drags or drops land.
         .allowsHitTesting(!widthModel.isMorphing)
+    }
+
+    /// The dispatcher's chevron: in the headers' shared chevron column
+    /// (`ProjectAccordionHeader.chevronColumnWidth`) at the trailing edge,
+    /// so it lines up under every header's chevron, riding the edge with
+    /// them on a morph. A click on it folds or unfolds the threads; the
+    /// rest of the row still selects. On the sidebar only: the rail's row
+    /// is its glyph.
+    private func disclosureChevron(_ disclosure: ThreadDisclosure, metrics: SidebarMorphMetrics, progress: CGFloat) -> some View {
+        Image(systemName: "chevron.down")
+            .font(.icon(10, weight: .bold))
+            .foregroundStyle(SidebarColors.secondaryText(colorScheme))
+            .rotationEffect(.degrees(disclosure.isCollapsed ? -90 : 0))
+            .frame(
+                width: SidebarMorphMetrics.trailingClusterWidth(
+                    resting: ProjectAccordionHeader.chevronColumnWidth, progress: progress
+                ),
+                height: ProjectAccordionHeader.chevronColumnWidth
+            )
+            .contentShape(Rectangle())
+            .onTapGesture(perform: disclosure.onToggle)
+            .allowsHitTesting(progress <= 0)
+            .redlineFrame(redlineID + ".chevron")
+            .modifier(MorphLabelFade(element: .trailingCluster, staggerIndex: staggerIndex))
+            .modifier(MorphTrailingClusterRide(metrics: metrics, slack: 0, progress: progress))
+            .accessibilityHidden(true)
     }
 }

@@ -43,11 +43,24 @@ struct RecentsListView: View {
 
     /// Folded projects in the one-view list (`ProjectAccordionState`).
     @AppStorage(ProjectAccordionState.collapsedKey, store: SidebarDialTuning.store) private var collapsedProjectsRaw = ""
+    /// Folded dispatchers in the one-view list (`ThreadOutline`).
+    @AppStorage(ThreadOutline.collapsedKey, store: SidebarDialTuning.store) private var collapsedDispatchersRaw = ""
+    /// Dispatchers showing all their threads ("+M more" clicked). In memory
+    /// only: a relaunch starts capped.
+    @State private var expandedDispatchers: Set<UUID> = captureExpandedDispatchers
+    #if DEBUG
+    /// The "Dispatcher folder" panel's "Demo threads" (`DispatcherDemo`):
+    /// an in-memory dispatcher, drawn here and never stored.
+    @AppStorage(DispatcherDemo.key, store: SidebarDialTuning.store) private var dispatcherDemoOn = false
+    #endif
     /// The idle fold is open (`SidebarIdleFold`).
     @AppStorage(SidebarIdleFold.expandedKey, store: SidebarDialTuning.store) private var idleProjectsExpanded = false
     /// The projects outside the idle fold as they were when the pointer
     /// entered the list; nil while it is outside (`SidebarIdleFold.shown`).
     @State private var idleFoldHeld: Set<UUID>? = captureIdleFoldHeld
+    /// The idle fold's open or close in flight (`SidebarFoldMotion`); nil
+    /// at rest. A close keeps the idle headers drawn until it lands.
+    @State private var idleFoldRun: SidebarFoldMotion.Run? = captureIdleFoldRun
     /// The sidebar's mode, which ends a hold when it changes.
     @Environment(\.sidebarMode) private var sidebarMode
     @AppStorage("ghostties.sidebarTab", store: AppDefaults.store) private var sidebarTab: SidebarTab = .projects
@@ -162,12 +175,12 @@ struct RecentsListView: View {
         // only, never touches `SessionBucket.membership`. See
         // `applyPendingLaunchOverride`.
         let displayed = applyPendingLaunchOverride(active: sections.active, inactive: sections.inactive, archive: sections.archived)
-        let displaySections = SidebarSessionSections(
+        let displaySections = withDispatcherDemo(SidebarSessionSections(
             pinned: sections.pinned,
             active: displayed.active,
             inactive: displayed.inactive,
             archived: displayed.archive
-        )
+        ))
 
         // The full row id order, used only to walk the list one row at a
         // time during edge auto-scroll (item 4) — never used for membership
@@ -258,15 +271,15 @@ struct RecentsListView: View {
         // pointer, or when the user leaves the window with the pointer
         // resting over the list (`SidebarIdleFold.held`).
         .onChange(of: sidebarMode) { _ in
-            idleFoldHeld = SidebarIdleFold.held(after: .sidebarModeChanged, live: [])
+            setIdleFoldHeld(SidebarIdleFold.held(after: .sidebarModeChanged, live: []))
         }
         .onReceive(NotificationCenter.default.publisher(for: .workspaceSidebarWillMorph)) { note in
             guard note.object as? NSWindow === coordinator.containerView?.window else { return }
-            idleFoldHeld = SidebarIdleFold.held(after: .sidebarModeChanged, live: [])
+            setIdleFoldHeld(SidebarIdleFold.held(after: .sidebarModeChanged, live: []))
         }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { note in
             guard note.object as? NSWindow === coordinator.containerView?.window else { return }
-            idleFoldHeld = SidebarIdleFold.held(after: .windowResignedKey, live: [])
+            setIdleFoldHeld(SidebarIdleFold.held(after: .windowResignedKey, live: []))
         }
     }
 
@@ -328,7 +341,7 @@ struct RecentsListView: View {
             // The expand cascade runs on from Pinned's rows
             // (`SidebarLabelCascade`).
             if SidebarProjectsLayout.effective(tab: sidebarTab) == .oneView {
-                groupedActiveRows(sections.active, cascadeStart: sections.pinned.count)
+                groupedActiveRows(sections.active, cascadeStart: sections.pinned.count, threads: threadContext(sections))
             } else {
                 sectionRows(
                     sections.active, section: .active, cascadeStart: sections.pinned.count,
@@ -359,7 +372,8 @@ struct RecentsListView: View {
         }
         let arrangement = idleArrangement(sections.active)
         let items = SidebarProjectGroupItem.items(
-            arrangement.groups, collapsed: ProjectAccordionState.decode(collapsedProjectsRaw), idleFold: arrangement.row
+            arrangement.groups, collapsed: ProjectAccordionState.decode(collapsedProjectsRaw), idleFold: arrangement.row,
+            threads: threadContext(sections)
         )
         return SidebarProjectGroupItem.cascade(items, start: sections.pinned.count).end
     }
@@ -402,9 +416,9 @@ struct RecentsListView: View {
             // No project changes sides of the idle fold while the pointer
             // is in the list, so no row moves under it.
             .onHover { inside in
-                idleFoldHeld = SidebarIdleFold.held(
+                setIdleFoldHeld(SidebarIdleFold.held(
                     after: inside ? .pointerEntered : .pointerLeft, live: liveUnfoldedProjects(sections.active)
-                )
+                ))
             }
             // Rows scroll under the floating tray; the inset is where the
             // last one rests, clear of it.
@@ -476,7 +490,7 @@ struct RecentsListView: View {
     /// opens where it would land (`ProjectDragReflow`). Every header and row
     /// is a project drop target; which drag is live decides what a drop does.
     @ViewBuilder
-    private func groupedActiveRows(_ active: [AgentSession], cascadeStart: Int) -> some View {
+    private func groupedActiveRows(_ active: [AgentSession], cascadeStart: Int, threads: ThreadOutline.Context) -> some View {
         // Idle projects sit behind the fold's row (`SidebarIdleFold`).
         let arrangement = idleArrangement(active)
         let allGroups = arrangement.groups
@@ -487,7 +501,7 @@ struct RecentsListView: View {
         let pinnedBreakId = SidebarProjectGroupItem.pinnedBreakGroupId(allGroups)
         let items = SidebarProjectGroupItem.items(
             groups, collapsed: ProjectAccordionState.decode(collapsedProjectsRaw),
-            pinnedBreakBefore: pinnedBreakId, idleFold: arrangement.row
+            pinnedBreakBefore: pinnedBreakId, idleFold: arrangement.row, threads: threads
         )
         // One cascade through every header and row, in reading order.
         let cascade = SidebarProjectGroupItem.cascade(items, start: cascadeStart)
@@ -496,7 +510,11 @@ struct RecentsListView: View {
         // A row is one line unless its thread needs you, and a row that
         // needs you draws an action line (card 01), so drag reflow measures
         // each at its drawn height.
-        let dropSlots = ProjectDragReflow.slots(groups: groups, items: items) { drawnRowHeight($0) }
+        let dropSlots = ProjectDragReflow.slots(
+            groups: groups, items: items,
+            rowHeight: { drawnRowHeight($0) },
+            headerHeight: { ProjectAccordionHeader.height(.sidebar, needYouCount: headerNeedYouCount($0)) }
+        )
         let gapHeight = draggedRowHeight
         // Option D: each header leads with its project's monogram tile (the
         // rail's), and the group holding the selected session sits on one
@@ -515,6 +533,18 @@ struct RecentsListView: View {
         // where it lands, not below it among the alphabetical projects.
         // Every other gap opens directly above its header.
         let gapAbovePinnedBreak = pinnedBreakId != nil && projectGapBefore == .some(pinnedBreakId)
+        // Each idle header's place in the fold, for its part in an open or
+        // close (`IdleFoldHeaderMotionScope`).
+        let idleIndex = Dictionary(
+            arrangement.idle.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first }
+        )
+        // The fold's stack (`IdleProjectsFoldRow.stacked`).
+        let idleStack = IdleProjectsFoldRow.stacked(arrangement.idle.map { group in
+            IdleProjectsFoldRow.StackTile(
+                id: group.id, monogram: monograms[group.id] ?? "?",
+                icon: group.projectId.flatMap { projectIcons[$0] }
+            )
+        })
         // A drop at the end of Pinned with only the fold's row below it
         // (no other project is listed) opens its gap above the row's break.
         let gapAboveIdleFold = arrangement.row.map { row in
@@ -540,24 +570,15 @@ struct RecentsListView: View {
                 }
                 IdleProjectsFoldRow(
                     count: row.count,
-                    tiles: arrangement.idle.prefix(IdleProjectsFoldRow.stackLimit).map { group in
-                        IdleProjectsFoldRow.StackTile(
-                            id: group.id, monogram: monograms[group.id] ?? "?",
-                            icon: group.projectId.flatMap { projectIcons[$0] }
-                        )
-                    },
+                    tiles: idleStack,
                     // Read from the threads as they are now, not as the
                     // hold left the fold.
-                    needYouCount: SidebarIdleFold.needYouCount(arrangement.idle) {
-                        SessionNeedsYou.isGenuine(
-                            indicator: store.globalIndicatorStates[$0.id] ?? .inactive,
-                            state: coordinator.claudeStateStore.state(for: $0.id)
-                        )
-                    },
-                    isExpanded: row.isExpanded,
-                    staggerIndex: cascade.headers[SidebarIdleFold.rowId] ?? cascadeStart
-                ) {
-                    SidebarIdleFold.rowClicked(expanded: $idleProjectsExpanded)
+                    needYouCount: SidebarIdleFold.needYouCount(arrangement.idle, needsYou: needsYou),
+                    isExpanded: idleProjectsExpanded,
+                    staggerIndex: cascade.headers[SidebarIdleFold.rowId] ?? cascadeStart,
+                    motion: idleFoldRun
+                ) { onSidebar in
+                    toggleIdleFold(count: row.count, onSidebar: onSidebar)
                 }
             case .header(let group, let isCollapsed):
                 if projectGapBefore == .some(group.id), !(gapAbovePinnedBreak && group.id == pinnedBreakId), !gapAboveIdleFold {
@@ -569,27 +590,45 @@ struct RecentsListView: View {
                     staggerIndex: cascade.headers[group.id] ?? cascadeStart
                 )
                 .environment(\.selectedRowMixGroup, group.id)
-                .railGroupColumn(group.id, isLit: cardGroups.contains(group.id))
-            case .row(let session, let group):
+                .railGroupColumn(
+                    group.id, isLit: cardGroups.contains(group.id),
+                    headerLineExtra: ProjectAccordionHeader.needYouExtra(.sidebar, needYouCount: headerNeedYouCount(group))
+                )
+                .modifier(IdleFoldHeaderMotionScope(
+                    run: idleFoldRun.flatMap { run in idleIndex[group.id] == nil ? nil : run },
+                    index: idleIndex[group.id] ?? 0, count: arrangement.idle.count
+                ))
+            case .row(let session, let group, let thread):
                 if session.id != dragState.draggingSessionId {
                     if gapBeforeId == .some(session.id) {
                         SessionDragGapView(height: gapHeight)
                     }
                     let kind = shownKind(session)
+                    // A folded dispatcher reads "N threads · N needs you".
+                    let threadSummary = thread.collapsedSubtitle
                     let rowBand = SidebarListRowHeight.band(
-                        hasSubtitle: showsSecondLine(session, prompt: rowPrompt(session.id))
+                        hasSubtitle: showsSecondLine(session, prompt: rowPrompt(session.id), thread: thread)
                     )
                     sessionRow(
                         for: session, section: .active, sectionList: active,
                         // The glyph says what the session is doing; the
                         // words show only when it needs the user.
-                        subtitle: kind.groupedRowSubtitle,
-                        showsSubtitle: SessionRowSecondLine.isShown(kind, text: rowText),
+                        subtitle: threadSummary ?? kind.groupedRowSubtitle,
+                        showsSubtitle: threadSummary != nil || SessionRowSecondLine.isShown(kind, text: rowText),
                         projectDrop: dropSlots[item.id].map(projectDropTarget),
-                        staggerIndex: cascade.rows[session.id] ?? cascadeStart
+                        staggerIndex: cascade.rows[session.id] ?? cascadeStart,
+                        thread: thread
                     )
                     .railGroupColumn(group.id, isLit: cardGroups.contains(group.id), rowBand: rowBand)
                 }
+            case .threadMore(let dispatcherId, let count, let group):
+                ThreadMoreLine(
+                    count: count,
+                    isExpanded: expandedDispatchers.contains(dispatcherId),
+                    staggerIndex: cascade.rows[dispatcherId] ?? cascadeStart,
+                    onToggle: { ThreadOutline.toggleCap(dispatcherId, expanded: $expandedDispatchers) }
+                )
+                    .railGroupColumn(group.id, isLit: cardGroups.contains(group.id))
             }
         }
         if gapBeforeId == .some(nil) {
@@ -622,7 +661,7 @@ struct RecentsListView: View {
     /// The status a thread's row stands for (`SessionNeedsYou.shownKind`).
     private func shownKind(_ session: AgentSession) -> SessionStatusGlyphKind {
         SessionNeedsYou.shownKind(
-            indicator: store.globalIndicatorStates[session.id] ?? .inactive,
+            indicator: indicator(for: session.id),
             state: coordinator.claudeStateStore.state(for: session.id)
         )
     }
@@ -630,17 +669,58 @@ struct RecentsListView: View {
     /// Whether `session`'s row draws a second line. A row under a project
     /// header (one view's Active) draws one only when its thread needs the
     /// user; every other row always does (the project's name).
-    private func showsSecondLine(_ session: AgentSession, prompt: SessionRowPrompt?) -> Bool {
+    /// A folded dispatcher always does: "N threads · N needs you".
+    private func showsSecondLine(_ session: AgentSession, prompt: SessionRowPrompt?, thread: ThreadOutline.Role = .flat) -> Bool {
         let isGroupedRow = SidebarProjectsLayout.effective(tab: sidebarTab) == .oneView
             && !session.isPinnedForDisplay(pinningAvailable: pinningAvailable)
         return !isGroupedRow || prompt != nil || coordinator.codexHookUnconfirmed(for: session)
+            || thread.collapsedSubtitle != nil
             || SessionRowSecondLine.isShown(shownKind(session), text: rowText)
+    }
+
+    /// What the one-view outline needs (`ThreadOutline.Context`): the
+    /// folded dispatchers, the inactive sessions that show only as threads,
+    /// and which threads need the user.
+    private func threadContext(_ sections: SidebarSessionSections) -> ThreadOutline.Context {
+        ThreadOutline.Context(
+            collapsed: ProjectAccordionState.decode(collapsedDispatchersRaw),
+            extras: sections.inactive,
+            needsYou: { [self] in needsYou($0) },
+            expanded: expandedDispatchers,
+            selectedId: coordinator.activeSessionId
+        )
+    }
+
+    /// `sections` as drawn: (DEBUG) with the "Demo threads" dispatcher
+    /// added while it is on. Drawn only: the store never sees the demo
+    /// (`DispatcherDemo`).
+    private func withDispatcherDemo(_ sections: SidebarSessionSections) -> SidebarSessionSections {
+        #if DEBUG
+        if dispatcherDemoOn {
+            return DispatcherDemo.apply(
+                to: sections, projects: store.projects,
+                collapsedProjects: ProjectAccordionState.decode(collapsedProjectsRaw)
+            )
+        }
+        #endif
+        return sections
+    }
+
+    /// A row's indicator: the store's, or (DEBUG) the demo's for a demo
+    /// thread, which the store never holds.
+    private func indicator(for id: UUID) -> SessionIndicatorState {
+        #if DEBUG
+        if dispatcherDemoOn, let demo = DispatcherDemo.indicator(for: id) { return demo }
+        #endif
+        return store.globalIndicatorStates[id] ?? .inactive
     }
 
     /// A row's drawn height on the sidebar (`SidebarListRowHeight`).
     private func drawnRowHeight(_ id: UUID) -> CGFloat {
         let prompt = rowPrompt(id)
-        let hasSubtitle = store.sessions.first { $0.id == id }.map { showsSecondLine($0, prompt: prompt) } ?? true
+        let isFoldedDispatcher = ProjectAccordionState.decode(collapsedDispatchersRaw).contains(id)
+        let hasSubtitle = isFoldedDispatcher
+            || store.sessions.first { $0.id == id }.map { showsSecondLine($0, prompt: prompt) } ?? true
         return SidebarListRowHeight.row(hasSubtitle: hasSubtitle, hasActions: prompt != nil)
     }
 
@@ -651,7 +731,8 @@ struct RecentsListView: View {
     }
 
     /// One view's groups either side of the idle fold, held as they were
-    /// while the pointer is in the list.
+    /// while the pointer is in the list. The idle headers stay drawn
+    /// through a close, until it lands.
     private func idleArrangement(_ active: [AgentSession]) -> SidebarIdleFold.Arrangement {
         SidebarIdleFold.arrange(
             SidebarProjectGroup.make(active: active, projects: store.projects),
@@ -659,8 +740,34 @@ struct RecentsListView: View {
                 live: liveUnfoldedProjects(active), held: idleFoldHeld,
                 selectedProjectId: selectedProjectId(active), isExpanded: idleProjectsExpanded
             ),
-            isExpanded: idleProjectsExpanded
+            isExpanded: idleProjectsExpanded || idleFoldRun != nil
         )
+    }
+
+    /// A click on the idle fold's row (`SidebarFoldMotion`): on the
+    /// sidebar, the stack and the headers fade swap on the "Fold motion"
+    /// dials; on the rail or under Reduce
+    /// Motion, the fold's spring as before (`SidebarIdleFold.rowClicked`).
+    /// The state persists at once; a close keeps the headers until it
+    /// lands. A click mid-run starts the other way from the top.
+    private func toggleIdleFold(count: Int, onSidebar: Bool) {
+        guard onSidebar, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+            idleFoldRun = nil
+            SidebarIdleFold.rowClicked(expanded: $idleProjectsExpanded)
+            return
+        }
+        let opening = !idleProjectsExpanded
+        let run = SidebarFoldMotion.Run(opening: opening, start: Date(), settings: SidebarFoldMotion.settings())
+        var instant = Transaction()
+        instant.disablesAnimations = true
+        withTransaction(instant) {
+            idleProjectsExpanded = opening
+            idleFoldRun = run
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + run.wallDuration(count: count)) {
+            guard idleFoldRun?.id == run.id else { return }
+            withTransaction(instant) { idleFoldRun = nil }
+        }
     }
 
     /// The inline prompt of a row that genuinely needs you
@@ -669,7 +776,7 @@ struct RecentsListView: View {
     private func rowPrompt(_ id: UUID) -> SessionRowPrompt? {
         _ = promptRevision
         return SessionRowPrompt.make(
-            indicator: store.globalIndicatorStates[id] ?? .inactive,
+            indicator: indicator(for: id),
             state: coordinator.claudeStateStore.state(for: id),
             canAnswerInline: coordinator.canAnswerInline(session: id)
         )
@@ -716,6 +823,21 @@ struct RecentsListView: View {
         return Set(idleArrangement(active).idle.map(\.id))
     }
 
+    /// How many of `group`'s threads genuinely need the user: its header's
+    /// "N need you" line (`SessionNeedsYou`).
+    private func headerNeedYouCount(_ group: SidebarProjectGroup) -> Int {
+        group.sessions.filter(needsYou).count
+    }
+
+    /// Whether `session` genuinely needs the user right now
+    /// (`SessionNeedsYou.isGenuine`).
+    private func needsYou(_ session: AgentSession) -> Bool {
+        SessionNeedsYou.isGenuine(
+            indicator: indicator(for: session.id),
+            state: coordinator.claudeStateStore.state(for: session.id)
+        )
+    }
+
     /// One project's accordion header. A real project's header is a
     /// project drop target; a pinned one is also a drag source, with Move
     /// Up/Down for VoiceOver (`SidebarProjectGroup.isReorderable`: the
@@ -729,12 +851,7 @@ struct RecentsListView: View {
         let captureHover = Self.captureHeaderHover(group.name)
         let header = withProjectContextMenu(projectId: group.projectId) { ProjectAccordionHeader(
             name: group.name, monogram: monogram, count: group.sessions.count,
-            needYouCount: group.sessions.filter {
-                SessionNeedsYou.isGenuine(
-                    indicator: store.globalIndicatorStates[$0.id] ?? .inactive,
-                    state: coordinator.claudeStateStore.state(for: $0.id)
-                )
-            }.count,
+            needYouCount: headerNeedYouCount(group),
             isCollapsed: isCollapsed, isEmpty: group.isEmpty, isSelectedProject: isSelectedProject,
             icon: group.projectId.flatMap { projectIcons[$0] },
             redlineID: RedlineID.header(group.id), staggerIndex: staggerIndex,
@@ -789,6 +906,25 @@ struct RecentsListView: View {
         }
     }
 
+    /// DEBUG capture hook: the fold held still part way through an open or
+    /// close (`CaptureFixture.idleFoldFrame`). Nil in a normal launch.
+    private static var captureIdleFoldRun: SidebarFoldMotion.Run? {
+        #if DEBUG
+        return CaptureFixture.idleFoldFrame
+        #else
+        return nil
+        #endif
+    }
+
+    /// DEBUG capture hook: dispatchers that launch showing all their threads.
+    private static var captureExpandedDispatchers: Set<UUID> {
+        #if DEBUG
+        return CaptureFixture.expandedDispatchers
+        #else
+        return []
+        #endif
+    }
+
     /// DEBUG capture hook: the idle fold starts held, as if the pointer had
     /// entered the list while only the named projects were outside it
     /// (`CaptureFixture.idleFoldHeldProjects`). Nil in a normal launch.
@@ -798,6 +934,15 @@ struct RecentsListView: View {
         #else
         return nil
         #endif
+    }
+
+    /// Holds or releases the idle fold (`SidebarIdleFold.held`), unless a
+    /// capture launch pinned the hold (`captureIdleFoldHeld`): the launch's
+    /// own sidebar-mode change, a resign of key or a pointer crossing the
+    /// list would otherwise release it before the shot.
+    private func setIdleFoldHeld(_ held: Set<UUID>?) {
+        guard Self.captureIdleFoldHeld == nil else { return }
+        idleFoldHeld = held
     }
 
     /// DEBUG capture hook: draws a header's hover state without a pointer,
@@ -1098,14 +1243,18 @@ struct RecentsListView: View {
 
     private func sessionRow(
         for session: AgentSession, section: SessionSection, sectionList: [AgentSession],
-        subtitle: String? = nil, showsSubtitle: Bool = true, projectDrop: ProjectDropTarget? = nil, staggerIndex: Int
+        subtitle: String? = nil, showsSubtitle: Bool = true, projectDrop: ProjectDropTarget? = nil, staggerIndex: Int,
+        thread: ThreadOutline.Role = .flat
     ) -> some View {
         let project = store.projects.first { $0.id == session.projectId }
         // A row that needs you says what it asks and draws its action line,
         // wherever it sits (card 01).
         let prompt = rowPrompt(session.id)
         let projectName = project?.name ?? "Unknown"
-        let indicatorState = store.globalIndicatorStates[session.id] ?? .inactive
+        let indicatorState = indicator(for: session.id)
+        // A dispatcher's thread has no manual order of its own and may not
+        // be in `sectionList` (an inactive thread): no drag, no drop.
+        let isThread = thread == .child
         // Archive has no manual order (always newest-first) — no reorder
         // affordances (drop target, Move Up/Down) on its rows. It's still a
         // valid DRAG SOURCE, since decision 3 lets it be dragged up into
@@ -1124,6 +1273,8 @@ struct RecentsListView: View {
             prompt: prompt,
             approvalsEnabled: approvalsEnabled,
             hasPairedBrowser: PairedBrowserRows.hasBrowser(session.id, pairedBrowsers: coordinator.pairedBrowserByTerminal),
+            thread: thread,
+            onToggleThreads: { ThreadOutline.toggle(session.id, collapsedRaw: $collapsedDispatchersRaw) },
             isActive: coordinator.sidebarSelectedSessionId == session.id,
             isEditing: editingSessionId == session.id,
             editingName: editingSessionId == session.id ? $editingName : .constant(""),
@@ -1152,12 +1303,12 @@ struct RecentsListView: View {
             }
         }
         .modifier(SessionRowDragModifier(
-            isEnabled: dragInteractionsEnabledForRendering,
+            isEnabled: dragInteractionsEnabledForRendering && !isThread,
             session: session,
             dragState: $dragState
         ))
         .modifier(SessionRowDropModifier(
-            isEnabled: supportsReorder && dragInteractionsEnabledForRendering,
+            isEnabled: supportsReorder && dragInteractionsEnabledForRendering && !isThread,
             section: section,
             sectionList: sectionList,
             hoveredSession: session,

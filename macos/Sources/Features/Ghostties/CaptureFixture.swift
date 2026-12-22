@@ -39,6 +39,16 @@ enum CaptureFixture {
     /// never reaches argv at all.
     static let isActive: Bool = ProcessInfo.processInfo.environment["GHOSTTIES_CAPTURE_FIXTURE"] == "1"
 
+    /// Whether a fixture opts into reopening last run's threads. The knob is
+    /// DEBUG-only, so a Release build never opts in.
+    static var reopens: Bool {
+        #if DEBUG
+        return seedKnobs.reopens
+        #else
+        return false
+        #endif
+    }
+
     /// The page a fixture browser opens: a public placeholder, so a capture
     /// never shows a search engine or anyone's browsing.
     static let browserStartURL = "https://example.com"
@@ -115,6 +125,7 @@ enum CaptureFixture {
         }
         #if DEBUG
         if let suite { seedIdleFold(idleFoldExpanded, into: suite) }
+        if let suite { seedDispatcherFolded(dispatcherFolded, into: suite) }
         #endif
         return suite
     }()
@@ -126,11 +137,45 @@ enum CaptureFixture {
 
     static func parseIdleFold(_ raw: String?) -> Bool { raw == "expanded" }
 
+    /// `GHOSTTIES_CAPTURE_DISPATCHER_FOLDED=1`: with the dispatcher knob,
+    /// "flaky ci" launches with its threads folded (`ThreadOutline`).
+    static var dispatcherFolded: Bool { env("GHOSTTIES_CAPTURE_DISPATCHER_FOLDED") == "1" }
+
+    /// `GHOSTTIES_CAPTURE_DISPATCHER_EXPANDED=1`: with the dispatcher knob,
+    /// "flaky ci" launches showing all its threads ("+M more" clicked).
+    static var expandedDispatchers: Set<UUID> {
+        guard isActive, env("GHOSTTIES_CAPTURE_DISPATCHER_EXPANDED") == "1",
+              let id = sessions.first(where: { $0.name == dispatcherName })?.id else { return [] }
+        return [id]
+    }
+
+    /// Writes the folded dispatcher into `suite` (the fixture's per-pid
+    /// one, never `.standard`); false leaves every dispatcher expanded.
+    static func seedDispatcherFolded(_ folded: Bool, into suite: UserDefaults) {
+        guard folded, let id = sessions.first(where: { $0.name == dispatcherName })?.id else { return }
+        suite.set(ProjectAccordionState.encode([id]), forKey: ThreadOutline.collapsedKey)
+    }
+
     /// Writes the fold's state into `suite` (the fixture's per-pid one,
     /// never `.standard`); false leaves the code default.
     static func seedIdleFold(_ expanded: Bool, into suite: UserDefaults) {
         guard expanded else { return }
         SidebarIdleFold.setExpanded(true, defaults: suite)
+    }
+
+    /// `GHOSTTIES_CAPTURE_IDLE_FOLD_FRAME=<open|close>:<ms>`: the one-view
+    /// list launches with the idle fold held still that many milliseconds
+    /// of motion into an open or close (`SidebarFoldMotion`), so a frame
+    /// mid-run can be shot. The dials are the fixture's (the code
+    /// defaults). Unset, at rest.
+    static var idleFoldFrame: SidebarFoldMotion.Run? { parseIdleFoldFrame(env("GHOSTTIES_CAPTURE_IDLE_FOLD_FRAME")) }
+
+    static func parseIdleFoldFrame(_ raw: String?) -> SidebarFoldMotion.Run? {
+        let parts = (raw ?? "").split(separator: ":").map(String.init)
+        guard parts.count == 2, parts[0] == "open" || parts[0] == "close", let ms = Double(parts[1]) else { return nil }
+        return SidebarFoldMotion.Run(
+            opening: parts[0] == "open", start: Date(), settings: SidebarFoldMotion.Settings(), frozenElapsed: ms / 1000
+        )
     }
 
     /// `GHOSTTIES_CAPTURE_IDLE_FOLD_HELD=none|<project>[,<project>]`: the
@@ -263,13 +308,27 @@ enum CaptureFixture {
     ///   - `GHOSTTIES_CAPTURE_FIXTURE_EMPTY_PROJECT=1` (DEBUG builds only):
     ///     one more unpinned project, "quiet", with no thread, so the idle
     ///     fold has a project to hold.
+    ///   - `GHOSTTIES_CAPTURE_FIXTURE_DISPATCHER=1` (DEBUG builds only):
+    ///     ten threads under "flaky ci" (`dispatcherThreads`): seven
+    ///     active, one inactive, two archived, so the outline shows its cap
+    ///     and "+3 more" (`ThreadOutline`).
+    ///   - `GHOSTTIES_CAPTURE_FIXTURE_REOPEN=<name,name>` (DEBUG builds
+    ///     only): those fixture sessions start marked open, and the launch
+    ///     reopen runs, as after a crash. Name inactive ones: the live
+    ///     cast already gets its own terminals.
     struct SeedKnobs: Equatable {
         var zeroProjects = false
         var templateInUse = false
         #if DEBUG
         var longList = false
         var emptyProject = false
+        var dispatcher = false
         #endif
+        /// Fixture sessions seeded as open when the app went away, so the
+        /// launch reopen runs in a capture (and only then). Parsed in DEBUG
+        /// builds only, so always empty in Release.
+        var reopen: Set<String> = []
+        var reopens: Bool { !reopen.isEmpty }
     }
 
     static func parseSeedKnobs(_ env: [String: String]) -> SeedKnobs {
@@ -280,6 +339,8 @@ enum CaptureFixture {
         #if DEBUG
         knobs.longList = env["GHOSTTIES_CAPTURE_FIXTURE_LONG_LIST"] == "1"
         knobs.emptyProject = env["GHOSTTIES_CAPTURE_FIXTURE_EMPTY_PROJECT"] == "1"
+        knobs.dispatcher = env["GHOSTTIES_CAPTURE_FIXTURE_DISPATCHER"] == "1"
+        knobs.reopen = Set((env["GHOSTTIES_CAPTURE_FIXTURE_REOPEN"] ?? "").split(separator: ",").map(String.init))
         #endif
         return knobs
     }
@@ -329,7 +390,15 @@ enum CaptureFixture {
         let hoursAgo: Double
         /// `GHOSTTIES_LAUNCHER` the session was started by; nil for a plain one.
         var launcher: String? = nil
+        /// The fixture session this one was opened from (`parentSessionId`).
+        var parent: String? = nil
+        /// An `.inactive` session that ran this launch and stopped: it lands
+        /// in Inactive, not Archive.
+        var startedThisLaunch = false
     }
+
+    /// The dispatcher the dispatcher knob's threads sit under.
+    static let dispatcherName = "flaky ci"
 
     private static let fixtureSessions: [FixtureSession] = [
         FixtureSession(name: "reconnect race", project: "switchboard", ghost: .mist, state: .processing, hoursAgo: 0),
@@ -364,10 +433,27 @@ enum CaptureFixture {
     ]
     #endif
 
-    /// The seeded cast: the default one, plus (DEBUG) the long-list knob's.
+    /// The dispatcher knob's threads, all opened from "flaky ci": one needs
+    /// you, three working, three done, one stopped this launch, two
+    /// archived (which the outline leaves to History).
+    private static let dispatcherThreads: [FixtureSession] = [
+        FixtureSession(name: "sparkle feed fix", project: "switchboard", ghost: .mist, state: .processing, hoursAgo: 0.06, parent: dispatcherName),
+        FixtureSession(name: "notarize step", project: "switchboard", ghost: .gloom, state: .needsAttention, hoursAgo: 0.06, parent: dispatcherName),
+        FixtureSession(name: "changelog draft", project: "switchboard", ghost: .polter, state: .waiting, hoursAgo: 0.07, parent: dispatcherName),
+        FixtureSession(name: "appcast diff", project: "switchboard", ghost: .wraith, state: .processing, hoursAgo: 0.08, parent: dispatcherName),
+        FixtureSession(name: "dmg background", project: "switchboard", ghost: .shade, state: .waiting, hoursAgo: 0.09, parent: dispatcherName),
+        FixtureSession(name: "tap bump", project: "switchboard", ghost: .hex, state: .processing, hoursAgo: 0.1, parent: dispatcherName),
+        FixtureSession(name: "release checklist", project: "switchboard", ghost: .spike, state: .waiting, hoursAgo: 0.11, parent: dispatcherName),
+        FixtureSession(name: "codesign probe", project: "switchboard", ghost: .drift, state: .inactive, hoursAgo: 0.2, parent: dispatcherName, startedThisLaunch: true),
+        FixtureSession(name: "old smoke run", project: "switchboard", ghost: .chill, state: .inactive, hoursAgo: 26, parent: dispatcherName),
+        FixtureSession(name: "stale tag", project: "switchboard", ghost: .clyde, state: .inactive, hoursAgo: 50, parent: dispatcherName),
+    ]
+
+    /// The seeded cast: the default one, plus (DEBUG) the long-list and
+    /// dispatcher knobs'.
     private static func seededCast(_ knobs: SeedKnobs) -> [FixtureSession] {
         #if DEBUG
-        return fixtureSessions + (knobs.longList ? longListSessions : [])
+        return fixtureSessions + (knobs.longList ? longListSessions : []) + (knobs.dispatcher ? dispatcherThreads : [])
         #else
         return fixtureSessions
         #endif
@@ -401,7 +487,9 @@ enum CaptureFixture {
     /// changed when a row was picked.
     static var spawnedSessionIds: [UUID] {
         let focused = focusedSessionId
-        return zip(fixtureSessions, sessions).compactMap { fs, session in
+        // The seeded cast, not the base list: the dispatcher knob adds
+        // threads, and a zip against the base list would pair the wrong rows.
+        return zip(seededCast(seedKnobs), sessions).compactMap { fs, session in
             let live = fs.state != .inactive && fs.state != .error
             return live || session.id == focused ? session.id : nil
         }
@@ -409,11 +497,14 @@ enum CaptureFixture {
 
     static func seededSessions(_ knobs: SeedKnobs, projects: [Project]) -> [AgentSession] {
         if knobs.zeroProjects { return [] }
-        return seededCast(knobs).enumerated().map { index, fs in
+        let cast = seededCast(knobs)
+        func castId(_ index: Int) -> UUID { fixedId(String(format: "%04d", 100 + index)) }
+        let idsByName = Dictionary(cast.enumerated().map { ($1.name, castId($0)) }, uniquingKeysWith: { first, _ in first })
+        return cast.enumerated().map { index, fs in
             let now = Date()
             let usesInUseTemplate = knobs.templateInUse && inUseTemplateSessionNames.contains(fs.name)
             return AgentSession(
-                id: fixedId(String(format: "%04d", 100 + index)),
+                id: castId(index),
                 name: fs.name,
                 templateId: usesInUseTemplate ? inUseTemplate.id : AgentTemplate.claudeCode.id,
                 projectId: projects.first { $0.name == fs.project }!.id,
@@ -422,7 +513,9 @@ enum CaptureFixture {
                 lastOutputAt: now.addingTimeInterval(-fs.hoursAgo * 3600),
                 isNamePinned: true,
                 ghostCharacter: fs.ghost,
-                resume: fs.launcher.map { AgentResume(agent: .claude, sessionId: "fixture-\(fs.name)", launcher: $0) }
+                resume: fs.launcher.map { AgentResume(agent: .claude, sessionId: "fixture-\(fs.name)", launcher: $0) },
+                parentSessionId: fs.parent.flatMap { idsByName[$0] },
+                isOpen: knobs.reopen.contains(fs.name)
             )
         }
     }
@@ -458,7 +551,9 @@ enum CaptureFixture {
             store.updateIndicatorState(id: session.id, state: fs.state)
             switch fs.state {
             case .inactive:
-                break
+                // Stopped this launch: a closed terminal's status. The
+                // coordinator records it as started (`seedCoordinator`).
+                if fs.startedThisLaunch { store.updateSessionStatus(id: session.id, status: .exited) }
             case .error:
                 store.updateSessionStatus(id: session.id, status: .error(exitCode: 1))
             default:
@@ -523,6 +618,9 @@ enum CaptureFixture {
                 continue
             }
             store.updateIndicatorState(id: session.id, state: coordinator.indicatorState(for: session.id))
+        }
+        for (fs, session) in zip(seededCast(seedKnobs), sessions) where fs.startedThisLaunch {
+            coordinator.markStartedThisLaunchForCapture(id: session.id)
         }
     }
 

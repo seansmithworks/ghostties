@@ -1,6 +1,7 @@
 #if DEBUG
 import AppKit
 import Foundation
+import GhosttiesCore
 import Network
 
 /// A loopback proxy between agents and the app's browser.
@@ -60,6 +61,14 @@ final class BrowserAgentGateway: @unchecked Sendable {
         set { lock.lock(); _openHandler = newValue; lock.unlock() }
     }
     private var _openHandler: (@Sendable (UUID, AgentBrowserTarget) async -> BrowserAgentHTTP.Response)?
+
+    /// Answers `POST /ghostties/session/open` (`gt thread`). Set by the app
+    /// once a window exists.
+    var threadHandler: ThreadLaunch.Handler? {
+        get { lock.lock(); defer { lock.unlock() }; return _threadHandler }
+        set { lock.lock(); _threadHandler = newValue; lock.unlock() }
+    }
+    private var _threadHandler: ThreadLaunch.Handler?
 
     /// Called with the full set of driven targets whenever it changes (an
     /// agent attached to or let go of a page), on a gateway queue.
@@ -170,6 +179,8 @@ final class BrowserAgentGateway: @unchecked Sendable {
             proxyJSON(path, rewrite: false, respond)
         } else if request.method == "POST", path == "/ghostties/browser/open" {
             openBrowser(request, respond)
+        } else if request.method == "POST", path == ThreadControl.route {
+            openThread(request, respond)
         } else {
             respond(.json(404, ["error": "not found"]))
         }
@@ -220,9 +231,23 @@ final class BrowserAgentGateway: @unchecked Sendable {
         }.resume()
     }
 
+    /// The checks every token-bearing route makes, as the Release endpoint
+    /// (`BrowserOpenEndpoint.respond`) does: no Origin (browsers put one on a
+    /// web page's requests; `gt` never does), then the token, compared in
+    /// constant time. Nil when the request may go on.
+    private func refusal(_ request: BrowserAgentHTTP.Request) -> BrowserAgentHTTP.Response? {
+        guard request.headers["origin"] == nil else {
+            return .json(403, ["error": "requests from web pages are not allowed"])
+        }
+        guard BrowserOpenEndpoint.constantTimeEquals(request.headers["authorization"] ?? "", "Bearer \(token)") else {
+            return .json(401, ["error": "missing or wrong token"])
+        }
+        return nil
+    }
+
     private func openBrowser(_ request: BrowserAgentHTTP.Request, _ respond: @escaping @Sendable (BrowserAgentHTTP.Response) -> Void) {
-        guard request.headers["authorization"] == "Bearer \(token)" else {
-            respond(.json(401, ["error": "missing or wrong token"]))
+        if let refusal = refusal(request) {
+            respond(refusal)
             return
         }
         guard let (sessionId, target) = AgentBrowserTarget.parse(body: request.body) else {
@@ -234,6 +259,16 @@ final class BrowserAgentGateway: @unchecked Sendable {
             return
         }
         _Concurrency.Task { respond(await handler(sessionId, target)) }
+    }
+
+    /// `gt thread`: the same token as `gt browser open`, then `ThreadLaunch`.
+    private func openThread(_ request: BrowserAgentHTTP.Request, _ respond: @escaping @Sendable (BrowserAgentHTTP.Response) -> Void) {
+        if let refusal = refusal(request) {
+            respond(refusal)
+            return
+        }
+        let handler = threadHandler
+        _Concurrency.Task { respond(await ThreadLaunch.respond(body: request.body, handler: handler)) }
     }
 
     /// Drops page routes whose page is no longer in `listJSON` (a `/json/list`

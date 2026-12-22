@@ -108,15 +108,25 @@ struct AgentSession: Identifiable, Codable, Hashable {
     /// hook), or a Shell/Browser session with no agent conversation.
     var resume: AgentResume?
 
-    /// Launched by `ccd` (Sean's dispatch launcher, which exports
-    /// `GHOSTTIES_LAUNCHER=ccd`): its sidebar row wears a dispatch glyph in
-    /// place of a name prefix.
-    var isDispatchSession: Bool { resume?.launcher == "ccd" }
-
     /// Where this browser session sits on the canvas, as decided when it was
     /// created (`BrowserPlacement`). Nil for terminal sessions and for
     /// browser sessions saved before this field existed, which show split.
     var browserPresentation: BrowserPresentation?
+
+    /// The dispatcher thread this session was opened from, so the sidebar
+    /// nests it under that row (`ThreadOutline`). Set by the app when it
+    /// opens a child, to `ThreadOutline.parentId(forChildOpenedBy:)`: a
+    /// child's child points at the dispatcher, never at another child, so
+    /// the outline is two levels deep by construction. Nil for every
+    /// top-level session and every session saved before this field existed.
+    var parentSessionId: UUID?
+
+    /// True while this thread is open: set when its terminal or browser
+    /// starts, cleared only when the USER closes it (Stop, Cmd+W, `exit`).
+    /// App teardown (quit, update relaunch) never clears it, and a crash
+    /// can't, so on the next launch every marked session reopens, resumed.
+    /// Absent from older workspace files, which read as not open.
+    var isOpen: Bool
 
     init(
         id: UUID = UUID(),
@@ -131,7 +141,9 @@ struct AgentSession: Identifiable, Codable, Hashable {
         isPinned: Bool = false,
         sessionViewOrder: Int? = nil,
         resume: AgentResume? = nil,
-        browserPresentation: BrowserPresentation? = nil
+        browserPresentation: BrowserPresentation? = nil,
+        parentSessionId: UUID? = nil,
+        isOpen: Bool = false
     ) {
         self.id = id
         self.name = name
@@ -146,6 +158,8 @@ struct AgentSession: Identifiable, Codable, Hashable {
         self.sessionViewOrder = sessionViewOrder
         self.resume = resume
         self.browserPresentation = browserPresentation
+        self.parentSessionId = parentSessionId
+        self.isOpen = isOpen
     }
 
     // Custom decoder so existing workspace.json files (without sortOrder/lastActiveAt/
@@ -169,6 +183,8 @@ struct AgentSession: Identifiable, Codable, Hashable {
         self.sessionViewOrder = try container.decodeIfPresent(Int.self, forKey: .sessionViewOrder)
         self.resume = try container.decodeIfPresent(AgentResume.self, forKey: .resume)
         self.browserPresentation = try container.decodeIfPresent(BrowserPresentation.self, forKey: .browserPresentation)
+        self.parentSessionId = try container.decodeIfPresent(UUID.self, forKey: .parentSessionId)
+        self.isOpen = try container.decodeIfPresent(Bool.self, forKey: .isOpen) ?? false
     }
 
     /// The timestamp Sessions rows and the Archive sort should display and

@@ -89,6 +89,23 @@ struct BrowserShortcutTests {
         window.makeFirstResponder(terminal)
         #expect(route() == nil)
     }
+
+    // MARK: - Cmd+W
+
+    @Test func cmdWInABrowserWithOtherTabsClosesTheTab() {
+        #expect(BrowserShortcut.closeTarget(browserHasFocus: true, tabCount: 2) == .browserTab)
+        #expect(BrowserShortcut.closeTarget(browserHasFocus: true, tabCount: 5) == .browserTab)
+    }
+
+    @Test func cmdWOnTheLastBrowserTabClosesTheSession() {
+        #expect(BrowserShortcut.closeTarget(browserHasFocus: true, tabCount: 1) == .session)
+        #expect(BrowserShortcut.closeTarget(browserHasFocus: true, tabCount: 0) == .session)
+    }
+
+    @Test func cmdWWithFocusOutsideTheBrowserClosesTheSession() {
+        #expect(BrowserShortcut.closeTarget(browserHasFocus: false, tabCount: 3) == .session)
+        #expect(BrowserShortcut.closeTarget(browserHasFocus: false, tabCount: 1) == .session)
+    }
 }
 
 private final class FocusableView: NSView {

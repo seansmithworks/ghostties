@@ -1,13 +1,14 @@
 # Ghostties Release Workflow
 #
 # Builds, signs, notarizes, and publishes a Ghostties release to GitHub Releases.
-# Triggered by version tags (e.g. v0.1.0, v0.1.0-beta.1).
+# Triggered by version tags (e.g. v0.6.1). Releases are plain 0.x.y; a
+# "-beta" tag still works (it is published as a GitHub prerelease).
 #
 # Key differences from upstream release-tag.yml:
 #   - Builds GhosttyKit.xcframework from source via Zig (gitignored — not committed)
 #   - Uses standard macos-latest runners instead of Namespace Labs runners
 #   - Uploads to GitHub Releases instead of Cloudflare R2
-#   - Produces separate stable and beta appcast files for Sparkle auto-updates
+#   - Produces stable and beta appcast files for Sparkle auto-updates
 #
 # Required secrets:
 #   PROD_MACOS_CERTIFICATE        — base64-encoded Developer ID Application .p12 cert
@@ -26,7 +27,7 @@ on:
       - "v[0-9]+.[0-9]+.[0-9]+*"
   # Manually triggered: pipeline iteration without tagging or publishing.
   # Use this to validate signing/notarization changes before tagging a real
-  # beta. When dry_run=true, the appcast and release jobs are skipped — the
+  # release. When dry_run=true, the appcast and release jobs are skipped — the
   # DMG is uploaded as a CI artifact instead of attached to a GitHub Release.
   workflow_dispatch:
     inputs:
@@ -435,10 +436,10 @@ jobs:
   # ---------------------------------------------------------------------------
   # appcast: Sign the DMG and generate Sparkle appcast XML files
   #
-  # For stable releases (tag has no "-beta"): update both appcast-stable.xml
-  #   and appcast-beta.xml so stable users and beta users both receive the update.
-  # For beta releases (tag contains "-beta"): TEMPORARILY (until v1.0) also
-  #   update both, since all installs default to the stable channel.
+  # Plain releases (tag has no "-beta", e.g. v0.6.1): update both
+  #   appcast-stable.xml and appcast-beta.xml so every install receives the update.
+  # A "-beta" tag (no longer used, still supported): also updates both, since
+  #   all installs default to the stable channel.
   # ---------------------------------------------------------------------------
   appcast:
     needs: [setup, build-macos]
@@ -566,9 +567,9 @@ jobs:
                   item_xml
               ))
 
-          # TEMPORARY RULE (until v1.0): betas go to the stable feed too, because
-          # every install defaults to the stable channel and nobody would ever be
-          # offered a beta otherwise. REVERT to stable-only (restore the
+          # TEMPORARY RULE (until v1.0): a "-beta" tag goes to the stable feed
+          # too, because every install defaults to the stable channel and nobody
+          # would ever be offered a beta otherwise. Plain tags always land here. REVERT to stable-only (restore the
           # "No stable release available yet." placeholder for -beta tags, and the
           # IS_BETA guard in "Commit appcast to web/") when v1.0 ships, or when
           # Sean decides stable should be stable-only again.
@@ -1021,26 +1022,28 @@ jobs:
           # No polling needed — this is the authoritative record the release
           # job just wrote to, not a downstream mirror with propagation lag.
           check_release() {
-            local assets body esc
+            local assets body title
             assets=$(gh release view "$TAG" --repo "$REPOSITORY" --json assets --jq '.assets[].name' 2>/dev/null) || return 1
             body=$(gh release view "$TAG" --repo "$REPOSITORY" --json body --jq '.body' 2>/dev/null) || return 1
+            title=$(gh release view "$TAG" --repo "$REPOSITORY" --json name --jq '.name' 2>/dev/null) || return 1
             ACTUAL=$(echo "$assets" | tr '\n' ',' | sed 's/,$//')
             if [[ -z "$body" ]]; then
               ACTUAL="${ACTUAL} | body: <empty>"
               return 1
             fi
-            esc=$(printf '%s' "$VERSION" | sed 's/[.]/\\./g')
-            if ! echo "$body" | grep -Pq "v${esc}(?![0-9.])"; then
-              ACTUAL="${ACTUAL} | body: present but missing v${VERSION}"
+            # The notes come from the changelog section, which has no version
+            # heading, so the version is checked on the release title instead.
+            if [[ "$title" != "Ghostties v${VERSION}" ]]; then
+              ACTUAL="${ACTUAL} | title: ${title}"
               return 1
             fi
             echo "$assets" | grep -qx "Ghostties.dmg" && echo "$assets" | grep -qx "ghostties-macos-arm64.zip"
           }
           ACTUAL="<not found>"
           if check_release; then
-            row "GitHub Release ${TAG}" "assets + non-empty notes with v${VERSION}" "$ACTUAL" "PASS"
+            row "GitHub Release ${TAG}" "assets + non-empty notes + title Ghostties v${VERSION}" "$ACTUAL" "PASS"
           else
-            row "GitHub Release ${TAG}" "assets + non-empty notes with v${VERSION}" "$ACTUAL" "FAIL"
+            row "GitHub Release ${TAG}" "assets + non-empty notes + title Ghostties v${VERSION}" "$ACTUAL" "FAIL"
           fi
 
           # --- 6. Homebrew tap cask ---

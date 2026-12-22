@@ -1,4 +1,5 @@
 import Foundation
+import GhosttiesCore
 import Testing
 @testable import Ghostty
 
@@ -110,6 +111,34 @@ struct BrowserAgentGatewayHTTPTests {
         #expect(try await post(token: nil) == 401)
         #expect(try await post(token: "wrong") == 401)
         #expect(try await post(token: gateway.token) == 200)
+    }
+
+    /// Browsers put Origin on a web page's requests; `gt` never does. The
+    /// token-bearing routes refuse any request that carries one, as the
+    /// Release endpoint does.
+    @Test func controlRoutesRefuseAnOrigin() async throws {
+        let gateway = BrowserAgentGateway(upstreamPort: { 0 })
+        defer { gateway.stop() }
+        gateway.start(publishingTo: nil)
+        let base = try #require(gateway.endpoint)
+        let session = UUID()
+        gateway.openHandler = { _, _ in .json(200, [:]) }
+        gateway.threadHandler = { _ in .json(200, ["sessionId": UUID().uuidString]) }
+
+        func post(_ route: String, _ body: String, origin: String?) async throws -> Int {
+            var request = URLRequest(url: URL(string: base + route)!)
+            request.httpMethod = "POST"
+            request.setValue("Bearer \(gateway.token)", forHTTPHeaderField: "Authorization")
+            if let origin { request.setValue(origin, forHTTPHeaderField: "Origin") }
+            request.httpBody = Data(body.utf8)
+            let (_, response) = try await URLSession.shared.data(for: request)
+            return (response as? HTTPURLResponse)?.statusCode ?? 0
+        }
+        let open = #"{"sessionId":"\#(session.uuidString)","url":"http://127.0.0.1/"}"#
+        let thread = #"{"sessionId":"\#(session.uuidString)","name":"n","brief":"b"}"#
+        #expect(try await post("/ghostties/browser/open", open, origin: "http://evil.example") == 403)
+        #expect(try await post(ThreadControl.route, thread, origin: "http://evil.example") == 403)
+        #expect(try await post("/ghostties/browser/open", open, origin: nil) == 200)
     }
 
     /// A hosted test run launches the real app, whose coordinators would start

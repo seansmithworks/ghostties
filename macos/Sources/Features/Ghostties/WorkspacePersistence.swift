@@ -110,6 +110,10 @@ struct WorkspacePersistence {
         /// The last selected project ID, for restoring selection on launch.
         var lastSelectedProjectId: UUID?
 
+        /// The thread the user last had in front of them, written on focus
+        /// only (never by output), so a launch reopen can select it again.
+        var lastFocusedSessionId: UUID?
+
         /// True once the one-time pin-semantics migration has run. Legacy
         /// `workspace.json` files (pre-smart-sections) decoded with this flag
         /// absent default to `false`, which triggers the migration on next load.
@@ -127,6 +131,7 @@ struct WorkspacePersistence {
             templates: [AgentTemplate] = [],
             sidebarMode: SidebarMode = .pinned,
             lastSelectedProjectId: UUID? = nil,
+            lastFocusedSessionId: UUID? = nil,
             hasShownPinMigrationNotice: Bool = false,
             hasDismissedPinMigrationNotice: Bool = false
         ) {
@@ -135,12 +140,13 @@ struct WorkspacePersistence {
             self.templates = templates
             self.sidebarMode = sidebarMode
             self.lastSelectedProjectId = lastSelectedProjectId
+            self.lastFocusedSessionId = lastFocusedSessionId
             self.hasShownPinMigrationNotice = hasShownPinMigrationNotice
             self.hasDismissedPinMigrationNotice = hasDismissedPinMigrationNotice
         }
 
         private enum CodingKeys: String, CodingKey {
-            case projects, sessions, templates, sidebarMode, lastSelectedProjectId
+            case projects, sessions, templates, sidebarMode, lastSelectedProjectId, lastFocusedSessionId
             case hasShownPinMigrationNotice, hasDismissedPinMigrationNotice
             // Legacy key for backward compatibility.
             case sidebarVisible
@@ -152,6 +158,7 @@ struct WorkspacePersistence {
             self.sessions = try container.decodeIfPresent([AgentSession].self, forKey: .sessions) ?? []
             self.templates = try container.decodeIfPresent([AgentTemplate].self, forKey: .templates) ?? []
             self.lastSelectedProjectId = try container.decodeIfPresent(UUID.self, forKey: .lastSelectedProjectId)
+            self.lastFocusedSessionId = try container.decodeIfPresent(UUID.self, forKey: .lastFocusedSessionId)
 
             // Migration-related flags. Missing/corrupt → safe default `false`,
             // which means "treat as not-yet-migrated." The migration step is
@@ -181,6 +188,7 @@ struct WorkspacePersistence {
             // The overlay and the hover reveal are transient — always persist as closed.
             try container.encode(sidebarMode.persisted, forKey: .sidebarMode)
             try container.encodeIfPresent(lastSelectedProjectId, forKey: .lastSelectedProjectId)
+            try container.encodeIfPresent(lastFocusedSessionId, forKey: .lastFocusedSessionId)
             // Always encode migration flags so once flipped they survive future writes.
             try container.encode(hasShownPinMigrationNotice, forKey: .hasShownPinMigrationNotice)
             try container.encode(hasDismissedPinMigrationNotice, forKey: .hasDismissedPinMigrationNotice)

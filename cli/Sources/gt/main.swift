@@ -6,7 +6,7 @@ struct GT: ParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "gt",
         abstract: "Ghostties task CLI — manipulate .ghostties/tasks/ from any shell.",
-        version: "0.5.0",
+        version: "0.6.1",
         subcommands: [
             NewCommand.self,
             ListCommand.self,
@@ -14,6 +14,7 @@ struct GT: ParsableCommand {
             DoneCommand.self,
             NotesCommand.self,
             BrowserCommand.self,
+            ThreadCommand.self,
             MCPCommand.self,
             SmokeCommand.self
         ]

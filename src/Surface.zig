@@ -4486,6 +4486,31 @@ fn linkAtPos(
     return try self.linkAtPin(mouse_pin, mouse_mods);
 }
 
+/// Ghostties: the link under `pos` whatever modifiers are held, so the app
+/// can open it on a plain click: an OSC 8 hyperlink's URI, or the text a
+/// configured link matched. Owned by `alloc`; null when there is no link.
+///
+/// Requires the renderer state mutex is held.
+pub fn linkTextAtPos(
+    self: *Surface,
+    alloc: Allocator,
+    pos: apprt.CursorPos,
+) !?[:0]const u8 {
+    const screen: *terminal.Screen = self.renderer_state.terminal.screens.active;
+    const point = self.posToViewport(pos.x, pos.y);
+    const pin = screen.pages.pin(.{ .viewport = point }) orelse return null;
+
+    if (self.config.link_osc8 and pin.rowAndCell().cell.hyperlink) {
+        if (self.osc8URI(pin)) |uri| return try alloc.dupeSentinel(u8, uri, 0);
+    }
+
+    const link = try self.linkAtPin(pin, null) orelse return null;
+    return try screen.selectionString(alloc, .{
+        .sel = link.selection,
+        .trim = false,
+    });
+}
+
 /// Detects if a link is present at the given pin.
 ///
 /// If mouse mods is null then mouse mod requirements are ignored (all

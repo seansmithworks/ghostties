@@ -21,6 +21,9 @@ import OSLog
 @MainActor
 final class SessionCoordinator: ObservableObject {
     private let ghostty: Ghostty.App?
+    /// Where the app-termination observer registers. Injectable so a test
+    /// can post `willTerminate` without the real default center.
+    private let notificationCenter: NotificationCenter
 
     /// Weak reference to the container NSView — used to find the window controller.
     weak var containerView: NSView?
@@ -45,6 +48,13 @@ final class SessionCoordinator: ObservableObject {
     /// The currently displayed session. Nil before any session is created.
     @Published private(set) var activeSessionId: UUID? {
         didSet {
+            // The thread in front of the user, persisted for the launch
+            // reopen. Focus only (output never lands here), and not during
+            // teardown, when closing terminals moves the selection. A paired
+            // browser stands for its terminal's row.
+            if let id = activeSessionId, !isTearingDown {
+                sessionStore.lastFocusedSessionId = PairedBrowserRows.rowId(for: id, pairedBrowsers: pairedBrowserByTerminal)
+            }
             // A cause belongs to the one change it tagged.
             if let cause = selectionCause, cause.id != activeSessionId {
                 selectionCause = nil
@@ -292,8 +302,9 @@ final class SessionCoordinator: ObservableObject {
         "\\(y\\)", "\\(yes\\)",
     ]
 
-    init(ghostty: Ghostty.App) {
+    init(ghostty: Ghostty.App, notificationCenter: NotificationCenter = .default) {
         self.ghostty = ghostty
+        self.notificationCenter = notificationCenter
         #if DEBUG
         // Before any session spawns, so restored terminals get the control
         // endpoint in their environment. Idempotent across windows. Never
@@ -324,6 +335,7 @@ final class SessionCoordinator: ObservableObject {
     /// Testing stub — no GhosttyKit dependency, observers not started.
     init() {
         self.ghostty = nil
+        self.notificationCenter = .default
     }
     #endif
 
@@ -343,11 +355,12 @@ final class SessionCoordinator: ObservableObject {
         sourceTaskFilePath: String? = nil,
         extraEnvironment: [String: String] = [:],
         commandOverride: String? = nil,
-        browserRoute: BrowserEntryRoute = .quickCreate
+        browserRoute: BrowserEntryRoute = .quickCreate,
+        takesFocus: Bool = true
     ) async -> Bool {
         // Browser sessions bypass the terminal path entirely.
         if template.kind == .browser {
-            return createBrowserSession(session: session, template: template, project: project, route: browserRoute)
+            return createBrowserSession(session: session, template: template, project: project, activate: takesFocus, route: browserRoute)
         }
 
         guard let ghosttyApp = ghostty?.app else { return false }
@@ -462,16 +475,18 @@ final class SessionCoordinator: ObservableObject {
         let newTree = SplitTree(view: newView)
 
         // Snapshot the outgoing session's tree (captures any user-created splits).
-        snapshotActiveTree()
+        if takesFocus { snapshotActiveTree() }
 
         sessionTrees[session.id] = newTree
         sessionIdsStartedThisLaunch.insert(session.id)
         setStatus(.running, for: session.id)
         subscribeToOutput(surface: newView, sessionId: session.id)
-        noteSelectionCause(.newTab, for: session.id)
-        activeSessionId = session.id
-        isHistoryPresented = false
-        lastActiveSessionPerProject[session.projectId] = session.id
+        if takesFocus {
+            noteSelectionCause(.newTab, for: session.id)
+            activeSessionId = session.id
+            isHistoryPresented = false
+            lastActiveSessionPerProject[session.projectId] = session.id
+        }
 
         // Session-hybrid: register an anonymous draft row in the sidebar
         // unless the spawn originated from an existing task (which already
@@ -495,8 +510,14 @@ final class SessionCoordinator: ObservableObject {
             isOutput: true
         )
 
-        syncBrowserPanelToActiveSession()
-        showSession(newTree, focusView: newView)
+        // A background tab (`takesFocus: false`, a dispatcher's thread) runs
+        // in its surface like any tab not on screen, and is shown the first
+        // time its row is selected; the selection and the first responder
+        // stay where they are.
+        if takesFocus {
+            syncBrowserPanelToActiveSession()
+            showSession(newTree, focusView: newView)
+        }
 
         // Sidebar smart-sections (plan unit 4): session creation / relaunch is a
         // user action and a fresh layout commit point. Release any held freeze
@@ -538,6 +559,39 @@ final class SessionCoordinator: ObservableObject {
         return created
     }
 
+    // MARK: - Threads (`gt thread`)
+
+    /// Opens a dispatcher's thread as a real tab: a Claude session in the
+    /// caller's project running `claude --name <name> [--worktree <slug>]
+    /// -- <brief>`, interactive, nested under the caller's dispatcher
+    /// (`ThreadOutline.parentId(forChildOpenedBy:)`, so a thread's own
+    /// thread lands beside it, never a third level). Answers
+    /// `{"sessionId": <new id>}`.
+    func openThread(_ request: ThreadControl.Request) async -> BrowserAgentHTTP.Response {
+        let store = WorkspaceStore.shared
+        let thread: ThreadLaunch.Prepared
+        switch ThreadLaunch.prepare(request, store: store) {
+        case .ready(let prepared): thread = prepared
+        case .refused(let response): return response
+        }
+        let claudePath = await _Concurrency.Task.detached(priority: .userInitiated) { Self.resolveCommand("claude") }.value
+        let created = await createSession(
+            session: thread.session,
+            template: thread.template,
+            project: thread.project,
+            extraEnvironment: ThreadLaunch.environment(dispatcher: thread.dispatcherId, thread: thread.session.id),
+            commandOverride: ThreadLaunch.command(claudePath: claudePath, name: request.name, worktree: request.worktree, brief: thread.brief),
+            // Like `gt browser open`: the thread appears under its dispatcher
+            // and the user's selection and focus are not touched.
+            takesFocus: false
+        )
+        guard created else {
+            store.removeSession(id: thread.session.id)
+            return .json(500, ["error": "could not open the thread's tab"])
+        }
+        return .json(200, ["sessionId": thread.session.id.uuidString])
+    }
+
     // MARK: - Relaunch
 
     /// Resume a prior agent conversation, or start over — the single path
@@ -554,7 +608,7 @@ final class SessionCoordinator: ObservableObject {
     }
 
     @discardableResult
-    func relaunch(session: AgentSession, mode: RelaunchMode) async -> Bool {
+    func relaunch(session: AgentSession, mode: RelaunchMode, takesFocus: Bool = true) async -> Bool {
         let store = WorkspaceStore.shared
         guard let project = store.projects.first(where: { $0.id == session.projectId }),
               let template = store.templates.first(where: { $0.id == session.templateId }) else {
@@ -570,7 +624,8 @@ final class SessionCoordinator: ObservableObject {
             template: template,
             project: project,
             commandOverride: override,
-            browserRoute: .browserRow(created: session.browserPresentation)
+            browserRoute: .browserRow(created: session.browserPresentation),
+            takesFocus: takesFocus
         )
     }
 
@@ -697,7 +752,7 @@ final class SessionCoordinator: ObservableObject {
             guard CEFBrowserView.isAllowedURL(value) else { return false }
             startURL = value
         case .path(let path):
-            guard let plan = LocalContentServer.plan(for: path) else { return false }
+            guard case .success(let plan) = LocalContentServer.plan(for: path) else { return false }
             let candidate = LocalContentServer(root: plan.root)
             guard candidate.start() != nil else { return false }
             server = candidate
@@ -711,7 +766,7 @@ final class SessionCoordinator: ObservableObject {
             server?.stop()
             return false
         }
-        if let server { localContentServers[session.id] = server }
+        if let server { localContentServers[session.id] = [server] }
         return true
     }
 
@@ -731,17 +786,18 @@ final class SessionCoordinator: ObservableObject {
         #endif
     }
 
-    /// Opens a new tab in `manager`'s browser and makes it the active one.
+    /// Opens a new tab in `manager`'s browser and makes it the active one
+    /// (unless `select` is false: a Cmd-clicked link's background tab).
     /// Every new-tab entry point (Cmd+T in the browser, the tab bar's +) goes
     /// through here, so a tab always has a page view behind it.
     @discardableResult
-    func addBrowserTab(to manager: BrowserTabManager, url: String = "about:blank") -> BrowserTabManager.Tab? {
+    func addBrowserTab(to manager: BrowserTabManager, url: String = "about:blank", select: Bool = true) -> BrowserTabManager.Tab? {
         guard let bridge = bridge(for: manager) else { return nil }
         let tab = manager.createTab(url: url)
         let view = CEFBrowserView(frame: NSRect(x: 0, y: 0, width: 800, height: 600), url: url)
         view.delegate = bridge
         manager.registerBrowserView(view, for: tab.id)
-        manager.switchTab(id: tab.id)
+        if select { manager.switchTab(id: tab.id) }
         return tab
     }
 
@@ -770,10 +826,10 @@ final class SessionCoordinator: ObservableObject {
     }
 
     /// Folders being served to agent-opened browsers (`gt browser open
-    /// <path>`), by browser session. Runtime only. Each lives as long as its
-    /// browser: replaced when that browser is pointed at another path, and
-    /// stopped when the browser session closes.
-    var localContentServers: [UUID: LocalContentServer] = [:]
+    /// <path>`, a clicked file), by browser session. Runtime only. Each lives
+    /// as long as its browser, since any of its tabs (or their history) may
+    /// still show it, and is stopped when the browser session closes.
+    var localContentServers: [UUID: [LocalContentServer]] = [:]
 
     /// The browser `gt browser open` just opened or navigated.
     struct AgentBrowserOpened {
@@ -799,8 +855,10 @@ final class SessionCoordinator: ObservableObject {
     ///
     /// It never moves the user: the new browser is not selected, and the
     /// terminal keeps focus. A path target is served over loopback by a
-    /// `LocalContentServer` that lives as long as the browser.
-    func openAgentBrowserTarget(sessionId: UUID, target: AgentBrowserTarget) -> AgentBrowserOpenOutcome {
+    /// `LocalContentServer` that lives as long as the browser; a folder that
+    /// browser already serves is reused. `newTab` opens it in a new
+    /// background tab instead of the current one.
+    func openAgentBrowserTarget(sessionId: UUID, target: AgentBrowserTarget, newTab: Bool = false) -> AgentBrowserOpenOutcome {
         var server: LocalContentServer?
         let url: String
         switch target {
@@ -813,15 +871,23 @@ final class SessionCoordinator: ObservableObject {
             guard path.hasPrefix("/") else {
                 return .failed(.json(400, ["error": "the path must be absolute"]))
             }
-            guard let plan = LocalContentServer.plan(for: path) else {
-                return .failed(.json(404, ["error": "no such file or directory: \(path)"]))
+            let plan: LocalContentServer.Plan
+            switch LocalContentServer.plan(for: path) {
+            case .success(let planned): plan = planned
+            case .failure(.missing): return .failed(.json(404, ["error": "no such file or directory: \(path)"]))
+            case .failure(let refusal): return .failed(.json(403, ["error": refusal.message]))
             }
-            let candidate = LocalContentServer(root: plan.root)
-            guard candidate.start() != nil else {
-                return .failed(.json(503, ["error": "could not start the local file server"]))
+            let root = plan.root.resolvingSymlinksInPath().standardizedFileURL
+            if let running = pairedBrowserByTerminal[sessionId].flatMap({ localContentServers[$0] })?.first(where: { $0.root == root }) {
+                url = running.url(for: plan.entry)
+            } else {
+                let candidate = LocalContentServer(root: plan.root)
+                guard candidate.start() != nil else {
+                    return .failed(.json(503, ["error": "could not start the local file server"]))
+                }
+                server = candidate
+                url = candidate.url(for: plan.entry)
             }
-            server = candidate
-            url = candidate.url(for: plan.entry)
         }
         guard ownsTerminalSession(sessionId) else {
             server?.stop()
@@ -833,7 +899,14 @@ final class SessionCoordinator: ObservableObject {
         if let pairedId = pairedBrowserByTerminal[sessionId],
            let existing = browserManagers[pairedId],
            let view = existing.activeBrowserView as? CEFBrowserView {
-            view.loadURL(url)
+            if newTab {
+                guard addBrowserTab(to: existing, url: url, select: false) != nil else {
+                    server?.stop()
+                    return .failed(.json(503, ["error": "the browser could not start"]))
+                }
+            } else {
+                view.loadURL(url)
+            }
             manager = existing
             browserId = pairedId
         } else {
@@ -853,20 +926,51 @@ final class SessionCoordinator: ObservableObject {
                 return .failed(.json(503, ["error": "the browser could not start"]))
             }
             pairedBrowserByTerminal[sessionId] = session.id
+            // The pairing is runtime-only, so a reopened browser would come
+            // back as a stray second row: its terminal's reopen is the thread.
+            sessionStore.setSessionOpen(id: session.id, isOpen: false)
             manager = created
             browserId = session.id
             NSLog("[BrowserAgent] opened browser session %@ for terminal %@", session.id.uuidString, sessionId.uuidString)
         }
         syncBrowserPanelToActiveSession()
-        if let server {
-            localContentServers[browserId]?.stop()
-            localContentServers[browserId] = server
-        }
+        if let server { localContentServers[browserId, default: []].append(server) }
         let shownName = sessionStore.sessions.first(where: { $0.id == browserId })?.name ?? AgentTemplate.browser.name
         return .opened(AgentBrowserOpened(
             manager: manager, browserId: browserId, name: shownName,
             shown: shownBrowserSessionId == browserId
         ))
+    }
+
+    /// Cmd+B and the globe button on a selected terminal: shows that
+    /// thread's paired browser, the one `gt browser open` and Cmd-click use,
+    /// making a blank one the first time. Never adds a second row for a
+    /// thread. Returns false when the selection is not a terminal, so the
+    /// caller keeps its own path.
+    func showPairedBrowserForActiveTerminal() -> Bool {
+        guard let id = activeSessionId, ownsTerminalSession(id) else { return false }
+        if let pairedId = pairedBrowserByTerminal[id], browserManagers[pairedId] != nil {
+            syncBrowserPanelToActiveSession()
+        } else {
+            if case .failed(let response) = openAgentBrowserTarget(sessionId: id, target: .url(Self.defaultBrowserStartURL)) {
+                NSLog("[Browser] Cmd+B could not open the thread's browser: %@", String(describing: response))
+            }
+        }
+        return true
+    }
+
+    /// A link clicked in the terminal `sessionId` (`LinkRouting`). In front,
+    /// it loads in the thread's browser and the page takes the keys; behind,
+    /// it loads in a new tab and the terminal keeps them. Either way the
+    /// browser is shown beside the terminal. False when it did not open.
+    func openClickedLink(_ open: LinkRouting.Open, sessionId: UUID) -> Bool {
+        guard case .opened(let opened) = openAgentBrowserTarget(
+            sessionId: sessionId, target: open.target, newTab: open.placement == .background)
+        else { return false }
+        if open.placement == .foreground, opened.shown, let page = opened.manager.activeBrowserView {
+            page.window?.makeFirstResponder(page)
+        }
+        return true
     }
 
     /// The panel animates open; CEF needs real width before it can render.
@@ -1381,7 +1485,7 @@ final class SessionCoordinator: ObservableObject {
             browserBridges.removeValue(forKey: id)
             let pairedTerminal = PairedBrowserRows.rowId(for: id, pairedBrowsers: pairedBrowserByTerminal)
             pairedBrowserByTerminal = pairedBrowserByTerminal.filter { $0.value != id }
-            localContentServers.removeValue(forKey: id)?.stop()
+            localContentServers.removeValue(forKey: id)?.forEach { $0.stop() }
             setStatus(.killed, for: id)
             #if DEBUG
             devToolsTargetByBrowser.removeValue(forKey: id)
@@ -1521,7 +1625,7 @@ final class SessionCoordinator: ObservableObject {
         sessionTrees.removeValue(forKey: id)
         browserManagers.removeValue(forKey: id)
         browserBridges.removeValue(forKey: id)
-        localContentServers.removeValue(forKey: id)?.stop()
+        localContentServers.removeValue(forKey: id)?.forEach { $0.stop() }
         statuses.removeValue(forKey: id)
         outputSubscriptions.removeValue(forKey: id)
         lastOutputTimestamps.removeValue(forKey: id)
@@ -1668,8 +1772,54 @@ final class SessionCoordinator: ObservableObject {
         closeAllSessions(forProject: projectId)
     }
 
+    /// True once the app has committed to terminating (quit, Sparkle update
+    /// relaunch, logout). From then on every close is teardown, not the
+    /// user closing a thread, so `setStatus` leaves the open marks alone.
+    /// `willTerminate` follows `applicationShouldTerminate`, so a cancelled
+    /// quit never sets it.
+    private(set) var isTearingDown = false
+
+    func beginTeardown() {
+        isTearingDown = true
+    }
+
+    @objc private func applicationWillTerminate(_ notification: Notification) {
+        beginTeardown()
+    }
+
+    /// Relaunch, resumed, every thread that was open when the app last went
+    /// away, in the background so they don't fight over focus, then select
+    /// the one the user last focused (`lastFocusedSessionId`, written on
+    /// focus only), else the first when that is unknown or wasn't open. Runs once per
+    /// launch (the store hands the list out once), through the same
+    /// `relaunch(session:mode:)` the row menu's Resume uses. `relaunch` and
+    /// `focus` are injectable for tests.
+    func reopenThreadsFromLastRun(
+        relaunch: ((AgentSession, RelaunchMode) async -> Void)? = nil,
+        focus: ((UUID) -> Void)? = nil
+    ) async {
+        let sessions = sessionStore.sessionsToReopenAtLaunch()
+        let lastFocused = sessionStore.lastFocusedSessionId
+        let selected = sessions.first { $0.id == lastFocused } ?? sessions.first
+        for session in sessions {
+            if let relaunch {
+                await relaunch(session, .resume)
+            } else {
+                await self.relaunch(session: session, mode: .resume, takesFocus: false)
+            }
+        }
+        guard let selected else { return }
+        if let focus { focus(selected.id) } else { focusSession(id: selected.id) }
+    }
+
     /// Observe Ghostty surface close notifications to track session lifecycle.
     private func observeLifecycle() {
+        notificationCenter.addObserver(
+            self,
+            selector: #selector(applicationWillTerminate(_:)),
+            name: NSApplication.willTerminateNotification,
+            object: nil
+        )
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(surfaceDidClose(_:)),
@@ -2518,6 +2668,15 @@ final class SessionCoordinator: ObservableObject {
     private func setStatus(_ status: SessionStatus, for id: UUID) {
         statuses[id] = status
         sessionStore.updateSessionStatus(id: id, status: status)
+        // The persisted open mark follows the status: set when a thread
+        // starts, cleared when it ends. Every non-running status is a close,
+        // so the one thing that must not clear it is app teardown, which
+        // closes every terminal without the user having closed anything.
+        if status.isAlive {
+            sessionStore.setSessionOpen(id: id, isOpen: true)
+        } else if !isTearingDown {
+            sessionStore.setSessionOpen(id: id, isOpen: false)
+        }
         switch status {
         case .completed, .exited, .killed:
             cachedIndicatorStates?.removeValue(forKey: id)
@@ -2534,11 +2693,12 @@ final class SessionCoordinator: ObservableObject {
     deinit {
         activityTimer?.invalidate()
         NotificationCenter.default.removeObserver(self)
+        notificationCenter.removeObserver(self)
         // Clean up this coordinator's session entries from the global store.
         // SessionCoordinator is always deallocated on the main thread (UI object),
         // so assumeIsolated is safe here.
         MainActor.assumeIsolated {
-            for server in localContentServers.values { server.stop() }
+            for server in localContentServers.values.joined() { server.stop() }
             for id in statuses.keys {
                 sessionStore.removeSessionStatus(id: id)
                 sessionStore.removeIndicatorState(id: id)
@@ -2625,6 +2785,13 @@ final class SessionCoordinator: ObservableObject {
         activeSessionId = target.id
         sidebarItemActivated.send()
         return target
+    }
+
+    /// A fixture session that ran this launch and stopped
+    /// (`CaptureFixture`'s dispatcher knob): it lands in Inactive.
+    func markStartedThisLaunchForCapture(id: UUID) {
+        guard CaptureFixture.isActive else { return }
+        sessionIdsStartedThisLaunch.insert(id)
     }
 
     /// `GHOSTTIES_CAPTURE_NEW_TAB`: a new session in `project` takes the

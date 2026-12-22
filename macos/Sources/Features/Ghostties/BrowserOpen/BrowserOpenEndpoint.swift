@@ -1,4 +1,5 @@
 import Foundation
+import GhosttiesCore
 import Security
 
 /// What `gt browser open` asked for: a URL, or an absolute path to a local
@@ -21,10 +22,11 @@ enum AgentBrowserTarget: Equatable, Sendable {
     }
 }
 
-/// The one door `gt browser open` uses in every build: a loopback HTTP
-/// endpoint that serves exactly `POST /ghostties/browser/open` and nothing
-/// else. It opens (or navigates) a browser beside a terminal; it gives no
-/// control of the page.
+/// The one door `gt browser open` and `gt thread` use in a Release build: a
+/// loopback HTTP endpoint that serves exactly `POST /ghostties/browser/open`
+/// and `POST /ghostties/session/open` (`ThreadControl.route`) and nothing
+/// else. It opens (or navigates) a browser beside a terminal, or opens a
+/// thread's tab; it gives no control of the page or the tab.
 ///
 /// Who may call it: only a process that was handed the per-launch token
 /// (terminals Ghostties spawned get it in `GHOSTTIES_OPEN_TOKEN`). A request
@@ -39,6 +41,7 @@ final class BrowserOpenEndpoint: @unchecked Sendable {
     private let lock = NSLock()
     private var server: BrowserAgentHTTP.Server?
     private var _handler: (@Sendable (UUID, AgentBrowserTarget) async -> BrowserAgentHTTP.Response)?
+    private var _threadHandler: ThreadLaunch.Handler?
 
     init(token: String = BrowserOpenEndpoint.randomToken()) {
         self.token = token
@@ -48,6 +51,12 @@ final class BrowserOpenEndpoint: @unchecked Sendable {
     var handler: (@Sendable (UUID, AgentBrowserTarget) async -> BrowserAgentHTTP.Response)? {
         get { lock.lock(); defer { lock.unlock() }; return _handler }
         set { lock.lock(); _handler = newValue; lock.unlock() }
+    }
+
+    /// Answers a validated `gt thread` request. Set by the app once a window exists.
+    var threadHandler: ThreadLaunch.Handler? {
+        get { lock.lock(); defer { lock.unlock() }; return _threadHandler }
+        set { lock.lock(); _threadHandler = newValue; lock.unlock() }
     }
 
     /// Port of the endpoint, or 0 before `start`.
@@ -97,11 +106,14 @@ final class BrowserOpenEndpoint: @unchecked Sendable {
         guard request.headers["origin"] == nil else {
             return .json(403, ["error": "requests from web pages are not allowed"])
         }
-        guard request.method == "POST", request.path == "/ghostties/browser/open" else {
+        guard request.method == "POST", request.path == "/ghostties/browser/open" || request.path == ThreadControl.route else {
             return .json(404, ["error": "not found"])
         }
         guard Self.constantTimeEquals(request.headers["authorization"] ?? "", "Bearer \(token)") else {
             return .json(401, ["error": "missing or wrong token"])
+        }
+        if request.path == ThreadControl.route {
+            return await ThreadLaunch.respond(body: request.body, handler: threadHandler)
         }
         guard let (sessionId, target) = AgentBrowserTarget.parse(body: request.body) else {
             return .json(400, ["error": "body must be {\"sessionId\": <uuid>, \"url\" or \"path\": <string>}"])

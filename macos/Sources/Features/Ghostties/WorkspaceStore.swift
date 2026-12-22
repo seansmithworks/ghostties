@@ -103,6 +103,13 @@ final class WorkspaceStore: ObservableObject {
         didSet { if oldValue != lastSelectedProjectId { persist() } }
     }
 
+    /// The thread last focused by the user (focus only, never output): the
+    /// one a launch reopen selects again. Written through
+    /// `SessionCoordinator.activeSessionId`.
+    var lastFocusedSessionId: UUID? {
+        didSet { if oldValue != lastFocusedSessionId { persist() } }
+    }
+
     /// The Auto Layout `topAnchor + constant` for the unified toolbar row.
     /// Derived from the live close-button frame by `WorkspaceViewContainer.layout()`
     /// and published here so the SwiftUI sidebar's `+` button stays in sync.
@@ -184,6 +191,7 @@ final class WorkspaceStore: ObservableObject {
         self.sessions = state.sessions
         self.sidebarMode = state.sidebarMode
         self.lastSelectedProjectId = state.lastSelectedProjectId
+        self.lastFocusedSessionId = state.lastFocusedSessionId
         self.hasShownPinMigrationNotice = state.hasShownPinMigrationNotice
         self.hasDismissedPinMigrationNotice = state.hasDismissedPinMigrationNotice
         self.templates = Self.mergedTemplates(presets: [], persisted: state.templates)
@@ -210,6 +218,7 @@ final class WorkspaceStore: ObservableObject {
         self.sessions = state.sessions
         self.sidebarMode = state.sidebarMode
         self.lastSelectedProjectId = state.lastSelectedProjectId
+        self.lastFocusedSessionId = state.lastFocusedSessionId
         self.hasShownPinMigrationNotice = state.hasShownPinMigrationNotice
         self.hasDismissedPinMigrationNotice = state.hasDismissedPinMigrationNotice
         #if DEBUG
@@ -854,7 +863,9 @@ final class WorkspaceStore: ObservableObject {
     // MARK: - Session Actions
 
     @discardableResult
-    func addSession(name: String, templateId: UUID, projectId: UUID) -> AgentSession {
+    /// `parentSessionId`: the dispatcher a thread opened from
+    /// (`ThreadOutline.parentId(forChildOpenedBy:)`); nil for every other session.
+    func addSession(name: String, templateId: UUID, projectId: UUID, parentSessionId: UUID? = nil) -> AgentSession {
         let maxOrder = sessions.filter { $0.projectId == projectId }
             .compactMap(\.sortOrder).max() ?? -1
         let session = AgentSession(
@@ -862,7 +873,8 @@ final class WorkspaceStore: ObservableObject {
             templateId: templateId,
             projectId: projectId,
             sortOrder: maxOrder + 1,
-            ghostCharacter: GhostCharacter.randomUnused(excluding: allAssignedGhosts())
+            ghostCharacter: GhostCharacter.randomUnused(excluding: allAssignedGhosts()),
+            parentSessionId: parentSessionId
         )
         sessions.append(session)
         // Session creation is a user action and a fresh layout commit point —
@@ -1111,6 +1123,31 @@ final class WorkspaceStore: ObservableObject {
               projects[index].lastTemplateId != template.id else { return }
         projects[index].lastTemplateId = template.id
         persist()
+    }
+
+    // MARK: - Open Mark (reopen at launch)
+
+    /// Sets or clears a session's persisted open mark (`AgentSession.isOpen`).
+    /// Callers clear it only for a user-initiated close, never for app
+    /// teardown. Persists through the debounced `persist()`.
+    func setSessionOpen(id: UUID, isOpen: Bool) {
+        guard let index = sessions.firstIndex(where: { $0.id == id }),
+              sessions[index].isOpen != isOpen else { return }
+        sessions[index].isOpen = isOpen
+        persist()
+    }
+
+    /// Whether `sessionsToReopenAtLaunch()` has already handed out its list.
+    private var hasTakenReopenList = false
+
+    /// The sessions marked open when the app last went away, in sidebar
+    /// order (project order, then each project's session order). Hands the
+    /// list out once per store: every window builds its own coordinator, but
+    /// only the first one to ask reopens anything.
+    func sessionsToReopenAtLaunch() -> [AgentSession] {
+        guard !hasTakenReopenList else { return [] }
+        hasTakenReopenList = true
+        return projects.flatMap { sessions(for: $0.id) }.filter(\.isOpen)
     }
 
     // MARK: - Session Status
@@ -1570,7 +1607,7 @@ final class WorkspaceStore: ObservableObject {
         guard !persistenceDisabled else { return }
         persistTask?.cancel()
         let stateDirectory = self.stateDirectory
-        persistTask = _Concurrency.Task { [projects, sessions, templates, sidebarMode, lastSelectedProjectId, hasShownPinMigrationNotice, hasDismissedPinMigrationNotice] in
+        persistTask = _Concurrency.Task { [projects, sessions, templates, sidebarMode, lastSelectedProjectId, lastFocusedSessionId, hasShownPinMigrationNotice, hasDismissedPinMigrationNotice] in
             try? await _Concurrency.Task.sleep(for: .milliseconds(100))
             guard !_Concurrency.Task.isCancelled else { return }
             let customTemplates = templates.filter { !$0.isDefault }
@@ -1582,6 +1619,7 @@ final class WorkspaceStore: ObservableObject {
                 templates: customTemplates,
                 sidebarMode: sidebarMode.persisted,
                 lastSelectedProjectId: lastSelectedProjectId,
+                lastFocusedSessionId: lastFocusedSessionId,
                 hasShownPinMigrationNotice: hasShownPinMigrationNotice,
                 hasDismissedPinMigrationNotice: hasDismissedPinMigrationNotice
             )

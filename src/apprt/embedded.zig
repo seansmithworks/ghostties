@@ -2520,6 +2520,34 @@ pub const CAPI = struct {
             return copy;
         }
 
+        /// Ghostties: the link under the mouse, ignoring the modifiers a
+        /// link click normally needs (see `CoreSurface.linkTextAtPos`).
+        /// Only `text` is set. Free with ghostty_surface_free_text.
+        export fn ghostty_surface_link_at_cursor(
+            ptr: *Surface,
+            result: *Text,
+        ) bool {
+            const surface = &ptr.core_surface;
+            surface.renderer_state.mutex.lockUncancelable(global.io());
+            defer surface.renderer_state.mutex.unlock(global.io());
+
+            const pos = ptr.getCursorPos() catch return false;
+            const text = (surface.linkTextAtPos(global.alloc(), pos) catch |err| {
+                log.warn("error reading link at cursor err={}", .{err});
+                return false;
+            }) orelse return false;
+
+            result.* = .{
+                .tl_px_x = -1,
+                .tl_px_y = -1,
+                .offset_start = 0,
+                .offset_len = 0,
+                .text = text.ptr,
+                .text_len = text.len,
+            };
+            return true;
+        }
+
         /// This returns the selected word for quicklook. This will populate
         /// the buffer with the word under the cursor and the selection
         /// info so that quicklook can be rendered.

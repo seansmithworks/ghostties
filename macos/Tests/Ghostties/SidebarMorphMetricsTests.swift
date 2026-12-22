@@ -52,6 +52,25 @@ struct SidebarMorphMetricsTests {
         #expect(column.cornerRadius == 12)
     }
 
+    /// A header with the "N need you" line is taller and centres its tile
+    /// in the whole header, so the tile sits lower; the card's top follows
+    /// it, keeping the same gap above the tile as a one-line header's card.
+    /// On the rail the line's room is gone, so the column is unchanged.
+    @Test func cardGapAboveTileIgnoresTheNeedYouLine() {
+        let m = metrics(0)
+        func gapAboveTile(needYouCount: Int) -> CGFloat {
+            let extra = ProjectAccordionHeader.needYouExtra(.sidebar, needYouCount: needYouCount)
+            let header = m.dials.sidebarHeaderHeight + extra
+            let tileTop = (header - m.tileSize) / 2
+            let card = m.card(hasRows: true, headerLineExtra: extra)
+            return tileTop - (card.tileTrim - card.topInset)
+        }
+        #expect(ProjectAccordionHeader.needYouExtra(.sidebar, needYouCount: 1) > 0)
+        #expect(gapAboveTile(needYouCount: 1) == gapAboveTile(needYouCount: 0))
+        let extra = ProjectAccordionHeader.needYouExtra(.sidebar, needYouCount: 1)
+        #expect(metrics(1).card(hasRows: true, headerLineExtra: extra) == metrics(1).card(hasRows: true))
+    }
+
     @Test func midpointIsHalfwayOnEveryValue() {
         let a = metrics(0), b = metrics(1), m = metrics(0.5)
         #expect(m.tileCenterX == (a.tileCenterX + b.tileCenterX) / 2)

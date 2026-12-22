@@ -58,18 +58,63 @@ final class LocalContentServer: @unchecked Sendable {
         return "http://127.0.0.1:\(port)/\(prefix)/\(tail)"
     }
 
+    /// Why `plan(for:)` will not serve a path.
+    enum PlanRefusal: Error, Equatable {
+        case missing
+        /// The folder that would be served (resolved) holds far more than the
+        /// page: see `isTooBroad`.
+        case tooBroad(root: String)
+
+        var message: String {
+            switch self {
+            case .missing: return "no such file or directory"
+            case .tooBroad(let root):
+                return "refusing to serve \(root): too broad. Move the file into its own folder, or open a folder inside it."
+            }
+        }
+    }
+
     /// What to serve for `path`: a file serves its parent folder and opens the
     /// file; a folder serves itself and opens its `index.html` (or its
-    /// listing). Nil when `path` does not exist.
-    static func plan(for path: String, fileManager: FileManager = .default) -> Plan? {
+    /// listing). Refused when `path` does not exist, or when the folder it
+    /// would serve is too broad (`isTooBroad`).
+    static func plan(for path: String, home: String = NSHomeDirectory(), fileManager: FileManager = .default) -> Result<Plan, PlanRefusal> {
         var isDirectory: ObjCBool = false
-        guard fileManager.fileExists(atPath: path, isDirectory: &isDirectory) else { return nil }
+        guard fileManager.fileExists(atPath: path, isDirectory: &isDirectory) else { return .failure(.missing) }
         let url = URL(fileURLWithPath: path)
+        let plan: Plan
         if isDirectory.boolValue {
             let hasIndex = fileManager.fileExists(atPath: url.appendingPathComponent("index.html").path)
-            return Plan(root: url, entry: hasIndex ? "index.html" : "")
+            plan = Plan(root: url, entry: hasIndex ? "index.html" : "")
+        } else {
+            plan = Plan(root: url.deletingLastPathComponent(), entry: url.lastPathComponent)
         }
-        return Plan(root: url.deletingLastPathComponent(), entry: url.lastPathComponent)
+        if isTooBroad(plan.root, home: home) {
+            return .failure(.tooBroad(root: plan.root.resolvingSymlinksInPath().standardizedFileURL.path))
+        }
+        return .success(plan)
+    }
+
+    /// Whether serving `root` would expose far more than one page: `/`,
+    /// `/Users`, the home folder, or home's Desktop, Documents, Downloads or
+    /// Library. Compared after symlinks resolve, and by file identity too, so
+    /// a link to home or a differently cased `~/desktop` is caught.
+    static func isTooBroad(_ root: URL, home: String) -> Bool {
+        let resolved = root.resolvingSymlinksInPath().standardizedFileURL
+        let identity = Self.identity(of: resolved)
+        let homeURL = URL(fileURLWithPath: home, isDirectory: true)
+        let broad = [URL(fileURLWithPath: "/"), URL(fileURLWithPath: "/Users"), homeURL]
+            + ["Desktop", "Documents", "Downloads", "Library"].map { homeURL.appendingPathComponent($0) }
+        return broad.contains { candidate in
+            let other = candidate.resolvingSymlinksInPath().standardizedFileURL
+            if other.path == resolved.path { return true }
+            guard let identity, let otherIdentity = Self.identity(of: other) else { return false }
+            return identity.isEqual(otherIdentity)
+        }
+    }
+
+    private static func identity(of url: URL) -> (any NSObjectProtocol)? {
+        (try? url.resourceValues(forKeys: [.fileResourceIdentifierKey]))?.fileResourceIdentifier
     }
 
     static func randomPrefix() -> String {
@@ -104,9 +149,10 @@ final class LocalContentServer: @unchecked Sendable {
         let candidate = components.reduce(root) { $0.appendingPathComponent(String($1)) }
         // Resolving symlinks is what makes containment real: a link inside the
         // root that points outside it resolves to somewhere that fails the
-        // containment test.
+        // containment test, and a link to a dotfile inside it fails the
+        // hidden test (`isServable`).
         let resolved = candidate.resolvingSymlinksInPath().standardizedFileURL
-        guard Self.isContained(resolved, in: root) else { return Self.refuse(404) }
+        guard isServable(resolved) else { return Self.refuse(404) }
 
         var isDirectory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: resolved.path, isDirectory: &isDirectory) else { return Self.refuse(404) }
@@ -119,7 +165,7 @@ final class LocalContentServer: @unchecked Sendable {
                 return redirect
             }
             let index = resolved.appendingPathComponent("index.html").resolvingSymlinksInPath().standardizedFileURL
-            if Self.isContained(index, in: root),
+            if isServable(index),
                (try? index.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true,
                let data = try? Data(contentsOf: index, options: .mappedIfSafe) {
                 return Self.ok(data, contentType: Self.mimeType(forExtension: "html"))
@@ -131,6 +177,14 @@ final class LocalContentServer: @unchecked Sendable {
         guard (try? resolved.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true,
               let data = try? Data(contentsOf: resolved, options: .mappedIfSafe) else { return Self.refuse(404) }
         return Self.ok(data, contentType: Self.mimeType(forExtension: resolved.pathExtension))
+    }
+
+    /// Whether a resolved path may be served: it is the root or beneath it,
+    /// and nothing between the root and it is hidden. The request's own
+    /// components are checked before resolving; this checks where they lead.
+    private func isServable(_ resolved: URL) -> Bool {
+        guard Self.isContained(resolved, in: root) else { return false }
+        return !resolved.path.dropFirst(root.path.count).split(separator: "/").contains { $0.hasPrefix(".") }
     }
 
     /// Whether `url` is `root` or lies beneath it. Both are already resolved.
@@ -155,13 +209,14 @@ final class LocalContentServer: @unchecked Sendable {
 
     /// A minimal listing for a folder with no `index.html`: names only, links
     /// relative to the folder. Entries that resolve outside the root (a
-    /// symlink out) are left out, so the listing never advertises them.
+    /// symlink out) or to something hidden are left out, so the listing
+    /// never advertises them.
     private func listing(of directory: URL, relative: String) -> String {
         let names = ((try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []).sorted()
         var rows: [String] = []
         for name in names where !name.hasPrefix(".") {
             let child = directory.appendingPathComponent(name).resolvingSymlinksInPath().standardizedFileURL
-            guard Self.isContained(child, in: root) else { continue }
+            guard isServable(child) else { continue }
             var isDirectory: ObjCBool = false
             FileManager.default.fileExists(atPath: child.path, isDirectory: &isDirectory)
             let slash = isDirectory.boolValue ? "/" : ""
