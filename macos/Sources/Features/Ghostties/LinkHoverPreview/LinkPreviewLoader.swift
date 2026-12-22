@@ -10,9 +10,9 @@ enum LinkPreviewContent: Equatable {
     case file(name: String, icon: NSImage)
 }
 
-/// Loads previews off the main thread and caches them per URL string for the
-/// app session. A failed network fetch is shown but not cached, so the next
-/// hover retries.
+/// Builds what the card shows. Web previews are fetched and cached per URL
+/// for the app session; a failed fetch is shown but not cached, so the next
+/// hover retries. Local files are read fresh every time.
 @MainActor
 final class LinkPreviewLoader {
     static let shared = LinkPreviewLoader()
@@ -28,8 +28,7 @@ final class LinkPreviewLoader {
         session = URLSession(configuration: config)
     }
 
-    private var cache: [String: LinkPreviewContent] = [:]
-    private var inFlight: [String: Task<(LinkPreviewContent?, Bool), Never>] = [:]
+    private var cache: [URL: LinkPreviewContent] = [:]
 
     /// Bytes read from a page before giving up on finding its `<title>`.
     nonisolated static let htmlByteCap = 64 * 1024
@@ -38,47 +37,36 @@ final class LinkPreviewLoader {
     /// Thumbnail pixels on the long edge: 240pt at 2x.
     nonisolated static let thumbnailPixels = 480
 
-    func cached(_ target: LinkPreviewTarget) -> LinkPreviewContent? {
-        cache[Self.key(target)]
+    func cached(_ url: URL) -> LinkPreviewContent? {
+        cache[url]
     }
 
-    /// The first thing to show for `target` before loading finishes.
-    static func placeholder(_ target: LinkPreviewTarget) -> LinkPreviewContent {
-        switch target {
-        case let .web(url):
-            return .loading(label: url.host ?? url.absoluteString)
-        case let .image(url) where !url.isFileURL:
-            return .loading(label: url.host ?? url.absoluteString)
-        case let .image(url), let .file(url):
-            return .loading(label: url.lastPathComponent)
-        }
+    /// The line shown until a web preview arrives.
+    static func placeholder(_ url: URL) -> LinkPreviewContent {
+        .loading(label: url.host ?? url.absoluteString)
     }
 
-    /// The loaded preview, or nil when there's nothing to show (a local path
-    /// that doesn't exist).
-    func load(_ target: LinkPreviewTarget) async -> LinkPreviewContent? {
-        let key = Self.key(target)
-        if let hit = cache[key] { return hit }
-        let task: Task<(LinkPreviewContent?, Bool), Never>
-        if let running = inFlight[key] {
-            task = running
-        } else {
-            let session = self.session
-            task = Task.detached(priority: .userInitiated) {
-                await Self.fetch(target, session: session)
-            }
-            inFlight[key] = task
-        }
-        let (content, cacheable) = await task.value
-        inFlight[key] = nil
-        if let content, cacheable { cache[key] = content }
+    /// An http(s) image or page.
+    func load(_ target: LinkPreviewTarget) async -> LinkPreviewContent {
+        let url = target.url
+        if let hit = cache[url] { return hit }
+        let (content, cacheable) = await Self.fetch(target, session: session)
+        if cacheable { cache[url] = content }
         return content
     }
 
-    private static func key(_ target: LinkPreviewTarget) -> String {
-        switch target {
-        case let .image(url), let .web(url), let .file(url): return url.absoluteString
+    // MARK: Local files (blocking; never call on the main thread)
+
+    /// The preview of a local file, or nil when it doesn't exist.
+    nonisolated static func local(_ target: LinkPreviewTarget) -> LinkPreviewContent? {
+        let url = target.url
+        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        if case .image = target,
+           let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+           let image = thumbnail(source) {
+            return .image(image)
         }
+        return fileCard(url)
     }
 
     // MARK: Fetching (off the main actor)
@@ -87,39 +75,24 @@ final class LinkPreviewLoader {
     private nonisolated static func fetch(
         _ target: LinkPreviewTarget,
         session: URLSession
-    ) async -> (LinkPreviewContent?, Bool) {
-        switch target {
-        case let .file(url):
-            let card = fileCard(url)
-            return (card, card != nil)
-
-        case let .image(url) where url.isFileURL:
-            guard FileManager.default.fileExists(atPath: url.path) else { return (nil, false) }
-            if let source = CGImageSourceCreateWithURL(url as CFURL, nil), let image = thumbnail(source) {
-                return (.image(image), true)
-            }
-            return (fileCard(url), true)
-
-        case let .image(url):
-            let host = url.host ?? url.absoluteString
+    ) async -> (LinkPreviewContent, Bool) {
+        let url = target.url
+        let host = url.host ?? url.absoluteString
+        if case .image = target {
             guard let (data, complete) = await read(url, cap: imageByteCap, session: session), complete,
                   let source = CGImageSourceCreateWithData(data as CFData, nil),
                   let image = thumbnail(source)
             else { return (.page(title: nil, host: host), false) }
             return (.image(image), true)
-
-        case let .web(url):
-            let host = url.host ?? url.absoluteString
-            guard let (data, _) = await read(url, cap: htmlByteCap, session: session, stopAt: "</title>") else {
-                return (.page(title: nil, host: host), false)
-            }
-            let html = String(decoding: data, as: UTF8.self)
-            return (.page(title: HTMLTitle.extract(from: html), host: host), true)
         }
+        guard let (data, _) = await read(url, cap: htmlByteCap, session: session, stopAt: "</title>") else {
+            return (.page(title: nil, host: host), false)
+        }
+        let html = String(decoding: data, as: UTF8.self)
+        return (.page(title: HTMLTitle.extract(from: html), host: host), true)
     }
 
-    private nonisolated static func fileCard(_ url: URL) -> LinkPreviewContent? {
-        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+    private nonisolated static func fileCard(_ url: URL) -> LinkPreviewContent {
         let icon = NSWorkspace.shared.icon(forFile: url.path)
         return .file(name: url.lastPathComponent, icon: icon)
     }

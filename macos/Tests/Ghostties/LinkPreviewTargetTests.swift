@@ -74,10 +74,15 @@ final class LinkPreviewTargetTests: XCTestCase {
 
     @MainActor
     func testFooterSaysHowThisTerminalOpensTheLink() {
-        typealias Hit = LinkHoverPreviewModel.Hit
-        XCTAssertEqual(Hit.footer(opensOnClick: true, mouseCaptured: true), "Click to open · ⌘-click in background")
-        XCTAssertEqual(Hit.footer(opensOnClick: false, mouseCaptured: false), "⌘-click to open")
-        XCTAssertEqual(Hit.footer(opensOnClick: false, mouseCaptured: true), "⇧⌘-click to open")
+        let image = LinkPreviewTarget.image(file("shots/pic.JPG"))
+        func footer(_ link: String, click: Bool, captured: Bool) -> String {
+            LinkHoverPreviewModel.Hit.footer(for: link, target: image, opensOnClick: click, mouseCaptured: captured)
+        }
+        XCTAssertEqual(footer("shots/pic.JPG", click: true, captured: true), "Click to open · ⌘-click in background")
+        XCTAssertEqual(footer("shots/pic.JPG", click: false, captured: false), "⌘-click to open")
+        XCTAssertEqual(footer("shots/pic.JPG", click: false, captured: true), "⇧⌘-click to open")
+        XCTAssertEqual(footer("shots/pic.JPG:12", click: true, captured: false), "Click to open · ⌘-click in background")
+        XCTAssertEqual(footer("shots/pic.JPG:12:4", click: false, captured: false), "")
     }
 
     // MARK: Title extraction

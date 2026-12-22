@@ -11,11 +11,19 @@ enum LinkPreviewTarget: Equatable {
     /// Any other local file or folder.
     case file(URL)
 
+    var url: URL {
+        switch self {
+        case let .image(url), let .web(url), let .file(url): return url
+        }
+    }
+
     static let imageExtensions: Set<String> = ["png", "jpg", "jpeg", "gif", "webp", "heic"]
 
     /// Nil when there is nothing to preview: a path that doesn't exist, a
     /// scheme a click wouldn't open, or a web link without `allowWeb`. A web
     /// preview makes a network request, so it takes Command held.
+    ///
+    /// Touches the filesystem, so the hover card calls it off the main thread.
     static func resolve(_ link: String, pwd: String?, allowWeb: Bool) -> LinkPreviewTarget? {
         let text = link.trimmingCharacters(in: .whitespacesAndNewlines)
         switch LinkRouting.target(for: text, pwd: pwd) {

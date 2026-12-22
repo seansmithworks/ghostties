@@ -35,35 +35,138 @@ enum LinkHoverPreviewLayout {
     static let fallbackLineHeight: CGFloat = 16
 }
 
+/// What the terminal reports under the pointer. Reading it takes no
+/// filesystem access, so it is safe on the main thread.
+struct LinkPreviewQuery: Equatable {
+    /// The engine's link: an OSC 8 target or matched text.
+    var link: String?
+    /// The word there, where a click would open one that names a file.
+    var word: String?
+    var pwd: String?
+    var commandHeld: Bool
+    var opensOnClick: Bool
+    var mouseCaptured: Bool
+}
+
+/// A query checked against the filesystem.
+struct LinkPreviewResolution {
+    let hit: LinkHoverPreviewModel.Hit
+    /// Nil for a web link, which is fetched once the card is up.
+    let content: LinkPreviewContent?
+
+    /// Blocks on the filesystem: run it through `LinkPreviewCheckQueue`.
+    static func resolve(_ query: LinkPreviewQuery) -> LinkPreviewResolution? {
+        func found(_ link: String) -> LinkPreviewResolution? {
+            guard let target = LinkPreviewTarget.resolve(link, pwd: query.pwd, allowWeb: query.commandHeld)
+            else { return nil }
+            var content: LinkPreviewContent?
+            if target.url.isFileURL {
+                content = LinkPreviewLoader.local(target)
+                if content == nil { return nil }
+            }
+            let footer = LinkHoverPreviewModel.Hit.footer(
+                for: link, target: target,
+                opensOnClick: query.opensOnClick, mouseCaptured: query.mouseCaptured)
+            return .init(hit: .init(link: link, target: target, footer: footer), content: content)
+        }
+        if let link = query.link, let resolution = found(link) { return resolution }
+        if let word = query.word, let resolution = found(word), case .image = resolution.hit.target {
+            return resolution
+        }
+        return nil
+    }
+}
+
+/// Runs filesystem checks off the main thread, one at a time across all
+/// surfaces. While one is running only the newest request waits, so a stalled
+/// volume holds one thread and nothing piles up behind it.
+@MainActor
+final class LinkPreviewCheckQueue {
+    static let shared = LinkPreviewCheckQueue()
+
+    private let queue = DispatchQueue(label: "com.seansmithdesign.ghostties.link-preview", qos: .userInitiated)
+    private var busy = false
+    private var waiting: (start: () -> Void, drop: () -> Void)?
+
+    /// Nil when `work` returns nil, or when a newer request replaced this one
+    /// before it started.
+    func run<T>(_ work: @escaping () -> T?) async -> T? {
+        await withCheckedContinuation { continuation in
+            let start = {
+                self.busy = true
+                self.queue.async {
+                    let value = work()
+                    DispatchQueue.main.async {
+                        self.busy = false
+                        continuation.resume(returning: value)
+                        let next = self.waiting
+                        self.waiting = nil
+                        next?.start()
+                    }
+                }
+            }
+            guard busy else { return start() }
+            waiting?.drop()
+            waiting = (start, { continuation.resume(returning: nil) })
+        }
+    }
+}
+
 /// Watches the pointer over one surface and decides what card, if any, is up.
 ///
-/// The link lookup is a regex over the line under the pointer, so it never
+/// The engine lookup is a regex over the line under the pointer, so it never
 /// runs per mouse-move event: with no card up, once the pointer has rested in
 /// one cell for `dwell`; with a card up, once per cell crossed and twice a
-/// second to catch the content changing under a still pointer.
+/// second to catch the content changing under a still pointer. The filesystem
+/// is only read when a card is about to open, never on the main thread.
 @MainActor
 final class LinkHoverPreviewModel: ObservableObject {
     /// A previewable link under the pointer.
     struct Hit: Equatable {
         let link: String
         let target: LinkPreviewTarget
-        /// How to open it from this terminal; the card's last line.
+        /// How to open it from this terminal; the card's last line. Empty
+        /// when this terminal can't open it.
         let footer: String
 
         /// A thread terminal opens links on a plain click. Elsewhere the
-        /// engine needs Command, plus Shift when the app has the mouse.
-        static func footer(opensOnClick: Bool, mouseCaptured: Bool) -> String {
+        /// engine needs Command, plus Shift when the app has the mouse, and
+        /// it opens `file.png:12` as a file literally so named, which fails.
+        static func footer(
+            for link: String,
+            target: LinkPreviewTarget,
+            opensOnClick: Bool,
+            mouseCaptured: Bool
+        ) -> String {
             if opensOnClick { return "Click to open · ⌘-click in background" }
+            let numbered = #"(?::\d+){1,2}$"#
+            if target.url.isFileURL,
+               link.range(of: numbered, options: .regularExpression) != nil,
+               target.url.path.range(of: numbered, options: .regularExpression) == nil {
+                return ""
+            }
             return mouseCaptured ? "⇧⌘-click to open" : "⌘-click to open"
         }
     }
 
     struct Presentation: Equatable {
         let hit: Hit
+        /// What the terminal reported when the card opened.
+        let query: LinkPreviewQuery
         /// The pointer when the card opened, in the surface's AppKit
         /// coordinates (origin bottom left). The card stays put after that.
         let anchor: CGPoint
         var content: LinkPreviewContent
+
+        /// Whether the pointer is still on what this card shows.
+        func stillShows(_ now: LinkPreviewQuery?) -> Bool {
+            guard let now,
+                  now.link == query.link, now.pwd == query.pwd,
+                  now.opensOnClick == query.opensOnClick, now.mouseCaptured == query.mouseCaptured,
+                  hit.link == query.link || now.word == query.word
+            else { return false }
+            return hit.target.url.isFileURL || now.commandHeld
+        }
     }
 
     /// What has to change for the pointer to be somewhere new.
@@ -77,22 +180,31 @@ final class LinkHoverPreviewModel: ObservableObject {
 
     private let dwell: TimeInterval
     private let loader: LinkPreviewLoader
+    private let checks: LinkPreviewCheckQueue
+    private let resolve: (LinkPreviewQuery) -> LinkPreviewResolution?
     private var spot: Spot?
     private var point = CGPoint.zero
-    private var lookup: ((_ commandHeld: Bool) -> Hit?)?
+    private var lookup: ((_ commandHeld: Bool) -> LinkPreviewQuery?)?
     private var pending: Task<Void, Never>?
     private var watch: Task<Void, Never>?
 
-    init(dwell: TimeInterval = LinkHoverPreviewLayout.dwell, loader: LinkPreviewLoader? = nil) {
+    init(
+        dwell: TimeInterval = LinkHoverPreviewLayout.dwell,
+        loader: LinkPreviewLoader? = nil,
+        checks: LinkPreviewCheckQueue? = nil,
+        resolve: @escaping (LinkPreviewQuery) -> LinkPreviewResolution? = LinkPreviewResolution.resolve
+    ) {
         self.dwell = dwell
         self.loader = loader ?? .shared
+        self.checks = checks ?? .shared
+        self.resolve = resolve
     }
 
     func pointerMoved(
         to point: CGPoint,
         cellSize: CGSize,
         commandHeld: Bool,
-        lookup: @escaping (_ commandHeld: Bool) -> Hit?
+        lookup: @escaping (_ commandHeld: Bool) -> LinkPreviewQuery?
     ) {
         self.point = point
         self.lookup = lookup
@@ -108,8 +220,8 @@ final class LinkHoverPreviewModel: ObservableObject {
         move(to: next)
     }
 
-    /// Scroll, key press, click or the pointer leaving: the card goes, and
-    /// nothing is looked up until the pointer moves again.
+    /// Scroll, key press, click, the pointer leaving or the window resigning:
+    /// the card goes, and nothing is looked up until the pointer moves again.
     func dismiss() {
         spot = nil
         lookup = nil
@@ -121,41 +233,47 @@ final class LinkHoverPreviewModel: ObservableObject {
         guard next != spot else { return }
         spot = next
         if let shown = presentation {
-            if lookup?(next.commandHeld) == shown.hit { return }
+            if shown.stillShows(lookup?(next.commandHeld)) { return }
             close()
         }
         pending?.cancel()
         pending = Task { [weak self, dwell] in
             try? await Task.sleep(nanoseconds: UInt64(dwell * 1_000_000_000))
-            guard !Task.isCancelled, let self, let held = self.spot?.commandHeld,
-                  let hit = self.lookup?(held) else { return }
-            await self.open(hit)
+            await self?.settle()
         }
     }
 
-    private func open(_ hit: Hit) async {
-        let first = loader.cached(hit.target) ?? LinkPreviewLoader.placeholder(hit.target)
+    /// The pointer has rested: ask the terminal, check the answer off the
+    /// main thread, and open only if nothing moved on meanwhile.
+    private func settle() async {
+        guard !Task.isCancelled, let held = spot?.commandHeld, let query = lookup?(held) else { return }
+        let resolve = self.resolve
+        guard let found = await checks.run({ resolve(query) }),
+              !Task.isCancelled,
+              let now = spot?.commandHeld, lookup?(now) == query
+        else { return }
+
+        let hit = found.hit
+        let cached = loader.cached(hit.target.url)
+        let first = found.content ?? cached ?? LinkPreviewLoader.placeholder(hit.target.url)
         withAnimation(LinkHoverPreviewLayout.openAnimation) {
-            presentation = Presentation(hit: hit, anchor: point, content: first)
+            presentation = Presentation(hit: hit, query: query, anchor: point, content: first)
         }
-        watchContent(of: hit)
-        if case .loading = first {} else { return }
+        watchContent()
+        guard found.content == nil, cached == nil else { return }
 
         let loaded = await loader.load(hit.target)
         guard !Task.isCancelled, presentation?.hit == hit else { return }
-        if let loaded {
-            presentation?.content = loaded
-        } else {
-            close()
-        }
+        presentation?.content = loaded
     }
 
-    private func watchContent(of hit: Hit) {
+    private func watchContent() {
         watch = Task { [weak self] in
             while true {
                 try? await Task.sleep(nanoseconds: 500_000_000)
-                guard !Task.isCancelled, let self, let held = self.spot?.commandHeld else { return }
-                if self.lookup?(held) != hit {
+                guard !Task.isCancelled, let self, let shown = self.presentation,
+                      let held = self.spot?.commandHeld else { return }
+                if !shown.stillShows(self.lookup?(held)) {
                     self.close()
                     return
                 }
@@ -257,9 +375,11 @@ struct LinkHoverPreviewCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: L.rowGap) {
             body(for: content)
-            Text(footer)
-                .typeRamp(.caption)
-                .foregroundStyle(tertiaryText)
+            if !footer.isEmpty {
+                Text(footer)
+                    .typeRamp(.caption)
+                    .foregroundStyle(tertiaryText)
+            }
         }
         .padding(L.contentPad)
         .frame(width: isImage ? nil : L.cardWidth, alignment: .leading)
@@ -328,23 +448,17 @@ struct LinkHoverPreviewCard: View {
 }
 
 extension Ghostty.SurfaceView {
-    /// The previewable link at the pointer position the terminal last saw:
-    /// what the engine's link detection finds there (OSC 8 target or matched
-    /// text), else, where a click would open it, a bare image name.
-    func linkPreviewHit(commandHeld: Bool) -> LinkHoverPreviewModel.Hit? {
+    /// What the engine finds at the pointer position it last saw: its link,
+    /// and, where a click would open one, the bare word.
+    func linkPreviewQuery(commandHeld: Bool) -> LinkPreviewQuery? {
         guard let surface else { return nil }
         let opensOnClick = ghosttiesSessionId.map(BrowserAgentControl.canOpen) ?? false
-        func hit(_ link: String) -> LinkHoverPreviewModel.Hit? {
-            guard let target = LinkPreviewTarget.resolve(link, pwd: pwd, allowWeb: commandHeld) else { return nil }
-            return .init(link: link, target: target, footer: LinkHoverPreviewModel.Hit.footer(
-                opensOnClick: opensOnClick, mouseCaptured: ghostty_surface_mouse_captured(surface)))
-        }
-        if let link = terminalText(ghostty_surface_link_at_cursor), let found = hit(link) { return found }
-        if opensOnClick, let word = terminalText(ghostty_surface_quicklook_word),
-           let found = hit(word), case .image = found.target {
-            return found
-        }
-        return nil
+        let link = terminalText(ghostty_surface_link_at_cursor)
+        let word = opensOnClick ? terminalText(ghostty_surface_quicklook_word) : nil
+        guard link != nil || word != nil else { return nil }
+        return LinkPreviewQuery(
+            link: link, word: word, pwd: pwd, commandHeld: commandHeld,
+            opensOnClick: opensOnClick, mouseCaptured: ghostty_surface_mouse_captured(surface))
     }
 
     /// The pointer is at `point` (this view's coordinates) with no button down.
@@ -352,7 +466,7 @@ extension Ghostty.SurfaceView {
         linkPreview.pointerMoved(
             to: point, cellSize: cellSize, commandHeld: modifiers.contains(.command)
         ) { [weak self] commandHeld in
-            self?.linkPreviewHit(commandHeld: commandHeld)
+            self?.linkPreviewQuery(commandHeld: commandHeld)
         }
     }
 }

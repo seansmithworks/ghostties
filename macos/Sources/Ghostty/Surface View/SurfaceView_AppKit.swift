@@ -411,6 +411,18 @@ extension Ghostty {
                 name: NSWindow.didChangeScreenNotification,
                 object: nil)
 
+            // Ghostties: the hover card goes when the user leaves (Cmd+Tab).
+            center.addObserver(
+                self,
+                selector: #selector(dismissLinkPreview(_:)),
+                name: NSApplication.didResignActiveNotification,
+                object: nil)
+            center.addObserver(
+                self,
+                selector: #selector(dismissLinkPreview(_:)),
+                name: NSWindow.didResignKeyNotification,
+                object: nil)
+
             // Listen for local events that we need to know of outside of
             // single surface handlers.
             self.eventMonitor = NSEvent.addLocalMonitorForEvents(
@@ -424,6 +436,10 @@ extension Ghostty {
                     // event and encode the event to the pty which we want to avoid.
                     // (Issue 2595)
                     .leftMouseDown,
+
+                    // Ghostties: Command released over an unfocused split
+                    // never reaches its `flagsChanged`.
+                    .flagsChanged,
                 ]
             ) { [weak self] event in self?.localEventHandler(event) }
 
@@ -747,9 +763,17 @@ extension Ghostty {
             case .leftMouseDown:
                 localEventLeftMouseDown(event)
 
+            case .flagsChanged:
+                localEventFlagsChanged(event)
+
             default:
                 event
             }
+        }
+
+        private func localEventFlagsChanged(_ event: NSEvent) -> NSEvent? {
+            linkPreview.commandChanged(event.modifierFlags.contains(.command))
+            return event
         }
 
         private func localEventLeftMouseDown(_ event: NSEvent) -> NSEvent? {
@@ -816,6 +840,11 @@ extension Ghostty {
         }
 
         // MARK: - Notifications
+
+        @objc private func dismissLinkPreview(_ notification: SwiftUI.Notification) {
+            if let resigned = notification.object as? NSWindow, resigned !== window { return }
+            linkPreview.dismiss()
+        }
 
         @objc private func onUpdateRendererHealth(notification: SwiftUI.Notification) {
             guard let healthAny = notification.userInfo?["health"] else { return }
@@ -1459,6 +1488,9 @@ extension Ghostty {
             // to receive any other event type here.
             guard event.type == .keyDown else { return false }
 
+            // Ghostties: shortcuts (Cmd+V, Cmd+C) may never reach `keyDown`.
+            linkPreview.dismiss()
+
             // Only process events if we're focused. Some key events like C-/ macOS
             // appears to send to the first view in the hierarchy rather than the
             // the first responder (I don't know why). This prevents us from handling it.
@@ -1578,7 +1610,6 @@ extension Ghostty {
         }
 
         override func flagsChanged(with event: NSEvent) {
-            linkPreview.commandChanged(event.modifierFlags.contains(.command))
             let mod: UInt32
             switch event.keyCode {
             case 0x39: mod = GHOSTTY_MODS_CAPS.rawValue

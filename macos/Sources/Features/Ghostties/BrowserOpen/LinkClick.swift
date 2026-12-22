@@ -30,7 +30,7 @@ extension Ghostty.SurfaceView {
         guard event.clickCount == 1,
               let sessionId = ghosttiesSessionId,
               LinkRouting.placement(for: event.modifierFlags) != nil,
-              let surface,
+              surface != nil,
               BrowserAgentControl.canOpen(sessionId: sessionId)
         else { return nil }
 
