@@ -5,9 +5,27 @@ import ImageIO
 /// content arrives (a page's host, a file's name).
 enum LinkPreviewContent: Equatable {
     case loading(label: String)
-    case image(NSImage)
+    case image(LinkPreviewImage)
     case page(title: String?, host: String)
     case file(name: String, icon: NSImage)
+
+    /// An image's own size in pixels; nil for anything else.
+    var pixelSize: CGSize? {
+        if case let .image(preview) = self { return preview.pixelSize }
+        return nil
+    }
+}
+
+struct LinkPreviewImage: Equatable {
+    /// Decoded for the card, or for the whole terminal once expanded.
+    let image: NSImage
+    /// The file's own size, upright, whatever `image` was decoded at.
+    let pixelSize: CGSize
+    /// A web image as it arrived, to decode again when expanded. Nil for a
+    /// local file, which is read again.
+    let data: Data?
+
+    static func == (a: Self, b: Self) -> Bool { a.image === b.image }
 }
 
 /// Builds what the card shows. Web previews are fetched and cached per URL
@@ -34,8 +52,15 @@ final class LinkPreviewLoader {
     nonisolated static let htmlByteCap = 64 * 1024
     /// Bytes read from a remote image before giving up.
     nonisolated static let imageByteCap = 16 * 1024 * 1024
-    /// Thumbnail pixels on the long edge: 240pt at 2x.
-    nonisolated static let thumbnailPixels = 480
+    /// The card's largest picture, and a tall one's width, at 2x.
+    private nonisolated static let cardPixels = CGSize(
+        width: LinkHoverPreviewLayout.maxImageSize.width * 2,
+        height: LinkHoverPreviewLayout.maxImageSize.height * 2)
+    private nonisolated static let tallCardPixels = LinkHoverPreviewLayout.tallImageWidth * 2
+    /// Expanded: wide enough for any display. A layer can't draw an edge
+    /// longer than 16384.
+    private nonisolated static let fullPixels: CGFloat = 4096
+    private nonisolated static let longestEdge: CGFloat = 16384
 
     func cached(_ url: URL) -> LinkPreviewContent? {
         cache[url]
@@ -63,10 +88,19 @@ final class LinkPreviewLoader {
         guard FileManager.default.fileExists(atPath: url.path) else { return nil }
         if case .image = target,
            let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-           let image = thumbnail(source) {
+           let image = decode(source) {
             return .image(image)
         }
         return fileCard(url)
+    }
+
+    /// `preview` decoded for the whole terminal; nil when it already is, or
+    /// its file is gone.
+    nonisolated static func full(_ preview: LinkPreviewImage, at url: URL) -> LinkPreviewImage? {
+        guard preview.image.size.width < min(preview.pixelSize.width, fullPixels) else { return nil }
+        let source = preview.data.map { CGImageSourceCreateWithData($0 as CFData, nil) }
+            ?? CGImageSourceCreateWithURL(url as CFURL, nil)
+        return source.flatMap { decode($0, data: preview.data, full: true) }
     }
 
     // MARK: Fetching (off the main actor)
@@ -81,7 +115,7 @@ final class LinkPreviewLoader {
         if case .image = target {
             guard let (data, complete) = await read(url, cap: imageByteCap, session: session), complete,
                   let source = CGImageSourceCreateWithData(data as CFData, nil),
-                  let image = thumbnail(source)
+                  let image = decode(source, data: data)
             else { return (.page(title: nil, host: host), false) }
             return (.image(image), true)
         }
@@ -97,15 +131,35 @@ final class LinkPreviewLoader {
         return .file(name: url.lastPathComponent, icon: icon)
     }
 
-    private nonisolated static func thumbnail(_ source: CGImageSource) -> NSImage? {
+    private nonisolated static func decode(
+        _ source: CGImageSource, data: Data? = nil, full: Bool = false
+    ) -> LinkPreviewImage? {
+        guard let info = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              var width = info[kCGImagePropertyPixelWidth] as? CGFloat,
+              var height = info[kCGImagePropertyPixelHeight] as? CGFloat,
+              width > 0, height > 0
+        else { return nil }
+        // EXIF orientations 5 to 8 are turned on their side.
+        if let turn = info[kCGImagePropertyOrientation] as? Int, turn >= 5 { swap(&width, &height) }
+        let size = CGSize(width: width, height: height)
+
+        var scale = min(1, longestEdge / max(width, height))
+        if full {
+            scale = min(scale, fullPixels / width)
+        } else if LinkPreviewPlacement.isTall(size) {
+            scale = min(scale, tallCardPixels / width)
+        } else {
+            scale = min(scale, cardPixels.width / width, cardPixels.height / height)
+        }
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: thumbnailPixels,
+            kCGImageSourceThumbnailMaxPixelSize: Int((max(width, height) * scale).rounded(.up)),
         ]
         guard let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
-        // Points are half the pixels, so a 480px thumbnail draws at 240pt.
-        return NSImage(cgImage: cg, size: NSSize(width: cg.width / 2, height: cg.height / 2))
+        return LinkPreviewImage(
+            image: NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height)),
+            pixelSize: size, data: data)
     }
 
     /// Reads up to `cap` bytes of a 2xx response, stopping early once

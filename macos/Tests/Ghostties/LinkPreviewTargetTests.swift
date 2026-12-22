@@ -70,19 +70,36 @@ final class LinkPreviewTargetTests: XCTestCase {
         }
     }
 
-    // MARK: Footer
+    // MARK: Open
 
-    @MainActor
-    func testFooterSaysHowThisTerminalOpensTheLink() {
-        let image = LinkPreviewTarget.image(file("shots/pic.JPG"))
-        func footer(_ link: String, click: Bool, captured: Bool) -> String {
-            LinkHoverPreviewModel.Hit.footer(for: link, target: image, opensOnClick: click, mouseCaptured: captured)
+    func testOpenInAThreadGoesToItsBrowser() throws {
+        let thread = UUID()
+        let numbered = try XCTUnwrap(resolve("shots/pic.JPG:12"))
+        func destination(_ target: LinkPreviewTarget, _ modifiers: NSEvent.ModifierFlags = []) -> LinkPreviewTarget.Destination {
+            target.destination(modifiers: modifiers, sessionId: thread, canOpen: { $0 == thread })
         }
-        XCTAssertEqual(footer("shots/pic.JPG", click: true, captured: true), "Click to open · ⌘-click in background")
-        XCTAssertEqual(footer("shots/pic.JPG", click: false, captured: false), "⌘-click to open")
-        XCTAssertEqual(footer("shots/pic.JPG", click: false, captured: true), "⇧⌘-click to open")
-        XCTAssertEqual(footer("shots/pic.JPG:12", click: true, captured: false), "Click to open · ⌘-click in background")
-        XCTAssertEqual(footer("shots/pic.JPG:12:4", click: false, captured: false), "")
+        let path = file("shots/pic.JPG").path
+        XCTAssertEqual(destination(numbered), .browser(.init(target: .path(path), placement: .foreground), sessionId: thread))
+        XCTAssertEqual(
+            destination(numbered, .command),
+            .browser(.init(target: .path(path), placement: .background), sessionId: thread))
+        // The click on the link itself lands in the same place.
+        for modifiers: NSEvent.ModifierFlags in [[], .command] {
+            let click = try XCTUnwrap(LinkRouting.route(
+                link: "shots/pic.JPG:12", modifiers: modifiers, sessionId: thread,
+                browserAvailable: true, pwd: root.path))
+            XCTAssertEqual(destination(numbered, modifiers), .browser(click, sessionId: thread))
+        }
+        XCTAssertEqual(
+            destination(.web(URL(string: "https://example.com/docs")!)),
+            .browser(.init(target: .url("https://example.com/docs"), placement: .foreground), sessionId: thread))
+    }
+
+    func testOpenOutsideAThreadIsTheTerminalsAndOpensTheRealFile() throws {
+        let numbered = try XCTUnwrap(resolve("shots/pic.JPG:12:4"))
+        let expected = LinkPreviewTarget.Destination.terminal(url: file("shots/pic.JPG").absoluteString)
+        XCTAssertEqual(numbered.destination(modifiers: [], sessionId: nil, canOpen: { _ in true }), expected)
+        XCTAssertEqual(numbered.destination(modifiers: [], sessionId: UUID(), canOpen: { _ in false }), expected)
     }
 
     // MARK: Title extraction

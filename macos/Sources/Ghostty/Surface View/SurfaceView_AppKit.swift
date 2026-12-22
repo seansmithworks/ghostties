@@ -426,7 +426,7 @@ extension Ghostty {
             // Listen for local events that we need to know of outside of
             // single surface handlers.
             self.eventMonitor = NSEvent.addLocalMonitorForEvents(
-                matching: [
+                matching: Self.linkPreviewEvents.union([
                     // We need keyUp because command+key events don't trigger keyUp.
                     .keyUp,
 
@@ -436,11 +436,7 @@ extension Ghostty {
                     // event and encode the event to the pty which we want to avoid.
                     // (Issue 2595)
                     .leftMouseDown,
-
-                    // Ghostties: Command released over an unfocused split
-                    // never reaches its `flagsChanged`.
-                    .flagsChanged,
-                ]
+                ])
             ) { [weak self] event in self?.localEventHandler(event) }
 
             // Setup our surface. This will also initialize all the terminal IO.
@@ -756,6 +752,9 @@ extension Ghostty {
         // MARK: Local Events
 
         private func localEventHandler(_ event: NSEvent) -> NSEvent? {
+            // Ghostties: the hover card closes on these, and takes some.
+            if linkPreviewConsumes(event) { return nil }
+
             return switch event.type {
             case .keyUp:
                 localEventKeyUp(event)
@@ -763,17 +762,9 @@ extension Ghostty {
             case .leftMouseDown:
                 localEventLeftMouseDown(event)
 
-            case .flagsChanged:
-                localEventFlagsChanged(event)
-
             default:
                 event
             }
-        }
-
-        private func localEventFlagsChanged(_ event: NSEvent) -> NSEvent? {
-            linkPreview.commandChanged(event.modifierFlags.contains(.command))
-            return event
         }
 
         private func localEventLeftMouseDown(_ event: NSEvent) -> NSEvent? {
@@ -1044,7 +1035,6 @@ extension Ghostty {
         }
 
         override func mouseDown(with event: NSEvent) {
-            linkPreview.dismiss()
             // A focus-only click activates the split without sending input to the terminal.
             // mouseUp suppresses the matching release.
             if suppressLeftMouseUntilRelease { return }
@@ -1089,7 +1079,6 @@ extension Ghostty {
         }
 
         override func otherMouseDown(with event: NSEvent) {
-            linkPreview.dismiss()
             guard let surface = self.surface else { return }
             let mods = Ghostty.ghosttyMods(event.modifierFlags)
             let button = Ghostty.Input.MouseButton(fromNSEventButtonNumber: event.buttonNumber)
@@ -1104,7 +1093,6 @@ extension Ghostty {
         }
 
         override func rightMouseDown(with event: NSEvent) {
-            linkPreview.dismiss()
             guard let surface = self.surface else { return super.rightMouseDown(with: event) }
 
             let mods = Ghostty.ghosttyMods(event.modifierFlags)
@@ -1147,6 +1135,9 @@ extension Ghostty {
             let pos = self.convert(event.locationInWindow, from: nil)
             mouseLocationInSurface = pos
 
+            // Ghostties: over the hover card the pointer isn't the terminal's.
+            if linkPreview.pointerEntersCard(at: event.locationInWindow) { return }
+
             guard let surfaceModel else { return }
 
             // On mouse enter we need to reset our cursor position. This is
@@ -1164,7 +1155,7 @@ extension Ghostty {
         override func mouseExited(with event: NSEvent) {
             mouseOverSurface = false
             mouseLocationInSurface = nil
-            linkPreview.dismiss()
+            linkPreview.pointerLeft()
             guard let surfaceModel else { return }
 
             // If the mouse is being dragged then we don't have to emit
@@ -1186,6 +1177,9 @@ extension Ghostty {
         override func mouseMoved(with event: NSEvent) {
             let pos = self.convert(event.locationInWindow, from: nil)
             mouseLocationInSurface = pos
+
+            // Ghostties: over the hover card the pointer isn't the terminal's.
+            if linkPreview.pointerEntersCard(at: event.locationInWindow) { return }
 
             guard let surfaceModel else { return }
 
@@ -1279,7 +1273,6 @@ extension Ghostty {
         }
 
         override func keyDown(with event: NSEvent) {
-            linkPreview.dismiss()
             guard let surface = self.surface else {
                 self.interpretKeyEvents([event])
                 return
@@ -1487,9 +1480,6 @@ extension Ghostty {
             // We only care about key down events. It might not even be possible
             // to receive any other event type here.
             guard event.type == .keyDown else { return false }
-
-            // Ghostties: shortcuts (Cmd+V, Cmd+C) may never reach `keyDown`.
-            linkPreview.dismiss()
 
             // Only process events if we're focused. Some key events like C-/ macOS
             // appears to send to the first view in the hierarchy rather than the
