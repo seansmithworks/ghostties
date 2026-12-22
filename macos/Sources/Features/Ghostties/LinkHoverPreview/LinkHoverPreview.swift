@@ -89,6 +89,34 @@ final class LinkHoverPreviewModel: ObservableObject {
     struct Hit: Equatable {
         let link: String
         let target: LinkPreviewTarget
+
+        enum Destination: Equatable {
+            case browser(LinkRouting.Open, sessionId: UUID)
+            /// The terminal's own open, given `terminalText`.
+            case terminal
+        }
+
+        /// The link as printed, so the safety check sees what a click shows
+        /// it, but naming the real file: `file.png:12` opens `file.png`.
+        var terminalText: String {
+            let text = link.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard target.url.isFileURL else { return text }
+            return text.lowercased().hasPrefix("file://") ? LinkRouting.withoutLineNumber(text) : target.url.path
+        }
+
+        /// What the card's Open button does: what clicking the link does. In
+        /// a thread with a browser that is a tab in it, behind with Command
+        /// held. Anywhere else it is the terminal's own open.
+        func destination(
+            modifiers: NSEvent.ModifierFlags, sessionId: UUID?, canOpen: (UUID) -> Bool
+        ) -> Destination {
+            guard let sessionId, canOpen(sessionId) else { return .terminal }
+            return .browser(
+                LinkRouting.Open(
+                    target: target.url.isFileURL ? .path(target.url.path) : .url(terminalText),
+                    placement: LinkRouting.placement(for: modifiers) ?? .foreground),
+                sessionId: sessionId)
+        }
     }
 
     struct Presentation: Equatable {
@@ -130,7 +158,11 @@ final class LinkHoverPreviewModel: ObservableObject {
     private let graceDelay: TimeInterval
     private let loader: LinkPreviewLoader
     private let checks: LinkPreviewCheckQueue
+    /// This surface's own, so another's hover can't replace a picture waiting
+    /// to be decoded for an expanded card.
+    private let decodes = LinkPreviewCheckQueue()
     private let resolve: (LinkPreviewQuery) -> LinkPreviewResolution?
+    private let sleep: (TimeInterval) async -> Void
     /// The cell the pointer is in; nil when it isn't on the terminal.
     private var spot: Spot?
     private var point = CGPoint.zero
@@ -148,13 +180,17 @@ final class LinkHoverPreviewModel: ObservableObject {
         grace: TimeInterval = LinkHoverPreviewLayout.grace,
         loader: LinkPreviewLoader? = nil,
         checks: LinkPreviewCheckQueue? = nil,
-        resolve: @escaping (LinkPreviewQuery) -> LinkPreviewResolution? = LinkPreviewResolution.resolve
+        resolve: @escaping (LinkPreviewQuery) -> LinkPreviewResolution? = LinkPreviewResolution.resolve,
+        sleep: @escaping (TimeInterval) async -> Void = {
+            try? await Task.sleep(nanoseconds: UInt64($0 * 1_000_000_000))
+        }
     ) {
         self.dwell = dwell
         self.graceDelay = grace
         self.loader = loader ?? .shared
         self.checks = checks ?? .shared
         self.resolve = resolve
+        self.sleep = sleep
     }
 
     // MARK: Pointer
@@ -207,13 +243,13 @@ final class LinkHoverPreviewModel: ObservableObject {
     /// Sees every press and key in the window before it is dispatched. A
     /// press or a key outside the card closes it. True when that was all it
     /// did: Escape, or a press on the terminal, with the card expanded.
-    func consumes(_ event: NSEvent, overSurface: Bool) -> Bool {
+    func consumes(_ event: NSEvent, overSurface: () -> Bool) -> Bool {
         let expanded = presentation?.expanded == true
         switch event.type {
         case .leftMouseDown, .rightMouseDown, .otherMouseDown:
             consumedPress = false
             if covers(event.locationInWindow) { return false }
-            consumedPress = expanded && overSurface
+            consumedPress = expanded && overSurface()
             dismiss()
             return consumedPress
         case .leftMouseDragged, .rightMouseDragged, .otherMouseDragged:
@@ -248,8 +284,8 @@ final class LinkHoverPreviewModel: ObservableObject {
         guard expanded, case let .image(preview) = shown.content else { return }
         Task {
             // Off the main thread; the card shows the smaller picture until then.
-            guard let full = await checks.run({ LinkPreviewLoader.full(preview, at: shown.hit.target.url) }),
-                  presentation?.hit == shown.hit else { return }
+            guard let full = await decodes.run({ LinkPreviewLoader.full(preview, at: shown.hit.target.url) }),
+                  presentation?.id == shown.id else { return }
             presentation?.content = .image(full)
         }
     }
@@ -277,8 +313,8 @@ final class LinkHoverPreviewModel: ObservableObject {
             }
             startGrace()
         }
-        pending = Task { [weak self, dwell] in
-            try? await Task.sleep(nanoseconds: UInt64(dwell * 1_000_000_000))
+        pending = Task { [weak self, sleep, dwell] in
+            await sleep(dwell)
             await self?.settle()
         }
     }
@@ -302,12 +338,13 @@ final class LinkHoverPreviewModel: ObservableObject {
         withAnimation(LinkHoverPreviewLayout.openAnimation) {
             presentation = Presentation(hit: hit, query: query, anchor: point, content: first)
         }
+        let id = presentation?.id
         watchContent()
         guard found.content == nil, cached == nil else { return }
         // Its own task: the pointer moving into the card cancels this one.
         Task {
             let loaded = await loader.load(hit.target)
-            guard presentation?.hit == hit else { return }
+            guard presentation?.id == id else { return }
             presentation?.content = loaded
         }
     }
@@ -315,9 +352,9 @@ final class LinkHoverPreviewModel: ObservableObject {
     /// Runs while the card is up; only looks while the pointer is on the link.
     private func watchContent() {
         watch?.cancel()
-        watch = Task { [weak self] in
+        watch = Task { [weak self, sleep] in
             while true {
-                try? await Task.sleep(nanoseconds: 500_000_000)
+                await sleep(0.5)
                 guard !Task.isCancelled, let self, let shown = self.presentation else { return }
                 guard let held = self.spot?.commandHeld, self.grace == nil else { continue }
                 if !shown.stillShows(self.lookup?(held)) { self.startGrace() }
@@ -327,8 +364,8 @@ final class LinkHoverPreviewModel: ObservableObject {
 
     private func startGrace() {
         guard grace == nil, let shown = presentation, !shown.expanded else { return }
-        grace = Task { [weak self, graceDelay] in
-            try? await Task.sleep(nanoseconds: UInt64(graceDelay * 1_000_000_000))
+        grace = Task { [weak self, sleep, graceDelay] in
+            await sleep(graceDelay)
             guard !Task.isCancelled else { return }
             self?.close()
         }
@@ -365,8 +402,11 @@ extension Ghostty.SurfaceView {
             return false
         }
         guard let window, event.window === window else { return false }
-        return linkPreview.consumes(
-            event, overSurface: bounds.contains(convert(event.locationInWindow, from: nil)))
+        // Something floating over the terminal keeps its own clicks.
+        return linkPreview.consumes(event, overSurface: {
+            guard let content = window.contentView else { return false }
+            return content.hitTest(content.convert(event.locationInWindow, from: nil)) === self
+        })
     }
 
     /// What the engine finds at the pointer position it last saw: its link,
@@ -389,14 +429,14 @@ extension Ghostty.SurfaceView {
     }
 
     /// The card's Open button.
-    func openLinkPreview(_ target: LinkPreviewTarget) {
-        let destination = target.destination(
+    func openLinkPreview(_ hit: LinkHoverPreviewModel.Hit) {
+        let destination = hit.destination(
             modifiers: NSApp.currentEvent?.modifierFlags ?? [],
             sessionId: ghosttiesSessionId, canOpen: BrowserAgentControl.canOpen)
         if case let .browser(open, sessionId) = destination,
            BrowserAgentControl.openClickedLink(open, sessionId: sessionId) {
             return
         }
-        _ = Ghostty.App.openUntrustedURL(target.url.absoluteString)
+        _ = Ghostty.App.openUnknownURL(hit.terminalText)
     }
 }

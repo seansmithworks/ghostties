@@ -72,34 +72,55 @@ final class LinkPreviewTargetTests: XCTestCase {
 
     // MARK: Open
 
-    func testOpenInAThreadGoesToItsBrowser() throws {
-        let thread = UUID()
-        let numbered = try XCTUnwrap(resolve("shots/pic.JPG:12"))
-        func destination(_ target: LinkPreviewTarget, _ modifiers: NSEvent.ModifierFlags = []) -> LinkPreviewTarget.Destination {
-            target.destination(modifiers: modifiers, sessionId: thread, canOpen: { $0 == thread })
-        }
-        let path = file("shots/pic.JPG").path
-        XCTAssertEqual(destination(numbered), .browser(.init(target: .path(path), placement: .foreground), sessionId: thread))
-        XCTAssertEqual(
-            destination(numbered, .command),
-            .browser(.init(target: .path(path), placement: .background), sessionId: thread))
-        // The click on the link itself lands in the same place.
-        for modifiers: NSEvent.ModifierFlags in [[], .command] {
-            let click = try XCTUnwrap(LinkRouting.route(
-                link: "shots/pic.JPG:12", modifiers: modifiers, sessionId: thread,
-                browserAvailable: true, pwd: root.path))
-            XCTAssertEqual(destination(numbered, modifiers), .browser(click, sessionId: thread))
-        }
-        XCTAssertEqual(
-            destination(.web(URL(string: "https://example.com/docs")!)),
-            .browser(.init(target: .url("https://example.com/docs"), placement: .foreground), sessionId: thread))
+    private typealias Hit = LinkHoverPreviewModel.Hit
+
+    private func hit(_ link: String, allowWeb: Bool = false) throws -> Hit {
+        Hit(link: link, target: try XCTUnwrap(resolve(link, allowWeb: allowWeb)))
     }
 
-    func testOpenOutsideAThreadIsTheTerminalsAndOpensTheRealFile() throws {
-        let numbered = try XCTUnwrap(resolve("shots/pic.JPG:12:4"))
-        let expected = LinkPreviewTarget.Destination.terminal(url: file("shots/pic.JPG").absoluteString)
-        XCTAssertEqual(numbered.destination(modifiers: [], sessionId: nil, canOpen: { _ in true }), expected)
-        XCTAssertEqual(numbered.destination(modifiers: [], sessionId: UUID(), canOpen: { _ in false }), expected)
+    func testOpenInAThreadGoesWhereAClickDoes() throws {
+        let thread = UUID()
+        for link in ["shots/pic.JPG", "shots/pic.JPG:12", "https://example.com/docs"] {
+            for modifiers: NSEvent.ModifierFlags in [[], .command] {
+                let click = try XCTUnwrap(LinkRouting.route(
+                    link: link, modifiers: modifiers, sessionId: thread, browserAvailable: true, pwd: root.path))
+                XCTAssertEqual(
+                    try hit(link, allowWeb: true).destination(
+                        modifiers: modifiers, sessionId: thread, canOpen: { $0 == thread }),
+                    .browser(click, sessionId: thread))
+            }
+        }
+    }
+
+    func testOpenOutsideAThreadIsTheTerminalsAndNamesTheRealFile() throws {
+        let numbered = try hit("shots/pic.JPG:12:4")
+        XCTAssertEqual(numbered.destination(modifiers: [], sessionId: nil, canOpen: { _ in true }), .terminal)
+        XCTAssertEqual(numbered.destination(modifiers: [], sessionId: UUID(), canOpen: { _ in false }), .terminal)
+        let image = file("shots/pic.JPG")
+        XCTAssertEqual(numbered.terminalText, image.path)
+        XCTAssertEqual(try hit(image.absoluteString + ":12").terminalText, image.absoluteString)
+        XCTAssertEqual(try hit("https://example.com/a?b=1", allowWeb: true).terminalText, "https://example.com/a?b=1")
+    }
+
+    /// Percent-encoding hides invisible and text-reversing characters from
+    /// the check that denies them, so Open must not encode first.
+    func testOpenIsDeniedWhateverAClickIsDenied() throws {
+        for name in ["photo\u{202E}gnp.png", "photo\u{200B}.png", "plain name.png"] {
+            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+            try Data("x".utf8).write(to: root.appendingPathComponent(name))
+            // The engine resolves a relative path before the app sees it.
+            let path = root.path + "/" + name
+            let click = UntrustedURL(Ghostty.App.untrustedTarget(path)).decision
+            for link in [name, path, name + ":12"] {
+                XCTAssertEqual(
+                    UntrustedURL(Ghostty.App.untrustedTarget(try hit(link).terminalText)).decision, click, link)
+            }
+            if name == "plain name.png" {
+                XCTAssertEqual(click, .allow(URL(fileURLWithPath: path)))
+            } else {
+                XCTAssertEqual(click, .deny(.unsafeCharacters))
+            }
+        }
     }
 
     // MARK: Title extraction

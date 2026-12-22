@@ -67,12 +67,17 @@ enum LinkRouting {
         return resolvePath(link, pwd: pwd, fileManager: fileManager).map { .path($0) }
     }
 
+    /// `text` less a trailing `:line` or `:line:col`.
+    static func withoutLineNumber(_ text: String) -> String {
+        text.replacingOccurrences(of: #"(?::\d+){1,2}$"#, with: "", options: .regularExpression)
+    }
+
     /// A path as a terminal prints it, made absolute: a trailing `:line` or
     /// `:line:col` comes off, `~/` is home, and a relative path is under
     /// `pwd`. Nil unless it exists. A bare name (no `/`) must be a file, so a
     /// click on a word that happens to name a folder stays the terminal's.
     static func resolvePath(_ text: String, pwd: String?, fileManager: FileManager = .default) -> String? {
-        var path = text.replacingOccurrences(of: #"(?::\d+){1,2}$"#, with: "", options: .regularExpression)
+        var path = withoutLineNumber(text)
         guard !path.isEmpty else { return nil }
         let bare = !path.contains("/")
         if path.hasPrefix("~/") {

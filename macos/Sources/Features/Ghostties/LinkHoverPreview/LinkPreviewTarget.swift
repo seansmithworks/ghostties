@@ -1,4 +1,4 @@
-import AppKit
+import Foundation
 
 /// What a hovered link points at. Which strings count, and where a path
 /// resolves to, is `LinkRouting`'s answer: the card previews exactly what a
@@ -15,26 +15,6 @@ enum LinkPreviewTarget: Equatable {
         switch self {
         case let .image(url), let .web(url), let .file(url): return url
         }
-    }
-
-    enum Destination: Equatable {
-        case browser(LinkRouting.Open, sessionId: UUID)
-        case terminal(url: String)
-    }
-
-    /// What the card's Open button does: what clicking the link does. In a
-    /// thread with a browser that is a tab in it, behind with Command held.
-    /// Anywhere else it is the terminal's own open, given the resolved file,
-    /// so `file.png:12` opens `file.png`.
-    func destination(
-        modifiers: NSEvent.ModifierFlags, sessionId: UUID?, canOpen: (UUID) -> Bool
-    ) -> Destination {
-        guard let sessionId, canOpen(sessionId) else { return .terminal(url: url.absoluteString) }
-        return .browser(
-            LinkRouting.Open(
-                target: url.isFileURL ? .path(url.path) : .url(url.absoluteString),
-                placement: LinkRouting.placement(for: modifiers) ?? .foreground),
-            sessionId: sessionId)
     }
 
     static let imageExtensions: Set<String> = ["png", "jpg", "jpeg", "gif", "webp", "heic"]

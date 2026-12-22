@@ -845,32 +845,11 @@ extension Ghostty {
                 return openUntrustedURL(action.url)
             }
 
-            // If the URL doesn't have a valid scheme we assume its a file path. The URL
-            // initializer will gladly take invalid URLs (e.g. plain file paths) and turn
-            // them into schema-less URLs, but these won't open properly in text editors.
-            // See: https://github.com/ghostty-org/ghostty/issues/8763
-            let url: URL
-            if let candidate = URL(string: action.url), candidate.scheme != nil {
-                url = candidate
-            } else {
-                // Expand ~ to the user's home directory so that file paths
-                // like ~/Documents/file.txt resolve correctly.
-                let expandedPath = NSString(string: action.url).standardizingPath
-                url = URL(filePath: expandedPath)
-            }
-
-            // Unknown URLs are as untrusted as OSC 8 but may be plain paths,
-            // which UntrustedURL rejects, so check the file URL built above.
-            // Values with unsafe characters are passed unchanged so they are
-            // rejected before percent-encoding hides them.
             if action.kind == .unknown {
-                let hasScheme = URL(string: action.url)?.scheme != nil
-                let target = hasScheme || UntrustedURL.containsUnsafeCharacters(action.url)
-                    ? action.url
-                    : url.absoluteString
-                return openUntrustedURL(target)
+                return openUnknownURL(action.url)
             }
 
+            let url = urlOrFile(action.url)
             switch action.kind {
             case .text:
                 // Open with the default editor for `*.ghostty` file or just system text editor
@@ -894,7 +873,39 @@ extension Ghostty {
             return true
         }
 
-        static func openUntrustedURL(_ value: String) -> Bool {
+        private static func urlOrFile(_ value: String) -> URL {
+            // If the URL doesn't have a valid scheme we assume its a file path. The URL
+            // initializer will gladly take invalid URLs (e.g. plain file paths) and turn
+            // them into schema-less URLs, but these won't open properly in text editors.
+            // See: https://github.com/ghostty-org/ghostty/issues/8763
+            if let candidate = URL(string: value), candidate.scheme != nil {
+                return candidate
+            }
+
+            // Expand ~ to the user's home directory so that file paths
+            // like ~/Documents/file.txt resolve correctly.
+            let expandedPath = NSString(string: value).standardizingPath
+            return URL(filePath: expandedPath)
+        }
+
+        /// Opens a URL or plain path from terminal output. Ghostties: a click
+        /// on a link and the hover card's Open button both come through here.
+        static func openUnknownURL(_ value: String) -> Bool {
+            openUntrustedURL(untrustedTarget(value))
+        }
+
+        /// Unknown URLs are as untrusted as OSC 8 but may be plain paths,
+        /// which UntrustedURL rejects, so check the file URL they build.
+        /// Values with unsafe characters are passed unchanged so they are
+        /// rejected before percent-encoding hides them.
+        static func untrustedTarget(_ value: String) -> String {
+            let hasScheme = URL(string: value)?.scheme != nil
+            return hasScheme || UntrustedURL.containsUnsafeCharacters(value)
+                ? value
+                : urlOrFile(value).absoluteString
+        }
+
+        private static func openUntrustedURL(_ value: String) -> Bool {
             let target = UntrustedURL(value)
             switch target.decision {
             case .allow(let url):

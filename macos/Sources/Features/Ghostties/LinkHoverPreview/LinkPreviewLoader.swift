@@ -28,9 +28,9 @@ struct LinkPreviewImage: Equatable {
     static func == (a: Self, b: Self) -> Bool { a.image === b.image }
 }
 
-/// Builds what the card shows. Web previews are fetched and cached per URL
-/// for the app session; a failed fetch is shown but not cached, so the next
-/// hover retries. Local files are read fresh every time.
+/// Builds what the card shows. A page's title is remembered; a failed fetch
+/// is not, so the next hover retries. Images live only as long as the card:
+/// local files are read, and web images fetched, every time.
 @MainActor
 final class LinkPreviewLoader {
     static let shared = LinkPreviewLoader()
@@ -43,10 +43,13 @@ final class LinkPreviewLoader {
         config.timeoutIntervalForResource = 3
         config.httpCookieAcceptPolicy = .never
         config.httpShouldSetCookies = false
+        config.urlCache = nil
         session = URLSession(configuration: config)
     }
 
-    private var cache: [URL: LinkPreviewContent] = [:]
+    /// Page titles, oldest first.
+    private var pages: [(url: URL, content: LinkPreviewContent)] = []
+    static let pageCap = 100
 
     /// Bytes read from a page before giving up on finding its `<title>`.
     nonisolated static let htmlByteCap = 64 * 1024
@@ -57,13 +60,16 @@ final class LinkPreviewLoader {
         width: LinkHoverPreviewLayout.maxImageSize.width * 2,
         height: LinkHoverPreviewLayout.maxImageSize.height * 2)
     private nonisolated static let tallCardPixels = LinkHoverPreviewLayout.tallImageWidth * 2
-    /// Expanded: wide enough for any display. A layer can't draw an edge
-    /// longer than 16384.
-    private nonisolated static let fullPixels: CGFloat = 4096
+    /// Expanded: wide enough for any display,
+    private nonisolated static let fullWidth: CGFloat = 4096
+    /// and no more memory than this, the most any one picture takes. The
+    /// tallest one a layer can draw still gets 2x a 1200pt terminal's width.
+    nonisolated static let decodedByteCap: CGFloat = 96 * 1024 * 1024
+    /// A layer can't draw an edge longer than this.
     private nonisolated static let longestEdge: CGFloat = 16384
 
     func cached(_ url: URL) -> LinkPreviewContent? {
-        cache[url]
+        pages.first { $0.url == url }?.content
     }
 
     /// The line shown until a web preview arrives.
@@ -74,9 +80,12 @@ final class LinkPreviewLoader {
     /// An http(s) image or page.
     func load(_ target: LinkPreviewTarget) async -> LinkPreviewContent {
         let url = target.url
-        if let hit = cache[url] { return hit }
+        if let hit = cached(url) { return hit }
         let (content, cacheable) = await Self.fetch(target, session: session)
-        if cacheable { cache[url] = content }
+        if cacheable, cached(url) == nil {
+            pages.append((url, content))
+            if pages.count > Self.pageCap { pages.removeFirst() }
+        }
         return content
     }
 
@@ -97,7 +106,8 @@ final class LinkPreviewLoader {
     /// `preview` decoded for the whole terminal; nil when it already is, or
     /// its file is gone.
     nonisolated static func full(_ preview: LinkPreviewImage, at url: URL) -> LinkPreviewImage? {
-        guard preview.image.size.width < min(preview.pixelSize.width, fullPixels) else { return nil }
+        let widest = preview.pixelSize.width * scale(for: preview.pixelSize, bytesPerPixel: 4, full: true)
+        guard preview.image.size.width < widest.rounded(.down) else { return nil }
         let source = preview.data.map { CGImageSourceCreateWithData($0 as CFData, nil) }
             ?? CGImageSourceCreateWithURL(url as CFURL, nil)
         return source.flatMap { decode($0, data: preview.data, full: true) }
@@ -117,7 +127,7 @@ final class LinkPreviewLoader {
                   let source = CGImageSourceCreateWithData(data as CFData, nil),
                   let image = decode(source, data: data)
             else { return (.page(title: nil, host: host), false) }
-            return (.image(image), true)
+            return (.image(image), false)
         }
         guard let (data, _) = await read(url, cap: htmlByteCap, session: session, stopAt: "</title>") else {
             return (.page(title: nil, host: host), false)
@@ -143,23 +153,27 @@ final class LinkPreviewLoader {
         if let turn = info[kCGImagePropertyOrientation] as? Int, turn >= 5 { swap(&width, &height) }
         let size = CGSize(width: width, height: height)
 
-        var scale = min(1, longestEdge / max(width, height))
-        if full {
-            scale = min(scale, fullPixels / width)
-        } else if LinkPreviewPlacement.isTall(size) {
-            scale = min(scale, tallCardPixels / width)
-        } else {
-            scale = min(scale, cardPixels.width / width, cardPixels.height / height)
-        }
+        let depth = info[kCGImagePropertyDepth] as? Int ?? 8
+        let scale = scale(for: size, bytesPerPixel: depth > 8 ? 8 : 4, full: full)
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: Int((max(width, height) * scale).rounded(.up)),
+            kCGImageSourceThumbnailMaxPixelSize: max(1, Int(max(width, height) * scale)),
         ]
         guard let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
         return LinkPreviewImage(
             image: NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height)),
             pixelSize: size, data: data)
+    }
+
+    /// How much of its own size a picture is decoded at.
+    nonisolated static func scale(for size: CGSize, bytesPerPixel: CGFloat, full: Bool) -> CGFloat {
+        let fits = min(
+            1, longestEdge / max(size.width, size.height),
+            (decodedByteCap / (size.width * size.height * bytesPerPixel)).squareRoot())
+        if full { return min(fits, fullWidth / size.width) }
+        if LinkPreviewPlacement.isTall(size) { return min(fits, tallCardPixels / size.width) }
+        return min(fits, cardPixels.width / size.width, cardPixels.height / size.height)
     }
 
     /// Reads up to `cap` bytes of a 2xx response, stopping early once

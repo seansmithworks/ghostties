@@ -5,7 +5,7 @@ import SwiftUI
 struct LinkHoverPreviewOverlay: View {
     @ObservedObject var model: LinkHoverPreviewModel
     let cellHeight: CGFloat
-    let open: (LinkPreviewTarget) -> Void
+    let open: (LinkHoverPreviewModel.Hit) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -36,7 +36,7 @@ struct LinkHoverPreviewOverlay: View {
             place: place,
             expanded: shown.expanded,
             open: {
-                open(shown.hit.target)
+                open(shown.hit)
                 model.dismiss()
             },
             setExpanded: { model.setExpanded($0, animated: !reduceMotion) }

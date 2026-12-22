@@ -24,9 +24,9 @@ final class LinkHoverPreviewTests: XCTestCase {
         try? FileManager.default.removeItem(at: root)
     }
 
-    private static func png(width: Int = 64, height: Int = 40) throws -> Data {
+    private static func png(width: Int = 64, height: Int = 40, depth: Int = 8) throws -> Data {
         let rep = try XCTUnwrap(NSBitmapImageRep(
-            bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height, bitsPerSample: 8, samplesPerPixel: 4,
+            bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height, bitsPerSample: depth, samplesPerPixel: 4,
             hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
         return try XCTUnwrap(rep.representation(using: .png, properties: [:]))
     }
@@ -71,14 +71,11 @@ final class LinkHoverPreviewTests: XCTestCase {
         }
     }
 
-    private static let grace = 0.3
-
     private func makeModel(_ checks: Checks = Checks(), queue: LinkPreviewCheckQueue? = nil) -> LinkHoverPreviewModel {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [RecordingProtocol.self]
         return LinkHoverPreviewModel(
             dwell: 0.05,
-            grace: Self.grace,
             loader: LinkPreviewLoader(configuration: config),
             checks: queue ?? LinkPreviewCheckQueue(),
             resolve: checks.resolve)
@@ -226,85 +223,208 @@ final class LinkHoverPreviewTests: XCTestCase {
 
     // MARK: Grace
 
+    /// Time that passes only when told to, so nothing here races the machine.
+    @MainActor private final class Clock {
+        private var now: TimeInterval = 0
+        private var sleepers: [UUID: (wake: TimeInterval, continuation: CheckedContinuation<Void, Never>)] = [:]
+
+        func sleep(_ seconds: TimeInterval) async {
+            let id = UUID()
+            await withTaskCancellationHandler {
+                await withCheckedContinuation { continuation in
+                    if Task.isCancelled { return continuation.resume() }
+                    sleepers[id] = (now + seconds, continuation)
+                }
+            } onCancel: {
+                Task { @MainActor in self.sleepers.removeValue(forKey: id)?.continuation.resume() }
+            }
+        }
+
+        func advance(_ seconds: TimeInterval) async {
+            await drain()
+            now += seconds
+            for (id, sleeper) in sleepers where sleeper.wake <= now {
+                sleepers[id] = nil
+                sleeper.continuation.resume()
+            }
+            await drain()
+        }
+
+        /// Everything queued on the main actor gets its turn.
+        private func drain() async {
+            for _ in 0..<50 { await Task.yield() }
+        }
+    }
+
     /// A model with the card up on `image`, and where the card is.
-    private func openedModel() async -> (LinkHoverPreviewModel, Screen) {
-        let model = makeModel()
+    private func openedModel() async -> (LinkHoverPreviewModel, Screen, Clock) {
+        let clock = Clock()
+        let model = LinkHoverPreviewModel(checks: LinkPreviewCheckQueue(), sleep: { await clock.sleep($0) })
         let screen = Screen()
         screen.link = Self.image
         move(model, screen)
+        await clock.advance(LinkHoverPreviewLayout.dwell)
         let shown = await waitUntil { model.presentation != nil }
         XCTAssertTrue(shown, "setup: no card")
         model.cardFrame = { CGRect(x: 0, y: 100, width: 200, height: 200) }
-        return (model, screen)
+        return (model, screen, clock)
     }
 
     private static let inCard = CGPoint(x: 50, y: 150)
 
     func testThePointerCanCrossTheGapAndAnotherLinkIntoTheCard() async throws {
         try Self.png().write(to: root.appendingPathComponent("shots/other.png"))
-        let (model, screen) = await openedModel()
+        let (model, screen, clock) = await openedModel()
         let card = try XCTUnwrap(model.presentation)
 
-        // Off the link, resting past the dwell but inside the grace.
         screen.link = nil
         move(model, screen, x: 25)
-        await settle(0.1)
+        await clock.advance(0.2)
         XCTAssertEqual(model.presentation, card, "the gap closed the card")
         screen.link = "shots/other.png"
         move(model, screen, x: 45)
-        await settle(0.12)
+        await clock.advance(0.09)
         XCTAssertEqual(model.presentation, card, "another link on the way took the card")
 
         XCTAssertTrue(model.pointerEntersCard(at: Self.inCard))
-        await settle(0.8)
+        await clock.advance(10)
+        await clock.advance(10)
         XCTAssertEqual(model.presentation, card, "the card closed with the pointer in it")
 
         // Out again: the same delay, then the link now under the pointer.
         XCTAssertFalse(model.pointerEntersCard(at: CGPoint(x: 50, y: 50)))
         move(model, screen, x: 45)
-        await settle(0.1)
-        XCTAssertEqual(model.presentation, card, "leaving the card closed it without a delay")
-        let next = await waitUntil(3) { model.presentation?.hit.link == "shots/other.png" }
+        await clock.advance(0.29)
+        XCTAssertEqual(model.presentation, card, "leaving the card closed it early")
+        await clock.advance(0.02)
+        XCTAssertNil(model.presentation, "the card outlived the delay")
+        await clock.advance(LinkHoverPreviewLayout.dwell)
+        let next = await waitUntil { model.presentation?.hit.link == "shots/other.png" }
         XCTAssertTrue(next)
     }
 
     func testBackOnTheLinkInsideTheGraceKeepsTheCard() async {
-        let (model, screen) = await openedModel()
+        let (model, screen, clock) = await openedModel()
         screen.link = nil
         move(model, screen, x: 25)
-        await settle(0.1)
+        await clock.advance(0.29)
         screen.link = Self.image
         move(model, screen, x: 1)
-        await settle(0.6)
+        await clock.advance(10)
         XCTAssertNotNil(model.presentation)
     }
 
     func testLeavingTheTerminalClosesAfterTheGrace() async {
-        let (model, _) = await openedModel()
+        let (model, _, clock) = await openedModel()
         model.pointerLeft()
-        await settle(0.1)
+        await clock.advance(0.29)
         XCTAssertNotNil(model.presentation)
-        let gone = await waitUntil(1) { model.presentation == nil }
-        XCTAssertTrue(gone)
+        await clock.advance(0.02)
+        XCTAssertNil(model.presentation)
     }
 
     /// Expanded, leaving the card starts nothing. Collapsed again, it does.
     func testExpandedIgnoresTheGrace() async {
-        let (model, screen) = await openedModel()
+        let (model, screen, clock) = await openedModel()
         _ = model.pointerEntersCard(at: Self.inCard)
         model.setExpanded(true, animated: false)
         screen.link = nil
         move(model, screen, x: 45)
         model.pointerLeft()
-        await settle(0.6)
+        await clock.advance(10)
         XCTAssertEqual(model.presentation?.expanded, true)
 
         model.setExpanded(false, animated: false)
-        await settle(0.6)
+        await clock.advance(10)
         XCTAssertEqual(model.presentation?.expanded, false, "it waits for the pointer to move")
         move(model, screen, x: 45)
-        let gone = await waitUntil(1) { model.presentation == nil }
-        XCTAssertTrue(gone)
+        await clock.advance(0.31)
+        XCTAssertNil(model.presentation)
+    }
+
+    // MARK: Pictures
+
+    /// Another terminal's hover, over and over, while a picture waits to be
+    /// decoded for the expanded card.
+    func testAnotherSurfacesHoverCannotReplaceTheFullPicture() async throws {
+        try Self.png(width: 2000, height: 1000).write(to: root.appendingPathComponent(Self.image))
+        let shared = LinkPreviewCheckQueue()
+        let model = makeModel(queue: shared)
+        let screen = Screen()
+        screen.link = Self.image
+        move(model, screen)
+        let shown = await waitUntil { model.presentation != nil }
+        XCTAssertTrue(shown)
+
+        let stall = DispatchSemaphore(value: 0)
+        async let stalled: Int? = shared.run { stall.wait(); return 1 }
+        await settle(0.1)
+        model.setExpanded(true, animated: false)
+        await settle(0.1)
+        async let other: Int? = shared.run { 2 }
+        await settle(0.1)
+        stall.signal()
+        _ = await (stalled, other)
+
+        let full = await waitUntil(3) {
+            guard case let .image(picture) = model.presentation?.content else { return false }
+            return picture.image.size.width == 2000
+        }
+        XCTAssertTrue(full, "the expanded card kept the small picture")
+    }
+
+    func testOnlyPageTitlesAreCachedAndOnlySoMany() async throws {
+        RecordingProtocol.image = try Self.png(width: 200, height: 100)
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [RecordingProtocol.self]
+        let loader = LinkPreviewLoader(configuration: config)
+
+        let image = URL(string: "https://example.com/a.png")!
+        for _ in 0..<2 {
+            guard case let .image(picture) = await loader.load(.image(image)) else { return XCTFail("no image") }
+            XCTAssertNotNil(picture.data)
+            XCTAssertNil(loader.cached(image))
+        }
+        XCTAssertEqual(RecordingProtocol.requests.count, 2, "an image is fetched for each card")
+
+        func page(_ i: Int) -> URL { URL(string: "https://example.com/\(i)")! }
+        for i in 0...LinkPreviewLoader.pageCap { _ = await loader.load(.web(page(i))) }
+        XCTAssertNil(loader.cached(page(0)), "the oldest goes")
+        XCTAssertEqual(loader.cached(page(1)), .page(title: "Stub", host: "example.com"))
+        XCTAssertEqual(loader.cached(page(LinkPreviewLoader.pageCap)), .page(title: "Stub", host: "example.com"))
+    }
+
+    func testAnExpandedPictureIsBoundedAndStillSharp() throws {
+        let cap = LinkPreviewLoader.decodedByteCap
+        for (size, bytes): (CGSize, CGFloat) in [
+            (CGSize(width: 4096, height: 16384), 4), (CGSize(width: 4096, height: 16384), 8),
+            (CGSize(width: 20000, height: 20000), 4), (CGSize(width: 1280, height: 60000), 4),
+        ] {
+            for full in [false, true] {
+                let scale = LinkPreviewLoader.scale(for: size, bytesPerPixel: bytes, full: full)
+                XCTAssertLessThanOrEqual(size.width * scale * size.height * scale * bytes, cap * 1.001, "\(size)")
+                XCTAssertLessThanOrEqual(max(size.width, size.height) * scale, 16384.5)
+            }
+        }
+        // Full-page screenshots, drawn in a 1200pt wide terminal.
+        func width(_ size: CGSize) -> CGFloat {
+            size.width * LinkPreviewLoader.scale(for: size, bytesPerPixel: 4, full: true)
+        }
+        XCTAssertEqual(width(CGSize(width: 1280, height: 8000)), 1280, "nothing lost")
+        XCTAssertGreaterThan(width(CGSize(width: 2560, height: 16000)), 1200 * 1.6)
+        XCTAssertGreaterThan(width(CGSize(width: 4096, height: 16384)), 1200 * 2)
+
+        // What a decode really takes, 8 and 16 bits a channel.
+        for depth in [8, 16] {
+            let url = root.appendingPathComponent("shots/huge-\(depth).png")
+            let size = CGSize(width: 2600, height: 10400)
+            try Self.png(width: 2600, height: 10400, depth: depth).write(to: url)
+            guard case let .image(card)? = LinkPreviewLoader.local(.image(url)) else { return XCTFail("no image") }
+            let full = try XCTUnwrap(LinkPreviewLoader.full(card, at: url))
+            XCTAssertEqual(full.pixelSize, size)
+            let cg = try XCTUnwrap(full.image.cgImage(forProposedRect: nil, context: nil, hints: nil))
+            XCTAssertLessThanOrEqual(CGFloat(cg.bytesPerRow * cg.height), cap * 1.02, "\(depth) bits")
+        }
     }
 
     // MARK: Sizes
@@ -537,7 +657,11 @@ final class LinkHoverPreviewTests: XCTestCase {
             styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         let host = NSHostingView(rootView: Ghostty.SurfaceWrapper(surfaceView: view).environmentObject(app))
-        window.contentView = host
+        // In a plain view, as the app mounts it.
+        let content = NSView(frame: NSRect(x: 0, y: 0, width: 1000, height: 700))
+        host.frame = content.bounds
+        content.addSubview(host)
+        window.contentView = content
         window.orderFront(nil)
         addTeardownBlock { @MainActor in window.close() }
         let laidOut = await waitUntil { view.window === window && view.frame.width == 1000 }
@@ -757,9 +881,36 @@ final class LinkHoverPreviewTests: XCTestCase {
         XCTAssertTrue(escaped, "Escape never reached the terminal")
     }
 
+    /// A panel over the terminal, as the overlay sidebar is.
+    private final class Panel: NSView {
+        var presses = 0
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+        override func mouseDown(with event: NSEvent) { presses += 1 }
+        override func rightMouseDown(with event: NSEvent) { presses += 1 }
+    }
+
+    func testAClickOnSomethingFloatingOverTheTerminalIsNotSwallowed() async throws {
+        let stage = try await makeStage()
+        // In the margin beside the expanded card.
+        let panel = Panel(frame: NSRect(x: 0, y: 0, width: 20, height: 200))
+        stage.window.contentView?.addSubview(panel)
+        for (down, up): (NSEvent.EventType, NSEvent.EventType) in [
+            (.leftMouseDown, .leftMouseUp), (.rightMouseDown, .rightMouseUp),
+        ] {
+            try await raiseCard(stage)
+            try await setExpanded(stage, true)
+            panel.presses = 0
+            let point = CGPoint(x: 10, y: 100)
+            XCTAssertTrue(stage.window.contentView?.hitTest(point) === panel, "setup")
+            try await click(stage, at: point, down, up)
+            XCTAssertEqual(panel.presses, 1, "the panel never got its click")
+            XCTAssertNil(stage.model.presentation, "a click off the card closes it")
+        }
+    }
+
     func testOpenButtonOpensTheTargetAndClosesTheCard() async throws {
-        let (model, _) = await openedModel()
-        var opened: [LinkPreviewTarget] = []
+        let (model, _, _) = await openedModel()
+        var opened: [LinkHoverPreviewModel.Hit] = []
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1000, height: 700),
             styleMask: [.titled], backing: .buffered, defer: false)
@@ -773,7 +924,8 @@ final class LinkHoverPreviewTests: XCTestCase {
         window.sendEvent(try mouseEvent(.leftMouseDown, at: point, in: window))
         window.sendEvent(try mouseEvent(.leftMouseUp, at: point, in: window))
         await settle(0.1)
-        XCTAssertEqual(opened, [.image(URL(fileURLWithPath: root.appendingPathComponent(Self.image).path))])
+        let image = URL(fileURLWithPath: root.appendingPathComponent(Self.image).path)
+        XCTAssertEqual(opened, [.init(link: Self.image, target: .image(image))])
         XCTAssertNil(model.presentation)
     }
 
@@ -800,7 +952,12 @@ private final class RecordingProtocol: URLProtocol {
     private static var seen: [String] = []
 
     static var requests: [String] { lock.withLock { seen } }
-    static func reset() { lock.withLock { seen = [] } }
+    static func reset() {
+        lock.withLock { seen = [] }
+        image = Data()
+    }
+    /// What a `.png` request gets.
+    static var image = Data()
 
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
@@ -810,7 +967,7 @@ private final class RecordingProtocol: URLProtocol {
         Self.lock.withLock { Self.seen.append(url.absoluteString) }
         let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: Data("<title>Stub</title>".utf8))
+        client?.urlProtocol(self, didLoad: url.pathExtension == "png" ? Self.image : Data("<title>Stub</title>".utf8))
         client?.urlProtocolDidFinishLoading(self)
     }
 
