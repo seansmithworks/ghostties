@@ -175,6 +175,9 @@ jobs:
 
       # PROBE ONLY, never for merge: do the app-hosted tests run on a runner
       # when the host is ad-hoc signed?
+      - name: The point script is in the app
+        run: ls -la "macos/build/Build/Products/Debug/"*.app/Contents/Resources/browser-point.js
+
       - name: Hosted tests (probe)
         working-directory: macos
         timeout-minutes: 30
