@@ -1,0 +1,36 @@
+# PROBE ONLY, never for merge: what can be proven without a Mac.
+name: Probe (Linux)
+on:
+  push:
+    branches: ["claude/ci-probe-linux"]
+concurrency:
+  group: probe-linux-${{ github.sha }}
+  cancel-in-progress: true
+jobs:
+  core:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift --version
+      - name: Core logic tests
+        run: |
+          mkdir -p /tmp/p/Sources/GhosttiesCore /tmp/p/Tests/GhosttiesCoreTests && cd /tmp/p
+          printf '%s\n' '// swift-tools-version:5.9' 'import PackageDescription' 'let package = Package(name: "p", targets: [.target(name: "GhosttiesCore"), .testTarget(name: "GhosttiesCoreTests", dependencies: ["GhosttiesCore"])])' > Package.swift
+          C=$GITHUB_WORKSPACE/cli
+          cp $C/Sources/GhosttiesCore/{SessionActivity,SessionCanvas,Point*}.swift Sources/GhosttiesCore/
+          cp $C/Tests/GhosttiesCoreTests/{SessionActivity,SessionCanvas,Point*}Tests.swift Tests/GhosttiesCoreTests/
+          swift test 2>&1 | tail -80
+          exit ${PIPESTATUS[0]}
+  point:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Point script in Chrome
+        run: node scripts/test-browser-point.mjs --shots /tmp/shots
+      - name: Pictures
+        if: always()
+        run: |
+          cd /tmp/shots
+          for f in *.png; do echo "@@BEGIN $f"; base64 -w 4000 "$f"; echo "@@END"; done
