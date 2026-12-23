@@ -181,6 +181,15 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p /tmp/Ghostty && touch /tmp/Ghostty/testing_config.ghostty
+          mkdir -p "$RUNNER_TEMP/out"
+          sudo DevToolsSecurity -enable || true
+          sudo lldb --batch \
+            -o 'process attach --name ghostty --waitfor' \
+            -o 'process handle SIGPIPE -n false -p true -s false' \
+            -o 'continue' \
+            -k 'thread list' -k 'bt 80' -k 'frame variable' -k 'kill' -k 'quit' \
+            > "$RUNNER_TEMP/out/lldb.txt" 2>&1 &
+          sleep 8
           xcodebuild test-without-building \
             -scheme Ghostties \
             -configuration Debug \
@@ -196,6 +205,7 @@ jobs:
         run: |
           xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/hosted.xcresult" > "$RUNNER_TEMP/summary.json" || true
           cat "$RUNNER_TEMP/summary.json" || true
+          tail -c 60000 "$RUNNER_TEMP/out/lldb.txt" || true
           ls -la ~/Library/Logs/DiagnosticReports 2>/dev/null || true
           mkdir -p "$RUNNER_TEMP/out" && cp "$RUNNER_TEMP"/summary.json "$RUNNER_TEMP"/hosted.log "$RUNNER_TEMP/out/" || true
           cp ~/Library/Logs/DiagnosticReports/* "$RUNNER_TEMP/out/" || true
