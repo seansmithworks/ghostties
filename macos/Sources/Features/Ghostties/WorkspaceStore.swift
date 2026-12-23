@@ -7,7 +7,7 @@ import GhosttiesCore
 ///
 /// Manages the global project list and session metadata shared across all windows.
 /// Per-window state (like which project is selected) lives in the view layer.
-/// Runtime session state (SurfaceView references) lives in SessionCoordinator.
+/// Runtime session state lives in SessionCoordinator, surfaces in TerminalSessionHost.
 @MainActor
 final class WorkspaceStore: ObservableObject {
     /// Shared instance used by all windows. Created once on first access.

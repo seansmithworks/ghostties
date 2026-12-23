@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import GhosttiesCore
 @testable import Ghostty
 
 /// D2: the fixture seeds the coordinator, so the Sessions tab (store cache)

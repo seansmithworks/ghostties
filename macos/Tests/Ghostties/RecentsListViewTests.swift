@@ -147,8 +147,8 @@ final class RecentsListViewTests: XCTestCase {
     /// The bug this whole rewrite exists to fix: a session whose surface
     /// already closed with a non-zero exit code must NOT count as Active.
     /// The OLD rule (`SessionIndicatorState != .inactive`) read `.error` as
-    /// "not inactive" even though `SessionCoordinator.handleSurfaceClose`
-    /// only sets `.error` AFTER removing the surface from `sessionTrees` —
+    /// "not inactive" even though `SessionCoordinator.terminalSurfacesEnded`
+    /// only sets `.error` AFTER removing the session's terminal —
     /// leaving a closed, errored session stuck in Active forever.
     /// `SessionStatus.isAlive` is `false` for `.error`, so `membership`
     /// correctly buckets it as Inactive/Archive instead.
@@ -316,7 +316,7 @@ final class RecentsListViewTests: XCTestCase {
     ///
     /// It must land in INACTIVE. This is the exact case that broke: under
     /// the OLD `hasLiveSurface(id:)`-based discriminator, a stopped session
-    /// has `sessionTrees[id] == nil` and `browserManagers[id] == nil`, so
+    /// has neither a terminal nor a browser, so
     /// `hasLiveSurface` returns `false` — the session would fail the
     /// Inactive membership test and fall through to Archive instead. The
     /// assertion below on `coordinator.sessionIdsStartedThisLaunch` (which
@@ -588,7 +588,7 @@ final class RecentsListViewTests: XCTestCase {
     ///
     /// Asserts on `coordinator.activeSessionId`, not on
     /// `focusAdjacentLiveSession`'s return value: `focusSession` bails via
-    /// `guard let tree = sessionTrees[id] else { return }` when the target
+    /// `guard let tree = terminals.trees[id] else { return }` when the target
     /// has no live surface, but the caller still returns the target
     /// non-nil, so the return value alone can't tell success from a no-op.
     @MainActor

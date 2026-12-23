@@ -1,4 +1,5 @@
 import XCTest
+import GhosttiesCore
 @testable import Ghostty
 
 /// Which surface an answer may reach, and that "sent" means a key was delivered.

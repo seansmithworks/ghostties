@@ -1,4 +1,5 @@
 import Testing
+import GhosttiesCore
 @testable import Ghostty
 
 /// Pure mapping coverage for `SessionIndicatorState.statusGlyphKind`

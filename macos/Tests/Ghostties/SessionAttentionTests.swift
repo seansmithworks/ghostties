@@ -1,4 +1,5 @@
 import XCTest
+import GhosttiesCore
 @testable import Ghostty
 
 /// The attention model behind "N need you": idle is NOT attention; a

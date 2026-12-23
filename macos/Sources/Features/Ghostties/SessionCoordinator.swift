@@ -1,26 +1,30 @@
 import AppKit
 import Combine
 import SwiftUI
-import GhosttyKit
 import GhosttiesCore
 import OSLog
 
-/// Bridges the SwiftUI sidebar to Ghostty's terminal surface system.
+/// Owns a window's sessions: which exist at runtime, which one is selected,
+/// and what each one's agent is doing.
 ///
-/// Sessions work like **vertical tabs**: each session owns a terminal surface tree
-/// (which may contain splits), and the sidebar switches which tree occupies the
-/// terminal area. Only one session is visible at a time. Background sessions keep
-/// their processes running — the coordinator holds strong references to their trees.
+/// A session is the agent's work, not a terminal. The work is described by
+/// `SessionActivity`; what the user sees of it is a view. The terminal view is
+/// `TerminalSessionHost`, which owns every Ghostty surface, so no terminal
+/// type appears in this file. The browser view is `BrowserSessionHost`, its twin.
 ///
-/// When the user creates splits via Ghostty shortcuts (Cmd+D), those splits live in
-/// the controller's `surfaceTree`. Before switching sessions, we snapshot the current
-/// tree back into `sessionTrees` so splits are preserved across switches.
+/// Sessions work like **vertical tabs**: only one is visible at a time, and
+/// selecting another in the sidebar switches the canvas to it. Background
+/// sessions keep their processes running — the host holds strong references to
+/// their surfaces. When the user creates splits via Ghostty shortcuts (Cmd+D),
+/// the host snapshots them before a switch so they are there on return.
 ///
 /// Each window gets its own coordinator instance, injected via `.environmentObject()`.
 /// The coordinator discovers its window controller lazily through the view hierarchy.
 @MainActor
 final class SessionCoordinator: ObservableObject {
-    private let ghostty: Ghostty.App?
+    /// The terminal view of this window's sessions.
+    let terminals: TerminalSessionHost
+
     /// Where the app-termination observer registers. Injectable so a test
     /// can post `willTerminate` without the real default center.
     private let notificationCenter: NotificationCenter
@@ -133,19 +137,20 @@ final class SessionCoordinator: ObservableObject {
         session.resume != nil ? .resume : .fresh
     }
 
-    /// Maps session IDs to their full split trees. Trees are kept alive here even
-    /// when not displayed — this preserves both the surfaces and any user-created
-    /// splits. The active session's tree may be stale (the controller owns the
-    /// live version); call `snapshotActiveTree()` to sync before reading.
-    private(set) var sessionTrees: [UUID: SplitTree<Ghostty.SurfaceView>] = [:]
+    /// The browser view of this window's sessions. A session has either a
+    /// terminal OR a browser of its own; a terminal's browser belongs to a
+    /// session paired with it (`pairedBrowserByTerminal`).
+    let browsers = BrowserSessionHost()
 
-    /// Browser tab managers for browser-kind sessions. A session is either in
-    /// sessionTrees (terminal) OR browserManagers (browser), never both.
-    private(set) var browserManagers: [UUID: BrowserTabManager] = [:]
+    var browserManagers: [UUID: BrowserTabManager] { browsers.managers }
+
+    /// What each thread with a browser was last showing. Not published: the
+    /// container is told when the selected thread's changes.
+    private var canvases = SessionCanvases()
 
     /// Every session ID that has ever had a live surface (terminal tree or
     /// browser manager) during this process's lifetime. Inserted into wherever
-    /// a `sessionTrees` or `browserManagers` entry is first established; never
+    /// a terminal or a browser is first established; never
     /// removed — not on close, not on `clearRuntime`, not on surface teardown.
     /// In-memory only, never persisted to `workspace.json`: it resets naturally
     /// on relaunch, which is the desired semantics. Distinguishes a
@@ -159,9 +164,6 @@ final class SessionCoordinator: ObservableObject {
     /// `CodexHookConfirmation` for why in-memory is sufficient (the hint is
     /// only meaningful for a session actively launching this run).
     private var codexSessionLaunchTimes: [UUID: Date] = [:]
-
-    /// Bridges CEF callbacks to the browser UI. Keyed by session ID.
-    private var browserBridges: [UUID: BrowserSessionBridge] = [:]
 
     /// Per-window runtime status. Views should prefer `WorkspaceStore.shared.globalStatuses`
     /// for cross-window visibility; this local copy is kept for backward compatibility.
@@ -183,30 +185,15 @@ final class SessionCoordinator: ObservableObject {
     /// project in the icon rail can restore the correct terminal session.
     private(set) var lastActiveSessionPerProject: [UUID: UUID] = [:]
 
-    /// Tracks when each session last produced output (title change as proxy).
-    /// Used with the activity threshold to distinguish active vs waiting.
-    private var lastOutputTimestamps: [UUID: ContinuousClock.Instant] = [:]
+    /// What each session's agent is doing. Not published: the 1Hz tick
+    /// compares the indicators it produces and publishes only a change.
+    private var activities: [UUID: SessionActivity] = [:]
 
-    /// Combine subscriptions for each session's root surface `$lastOutputDate`.
+    /// Combine subscriptions for each session's output signal.
     private var outputSubscriptions: [UUID: AnyCancellable] = [:]
-
-    /// Exit codes received from `GHOSTTY_ACTION_COMMAND_FINISHED` before the surface closes.
-    /// Keyed by surface ID (not session ID) since the notification targets a surface.
-    private var pendingExitCodes: [UUID: Int16] = [:]
 
     /// 1-second timer that triggers view re-evaluation for activity state transitions.
     private var activityTimer: Timer?
-
-    /// How long after the last output before a running session transitions from processing.
-    private static let activityThreshold: ContinuousClock.Duration = .seconds(2)
-
-    /// Whether each session is currently at a shell prompt (OSC 133;B received).
-    /// Reset to false on any output activity. Used to distinguish idle vs waiting.
-    private var isAtPrompt: [UUID: Bool] = [:]
-
-    /// The last surface title seen for each session. Used as a proxy for the last
-    /// terminal output line when detecting "needs attention" prompts.
-    private var lastSurfaceTitle: [UUID: String] = [:]
 
 #if DEBUG
     /// Test-only override for `isAgentKindSession`'s store lookup, so tests
@@ -239,7 +226,7 @@ final class SessionCoordinator: ObservableObject {
             return
         }
 #endif
-        terminalController?.window?.close()
+        windowClosing?.window?.close()
     }
 
     /// The `ClaudeStateStore` this coordinator reads/writes. Always
@@ -283,28 +270,14 @@ final class SessionCoordinator: ObservableObject {
     /// `nameSyncSubscriptions` above.
     static let nameSyncThrottle: TimeInterval = 5
 
-    /// When each session entered the processing state (continuous output).
-    /// Cleared when the session returns to a prompt. Used for long-running detection.
-    private var processingStartTimes: [UUID: ContinuousClock.Instant] = [:]
-
     /// Last-published indicator state snapshot per session. The activity timer
     /// compares against this cache and suppresses objectWillChange when nothing changed.
     private var cachedIndicatorStates: [UUID: SessionIndicatorState]? = nil
 
-    /// How long a session must be continuously processing before showing as long-running.
-    private static let longRunningThreshold: ContinuousClock.Duration = .seconds(1800)
-
-    /// Known prompt patterns for detecting "needs attention" state.
-    private static let promptPatterns: [String] = [
-        "\\[Y/n\\]", "\\[y/N\\]", "\\[yes/no\\]",
-        "Allow\\s", "Do you want", "Press Enter",
-        "Confirm", "approve", "permission",
-        "\\(y\\)", "\\(yes\\)",
-    ]
-
-    init(ghostty: Ghostty.App, notificationCenter: NotificationCenter = .default) {
-        self.ghostty = ghostty
+    init(terminals: TerminalSessionHost, notificationCenter: NotificationCenter = .default) {
+        self.terminals = terminals
         self.notificationCenter = notificationCenter
+        terminals.owner = self
         #if DEBUG
         // Before any session spawns, so restored terminals get the control
         // endpoint in their environment. Idempotent across windows. Never
@@ -325,17 +298,17 @@ final class SessionCoordinator: ObservableObject {
         #endif
         observeLifecycle()
         observeProjectRemoval()
-        observeCommandFinished()
-        observePromptReady()
+        terminals.startObserving()
         observeMenuBarFocus()
         startActivityTimer()
     }
 
     #if DEBUG
-    /// Testing stub — no GhosttyKit dependency, observers not started.
+    /// Testing stub — no Ghostty app, observers not started.
     init() {
-        self.ghostty = nil
+        self.terminals = TerminalSessionHost(ghostty: nil)
         self.notificationCenter = .default
+        terminals.owner = self
     }
     #endif
 
@@ -363,7 +336,7 @@ final class SessionCoordinator: ObservableObject {
             return createBrowserSession(session: session, template: template, project: project, activate: takesFocus, route: browserRoute)
         }
 
-        guard let ghosttyApp = ghostty?.app else { return false }
+        guard terminals.canOpen else { return false }
 
         // Register Ghostties' status hook with Codex on the first Codex
         // session launch. Cheap (one file read when already registered) and
@@ -445,42 +418,37 @@ final class SessionCoordinator: ObservableObject {
             return cmd // fallback: script write failed — Ghostty execs cmd directly (dies on exit)
         }()
 
-        var config = Ghostty.SurfaceConfiguration()
-        config.workingDirectory = template.workingDirectory ?? project.rootPath
-        config.command = CaptureFixture.isActive
-            ? Self.captureFixtureCommand(for: session.id)
-            : finalCommand
-        config.environmentVariables = Self.spawnEnvironment(
-            template: template,
-            taskFilePath: sourceTaskFilePath,
-            taskId: sourceTaskId,
-            extra: extraEnvironment,
-            sessionId: session.id,
-            browserControl: Self.browserControlForSpawn(),
-            openControl: Self.openControlForSpawn()
+        let launch = TerminalLaunch(
+            command: CaptureFixture.isActive
+                ? Self.captureFixtureCommand(for: session.id)
+                : finalCommand,
+            workingDirectory: template.workingDirectory ?? project.rootPath,
+            environment: Self.spawnEnvironment(
+                template: template,
+                taskFilePath: sourceTaskFilePath,
+                taskId: sourceTaskId,
+                extra: extraEnvironment,
+                sessionId: session.id,
+                browserControl: Self.browserControlForSpawn(),
+                openControl: Self.openControlForSpawn()
+            )
         )
 
         #if DEBUG
         if CaptureFixture.isActive {
             CaptureFixture.logDispatch(
                 project: project.name,
-                cwd: config.workingDirectory ?? project.rootPath,
+                cwd: launch.workingDirectory,
                 command: resolvedCommand,
                 template: template.id.uuidString
             )
         }
         #endif
 
-        let newView = Ghostty.SurfaceView(ghosttyApp, baseConfig: config)
-        let newTree = SplitTree(view: newView)
-
-        // Snapshot the outgoing session's tree (captures any user-created splits).
-        if takesFocus { snapshotActiveTree() }
-
-        sessionTrees[session.id] = newTree
+        guard let signals = terminals.open(launch, for: session.id, replacingActive: takesFocus) else { return false }
         sessionIdsStartedThisLaunch.insert(session.id)
         setStatus(.running, for: session.id)
-        subscribeToOutput(surface: newView, sessionId: session.id)
+        subscribe(to: signals, sessionId: session.id)
         if takesFocus {
             noteSelectionCause(.newTab, for: session.id)
             activeSessionId = session.id
@@ -516,7 +484,7 @@ final class SessionCoordinator: ObservableObject {
         // stay where they are.
         if takesFocus {
             syncBrowserPanelToActiveSession()
-            showSession(newTree, focusView: newView)
+            terminals.show(sessionId: session.id)
         }
 
         // Sidebar smart-sections (plan unit 4): session creation / relaunch is a
@@ -674,32 +642,18 @@ final class SessionCoordinator: ObservableObject {
         activate: Bool = true,
         route: BrowserEntryRoute
     ) -> Bool {
-        CEFBridgeManager.initializeIfNeeded()
-        guard CEFBridgeManager.isInitialized else { return false }
+        guard browsers.startIfNeeded() else { return false }
 
-        let manager = BrowserTabManager()
-        let tab = manager.createTab(url: startURL)
-
-        let browserView = CEFBrowserView(frame: NSRect(x: 0, y: 0, width: 800, height: 600),
-                                         url: tab.url)
-        manager.registerBrowserView(browserView, for: tab.id)
-
-        let bridge = BrowserSessionBridge(
-            sessionId: session.id,
-            tabManager: manager
-        )
-        browserView.delegate = bridge
-        bridge.onCloseRequested = { [weak self] tabId in
+        let manager = browsers.make(url: startURL, for: session.id) { [weak self] tabId in
             self?.closeBrowserTab(sessionId: session.id, tabId: tabId)
         }
-        browserBridges[session.id] = bridge
 
         if activate {
-            snapshotActiveTree()
+            terminals.snapshotActiveTree()
             noteTerminalBehindBrowser()
         }
 
-        browserManagers[session.id] = manager
+        browsers.adopt(manager, for: session.id)
         sessionIdsStartedThisLaunch.insert(session.id)
         setStatus(.running, for: session.id)
         if activate {
@@ -766,7 +720,7 @@ final class SessionCoordinator: ObservableObject {
             server?.stop()
             return false
         }
-        if let server { localContentServers[session.id] = [server] }
+        if let server { browsers.contentServers[session.id] = [server] }
         return true
     }
 
@@ -786,19 +740,10 @@ final class SessionCoordinator: ObservableObject {
         #endif
     }
 
-    /// Opens a new tab in `manager`'s browser and makes it the active one
-    /// (unless `select` is false: a Cmd-clicked link's background tab).
-    /// Every new-tab entry point (Cmd+T in the browser, the tab bar's +) goes
-    /// through here, so a tab always has a page view behind it.
+    /// Opens a new tab in `manager`'s browser (`BrowserSessionHost.addTab`).
     @discardableResult
     func addBrowserTab(to manager: BrowserTabManager, url: String = "about:blank", select: Bool = true) -> BrowserTabManager.Tab? {
-        guard let bridge = bridge(for: manager) else { return nil }
-        let tab = manager.createTab(url: url)
-        let view = CEFBrowserView(frame: NSRect(x: 0, y: 0, width: 800, height: 600), url: url)
-        view.delegate = bridge
-        manager.registerBrowserView(view, for: tab.id)
-        if select { manager.switchTab(id: tab.id) }
-        return tab
+        browsers.addTab(to: manager, url: url, select: select)
     }
 
     /// A browser tab closed from outside the app (an agent, or the page
@@ -822,14 +767,8 @@ final class SessionCoordinator: ObservableObject {
 
     /// Whether `id` is a live terminal session in this window.
     func ownsTerminalSession(_ id: UUID) -> Bool {
-        sessionTrees[id] != nil
+        terminals.trees[id] != nil
     }
-
-    /// Folders being served to agent-opened browsers (`gt browser open
-    /// <path>`, a clicked file), by browser session. Runtime only. Each lives
-    /// as long as its browser, since any of its tabs (or their history) may
-    /// still show it, and is stopped when the browser session closes.
-    var localContentServers: [UUID: [LocalContentServer]] = [:]
 
     /// The browser `gt browser open` just opened or navigated.
     struct AgentBrowserOpened {
@@ -878,7 +817,7 @@ final class SessionCoordinator: ObservableObject {
             case .failure(let refusal): return .failed(.json(403, ["error": refusal.message]))
             }
             let root = plan.root.resolvingSymlinksInPath().standardizedFileURL
-            if let running = pairedBrowserByTerminal[sessionId].flatMap({ localContentServers[$0] })?.first(where: { $0.root == root }) {
+            if let running = pairedBrowserByTerminal[sessionId].flatMap({ browsers.contentServers[$0] })?.first(where: { $0.root == root }) {
                 url = running.url(for: plan.entry)
             } else {
                 let candidate = LocalContentServer(root: plan.root)
@@ -933,8 +872,9 @@ final class SessionCoordinator: ObservableObject {
             browserId = session.id
             NSLog("[BrowserAgent] opened browser session %@ for terminal %@", session.id.uuidString, sessionId.uuidString)
         }
+        canvases[sessionId] = canvases[sessionId].revealingBrowser
         syncBrowserPanelToActiveSession()
-        if let server { localContentServers[browserId, default: []].append(server) }
+        if let server { browsers.contentServers[browserId, default: []].append(server) }
         let shownName = sessionStore.sessions.first(where: { $0.id == browserId })?.name ?? AgentTemplate.browser.name
         return .opened(AgentBrowserOpened(
             manager: manager, browserId: browserId, name: shownName,
@@ -949,8 +889,8 @@ final class SessionCoordinator: ObservableObject {
     /// caller keeps its own path.
     func showPairedBrowserForActiveTerminal() -> Bool {
         guard let id = activeSessionId, ownsTerminalSession(id) else { return false }
-        if let pairedId = pairedBrowserByTerminal[id], browserManagers[pairedId] != nil {
-            syncBrowserPanelToActiveSession()
+        if hasPairedBrowser(id) {
+            setCanvas(canvases[id].revealingBrowser, for: id)
         } else {
             if case .failed(let response) = openAgentBrowserTarget(sessionId: id, target: .url(Self.defaultBrowserStartURL)) {
                 NSLog("[Browser] Cmd+B could not open the thread's browser: %@", String(describing: response))
@@ -1039,8 +979,8 @@ final class SessionCoordinator: ObservableObject {
         else {
             return .json(504, ["error": "the browser did not report its DevTools target"])
         }
-        if let browserId = browserManagers.first(where: { $0.value === manager })?.key {
-            devToolsTargetByBrowser[browserId] = targetId
+        if let browserId = browsers.sessionId(of: manager) {
+            browsers.devToolsTargets[browserId] = targetId
         }
         return .json(200, [
             "endpoint": endpoint,
@@ -1057,7 +997,7 @@ final class SessionCoordinator: ObservableObject {
 
     /// Returns the bridge for a given browser tab manager, if one exists.
     func bridge(for manager: BrowserTabManager) -> BrowserSessionBridge? {
-        browserBridges.values.first { $0.tabManager === manager }
+        browsers.bridge(for: manager)
     }
 
     /// Show the given browser manager's content in the workspace container,
@@ -1067,20 +1007,21 @@ final class SessionCoordinator: ObservableObject {
     }
 
     private func showBrowserInContainer(_ manager: BrowserTabManager, presentation: BrowserPresentation) {
-        shownBrowserSessionId = browserManagers.first { $0.value === manager }?.key
+        shownBrowserSessionId = browsers.sessionId(of: manager)
         shownBrowserPresentation = presentation
         guard let container = containerView as? WorkspaceViewContainer else { return }
         container.showBrowserContent(
             manager,
-            bridge: browserBridges.values.first { $0.tabManager === manager },
+            bridge: browsers.bridge(for: manager),
             presentation: presentation
         )
     }
 
     /// The one rule for what the container shows, derived from the active
-    /// session: a standalone browser row shows itself; a terminal shows its
-    /// paired browser (`gt browser open`) if it has one; anything else shows
-    /// the terminal alone. Call after every change to `activeSessionId`.
+    /// session: a standalone browser row shows itself; a terminal with a
+    /// paired browser (`gt browser open`) shows what it was last showing
+    /// (`SessionCanvas`); anything else shows the terminal alone. Call after
+    /// every change to `activeSessionId`.
     func syncBrowserPanelToActiveSession() {
         guard let id = activeSessionId else {
             showTerminalInContainer()
@@ -1090,9 +1031,61 @@ final class SessionCoordinator: ObservableObject {
             let made = sessionStore.sessions.first { $0.id == id }?.browserPresentation
             showBrowserInContainer(manager, route: .browserRow(created: made))
         } else if let pairedId = pairedBrowserByTerminal[id], let manager = browserManagers[pairedId] {
-            showBrowserInContainer(manager, route: .terminalRowWithPairedBrowser)
+            if let presentation = BrowserPresentation(canvases[id]) {
+                showBrowserInContainer(manager, presentation: presentation)
+            } else {
+                showTerminalInContainer()
+            }
         } else {
             showTerminalInContainer()
+        }
+    }
+
+    // MARK: - A thread's canvas
+
+    /// Whether the terminal thread `id` has a browser.
+    private func hasPairedBrowser(_ id: UUID) -> Bool {
+        pairedBrowserByTerminal[id].map(isSessionBrowser) ?? false
+    }
+
+    /// What the thread `id` shows. Its terminal alone until it has a browser.
+    func canvas(for id: UUID) -> SessionCanvas {
+        hasPairedBrowser(id) ? canvases[id] : .terminal
+    }
+
+    /// The selected session, when it is a terminal thread with a browser and
+    /// so has a canvas to change. Nil for a browser that is its own session.
+    var activeThreadWithBrowser: UUID? {
+        activeSessionId.flatMap { hasPairedBrowser($0) ? $0 : nil }
+    }
+
+    /// Puts `canvas` up for the thread `id`, now if it is selected and when
+    /// it next is otherwise. A browser that takes the whole canvas takes the
+    /// keys; the container hands them back when it leaves.
+    func setCanvas(_ canvas: SessionCanvas, for id: UUID) {
+        guard hasPairedBrowser(id) else { return }
+        canvases[id] = canvas
+        guard id == activeSessionId else { return }
+        syncBrowserPanelToActiveSession()
+        if canvas == .browser {
+            (containerView as? WorkspaceViewContainer)?.focusBrowserPage()
+        }
+    }
+
+    /// Selects the thread `id` with its terminal on the canvas, for "Answer
+    /// in terminal": a browser filling the canvas moves beside it.
+    func focusTerminal(id: UUID) {
+        if canvas(for: id) == .browser { canvases[id] = .both }
+        focusSession(id: id)
+    }
+
+    /// Puts the selected thread's terminal in its card, and the keys in the
+    /// view its canvas shows: never in a terminal its browser covers.
+    private func presentTerminal(_ tree: TerminalSessionHost.Tree, of id: UUID) {
+        let browserHasCanvas = canvas(for: id) == .browser
+        terminals.show(tree, takingKeys: !browserHasCanvas)
+        if browserHasCanvas {
+            (containerView as? WorkspaceViewContainer)?.focusBrowserPage()
         }
     }
 
@@ -1119,10 +1112,6 @@ final class SessionCoordinator: ObservableObject {
     @Published private(set) var pairedBrowserByTerminal: [UUID: UUID] = [:]
 
     #if DEBUG
-    /// Browser session -> its page's DevTools target id, as `gt browser
-    /// open` reported it. Runtime only, like the pairing.
-    private var devToolsTargetByBrowser: [UUID: String] = [:]
-
     /// DevTools targets an agent is attached to through the gateway right
     /// now (`BrowserAgentAttachments.drivenTargets`).
     @Published private(set) var agentAttachedTargets: Set<String> = []
@@ -1137,7 +1126,7 @@ final class SessionCoordinator: ObservableObject {
     /// while a gateway client is attached to the browser's page. Nil when no
     /// client is attached, or the browser has no paired terminal to name.
     func agentDriver(ofBrowser browserId: UUID) -> AgentSession? {
-        guard let target = devToolsTargetByBrowser[browserId], agentAttachedTargets.contains(target),
+        guard let target = browsers.devToolsTargets[browserId], agentAttachedTargets.contains(target),
               let terminal = pairedBrowserByTerminal.first(where: { $0.value == browserId })?.key
         else { return nil }
         return sessionStore.sessions.first { $0.id == terminal }
@@ -1161,7 +1150,7 @@ final class SessionCoordinator: ObservableObject {
         // Browser session path.
         if let manager = browserManagers[id] {
             isHistoryPresented = false
-            snapshotActiveTree()
+            terminals.snapshotActiveTree()
             noteTerminalBehindBrowser()
             activeSessionId = id
             let record = sessionStore.sessions.first { $0.id == id }
@@ -1178,16 +1167,16 @@ final class SessionCoordinator: ObservableObject {
             return
         }
 
-        guard let tree = sessionTrees[id] else { return }
+        guard let tree = terminals.trees[id] else { return }
 
         isHistoryPresented = false
 
         // Snapshot the outgoing session's tree first.
-        snapshotActiveTree()
+        terminals.snapshotActiveTree()
 
         activeSessionId = id
         syncBrowserPanelToActiveSession()
-        showSession(tree, focusView: tree.first)
+        presentTerminal(tree, of: id)
 
         // Record this session as the last active one for its project.
         if let session = sessionStore.sessions.first(where: { $0.id == id }) {
@@ -1207,7 +1196,7 @@ final class SessionCoordinator: ObservableObject {
 
     /// Call before the selection moves to a browser.
     private func noteTerminalBehindBrowser() {
-        if let current = activeSessionId, sessionTrees[current] != nil {
+        if let current = activeSessionId, ownsTerminalSession(current) {
             terminalBehindBrowserId = current
         }
     }
@@ -1225,8 +1214,8 @@ final class SessionCoordinator: ObservableObject {
             records.first { $0.id == id }?.lastActiveAt ?? .distantPast
         }
         let projectId = records.first { $0.id == browserId }?.projectId
-        let running = sessionTrees.keys.filter { statuses[$0] == .running }
-        let covered = terminalBehindBrowserId.flatMap { sessionTrees[$0] != nil ? $0 : nil }
+        let running = terminals.trees.keys.filter { statuses[$0] == .running }
+        let covered = terminalBehindBrowserId.flatMap { ownsTerminalSession($0) ? $0 : nil }
         let next = covered
             ?? running
                 .filter { id in records.first { $0.id == id }?.projectId == projectId }
@@ -1298,14 +1287,12 @@ final class SessionCoordinator: ObservableObject {
         //    new Claude session rather than recycling an existing shell).
         if !forceSpawn {
             if let lastId = lastActiveSessionPerProject[project.id],
-               sessionTrees[lastId] != nil || browserManagers[lastId] != nil {
+               hasLiveSurface(id: lastId) {
                 focusSession(id: lastId)
                 return
             }
             let projectSessions = store.sessions(for: project.id)
-            if let running = projectSessions.first(where: {
-                sessionTrees[$0.id] != nil || browserManagers[$0.id] != nil
-            }) {
+            if let running = projectSessions.first(where: { hasLiveSurface(id: $0.id) }) {
                 focusSession(id: running.id)
                 return
             }
@@ -1369,16 +1356,14 @@ final class SessionCoordinator: ObservableObject {
     func focusLastSession(forProject projectId: UUID) {
         // Try the remembered session first.
         if let lastId = lastActiveSessionPerProject[projectId],
-           sessionTrees[lastId] != nil || browserManagers[lastId] != nil {
+           hasLiveSurface(id: lastId) {
             focusSession(id: lastId)
             return
         }
 
         // Fall back to the first running session in this project.
         let projectSessions = WorkspaceStore.shared.sessions(for: projectId)
-        if let running = projectSessions.first(where: {
-            sessionTrees[$0.id] != nil || browserManagers[$0.id] != nil
-        }) {
+        if let running = projectSessions.first(where: { hasLiveSurface(id: $0.id) }) {
             focusSession(id: running.id)
         }
     }
@@ -1387,32 +1372,34 @@ final class SessionCoordinator: ObservableObject {
 
     /// Check if a session has a live surface.
     func isRunning(id: UUID) -> Bool {
-        (sessionTrees[id] != nil || browserManagers[id] != nil) && statuses[id] == .running
+        hasLiveSurface(id: id) && statuses[id] == .running
     }
 
-    /// Whether a session has a live surface tree or browser manager, regardless
+    /// Whether a session has a live view, a terminal or a browser, regardless
     /// of its running/completed/exited/killed status. Broader than `isRunning`
     /// on purpose — used for Cmd+Shift+[/] session cycling so the list matches
     /// what the sidebar actually shows (browser-tab mental model), not just
     /// currently-running processes. Do not use in place of `isRunning`; other
     /// call sites depend on its stricter running-only semantics.
     func hasLiveSurface(id: UUID) -> Bool {
-        sessionTrees[id] != nil || browserManagers[id] != nil
+        ownsTerminalSession(id) || isSessionBrowser(id)
     }
 
-    /// The surface an inline Approve/Deny names as its target: the session's
-    /// only pane. Nil when the session is split (nothing maps Claude's state
-    /// to a pane, so the answer would be a guess) or has no surface; the row
-    /// then offers "Answer in terminal" instead.
+    /// Whether any session in this window still has a view.
+    private var hasAnyLiveSurface: Bool {
+        !terminals.trees.isEmpty || !browserManagers.isEmpty
+    }
+
+    /// The surface an inline Approve/Deny names as its target, or nil when
+    /// there is no single one to name (`TerminalSessionHost`).
     func approvalSurfaceId(forSession id: UUID) -> UUID? {
-        guard let tree = liveTree(for: id) else { return nil }
-        return ApprovalSurfaceResolver.surface(among: tree.map(\.id))
+        terminals.approvalSurfaceId(for: id)
     }
 
     /// Whether the session has more than one pane, so an inline answer has no
     /// single surface to go to.
     func isSplit(session id: UUID) -> Bool {
-        (liveTree(for: id)?.map(\.id).count ?? 0) > 1
+        terminals.isSplit(id)
     }
 
     /// What a sidebar row passes to `SessionRowPrompt.make`: false for a split
@@ -1421,36 +1408,10 @@ final class SessionCoordinator: ObservableObject {
         !isSplit(session: id)
     }
 
-    /// The session's current tree. `sessionTrees` is stale for the ACTIVE
-    /// session (the controller owns its live tree and splits made there are
-    /// copied back only on a switch), so the active one reads the controller.
-    /// Every approvals read goes through here: one source.
-    private func liveTree(for id: UUID) -> SplitTree<Ghostty.SurfaceView>? {
-        guard let stored = sessionTrees[id] else { return nil }
-        guard id == activeSessionId else { return stored }
-#if DEBUG
-        if let liveActiveTreeForTesting { return liveActiveTreeForTesting }
-#endif
-        return terminalController?.surfaceTree ?? stored
-    }
-
-#if DEBUG
-    /// Test-only: stands in for the window controller's live tree, which
-    /// needs a window. nil in production.
-    var liveActiveTreeForTesting: SplitTree<Ghostty.SurfaceView>?
-
-    /// Test-only: a stored (possibly stale) tree for a session.
-    func seedSessionTreeForTesting(id: UUID, tree: SplitTree<Ghostty.SurfaceView>) {
-        sessionTrees[id] = tree
-    }
-#endif
-
-    /// Sends an Approve/Deny answer to the one surface with this id. The
-    /// responder has already proven it is the answering session's own pane.
-    /// Returns whether the keys reached a live surface.
+    /// Sends an Approve/Deny answer to the one surface with this id. Returns
+    /// whether the keys reached a live surface.
     func sendApproval(_ decision: ApprovalDecision, toSurface surfaceId: UUID) -> Bool {
-        let view = sessionTrees.keys.lazy.compactMap { self.liveTree(for: $0)?.first(where: { $0.id == surfaceId }) }.first
-        return ApprovalKeys.deliver(decision, to: view?.surfaceModel)
+        terminals.sendApproval(decision, toSurface: surfaceId)
     }
 
     /// Focuses the next/previous session in `sessions` relative to
@@ -1478,17 +1439,14 @@ final class SessionCoordinator: ObservableObject {
     /// Close a session's surface tree. All processes in the tree are terminated.
     func closeSession(id: UUID) {
         // Browser session path.
-        if let manager = browserManagers[id] {
+        if isSessionBrowser(id) {
             let closingProjectId = sessionRecordStore.sessions.first { $0.id == id }?.projectId
-            manager.closeAllTabs()
-            browserManagers.removeValue(forKey: id)
-            browserBridges.removeValue(forKey: id)
+            browsers.close(id)
             let pairedTerminal = PairedBrowserRows.rowId(for: id, pairedBrowsers: pairedBrowserByTerminal)
             pairedBrowserByTerminal = pairedBrowserByTerminal.filter { $0.value != id }
-            localContentServers.removeValue(forKey: id)?.forEach { $0.stop() }
+            canvases.forget(pairedTerminal)
             setStatus(.killed, for: id)
             #if DEBUG
-            devToolsTargetByBrowser.removeValue(forKey: id)
             NSLog("[BrowserAgent] closed browser session %@", id.uuidString)
             #endif
             if activeSessionId == id {
@@ -1500,10 +1458,8 @@ final class SessionCoordinator: ObservableObject {
             return
         }
 
-        guard let tree = sessionTrees[id] else { return }
-
         // Remove from our tracking first, then close surfaces via the controller.
-        sessionTrees.removeValue(forKey: id)
+        guard let tree = terminals.remove(id) else { return }
         outputSubscriptions.removeValue(forKey: id)
         cancelTerminalSync(for: id)
         setStatus(.killed, for: id)
@@ -1516,11 +1472,7 @@ final class SessionCoordinator: ObservableObject {
             switchToNextSession()
         }
 
-        // Tell Ghostty to close each surface in the tree (kills processes).
-        guard let controller = terminalController else { return }
-        for surface in tree {
-            controller.closeSurface(surface, withConfirmation: false)
-        }
+        terminals.closeSurfaces(in: tree)
     }
 
     /// A paired browser has no sidebar row of its own, so it must not outlive
@@ -1528,6 +1480,7 @@ final class SessionCoordinator: ObservableObject {
     /// terminal's own close already asked.
     private func closePairedBrowser(ofTerminal id: UUID) {
         guard let browserId = pairedBrowserByTerminal.removeValue(forKey: id) else { return }
+        canvases.forget(id)
         if browserManagers[browserId] != nil {
             closeSession(id: browserId)
         }
@@ -1549,7 +1502,7 @@ final class SessionCoordinator: ObservableObject {
             // Nothing to close, and nothing live left in this window — browser
             // convention: ⌘W then closes the window. If live sessions DO exist but
             // none is active, stay a no-op rather than closing out from under them.
-            if sessionTrees.isEmpty && browserManagers.isEmpty {
+            if !hasAnyLiveSurface {
                 closeWindow()
             }
             return
@@ -1567,19 +1520,20 @@ final class SessionCoordinator: ObservableObject {
 
         func performClose() {
             closeSession(id: id)
-            if sessionTrees.isEmpty && browserManagers.isEmpty {
+            if !hasAnyLiveSurface {
                 closeWindow()
             }
         }
 
-        guard isActive, let controller = terminalController else {
+        guard isActive, let window = windowClosing else {
             performClose()
             return
         }
 
-        controller.confirmClose(
+        window.confirmClose(
             messageText: "Close Session?",
-            informativeText: "This session is still active. Closing it will stop the running process."
+            informativeText: "This session is still active. Closing it will stop the running process.",
+            confirmButtonTitle: "Close"
         ) {
             performClose()
         }
@@ -1607,11 +1561,11 @@ final class SessionCoordinator: ObservableObject {
             return
         }
 #endif
-        guard let controller = terminalController else {
+        guard let window = windowClosing else {
             closeSession(id: id)
             return
         }
-        controller.confirmClose(
+        window.confirmClose(
             messageText: messageText,
             informativeText: informativeText,
             confirmButtonTitle: "Close Browser",
@@ -1622,16 +1576,11 @@ final class SessionCoordinator: ObservableObject {
     /// Clean up runtime state for a session (after removing from the store).
     func clearRuntime(id: UUID) {
         sessionPopover.model.forget(id)
-        sessionTrees.removeValue(forKey: id)
-        browserManagers.removeValue(forKey: id)
-        browserBridges.removeValue(forKey: id)
-        localContentServers.removeValue(forKey: id)?.forEach { $0.stop() }
+        terminals.remove(id)
+        browsers.forget(id)
         statuses.removeValue(forKey: id)
         outputSubscriptions.removeValue(forKey: id)
-        lastOutputTimestamps.removeValue(forKey: id)
-        isAtPrompt.removeValue(forKey: id)
-        processingStartTimes.removeValue(forKey: id)
-        lastSurfaceTitle.removeValue(forKey: id)
+        activities.removeValue(forKey: id)
         cancelTerminalSync(for: id)
         WorkspaceStore.shared.removeSessionStatus(id: id)
         WorkspaceStore.shared.removeIndicatorState(id: id)
@@ -1639,47 +1588,19 @@ final class SessionCoordinator: ObservableObject {
 
     // MARK: - Private
 
-    /// Discovers the terminal controller through the view hierarchy.
-    private var terminalController: BaseTerminalController? {
-        containerView?.window?.windowController as? BaseTerminalController
-    }
-
-    /// Snapshot the active session's current tree from the controller.
-    ///
-    /// The controller owns the live tree (including any splits the user created
-    /// via Ghostty shortcuts). We must capture it before every switch so that
-    /// returning to this session restores the user's split layout.
-    private func snapshotActiveTree() {
-        guard let currentId = activeSessionId,
-              let controller = terminalController,
-              sessionTrees[currentId] != nil else { return }
-        sessionTrees[currentId] = controller.surfaceTree
-    }
-
-    /// Replace the terminal area with a session's full split tree.
-    ///
-    /// Uses `replaceSurfaceTree` (the canonical safe setter) instead of direct
-    /// `surfaceTree` assignment to avoid bypassing undo registration.
-    /// We pass `undoAction: nil` because session switching is a sidebar navigation
-    /// action, not an undoable edit.
-    private func showSession(_ tree: SplitTree<Ghostty.SurfaceView>, focusView: Ghostty.SurfaceView?) {
-        guard let controller = terminalController else { return }
-        let oldFocused = controller.focusedSurface
-
-        controller.replaceSurfaceTree(
-            tree,
-            moveFocusTo: focusView,
-            moveFocusFrom: oldFocused
-        )
+    /// The workspace window's close confirmation, found through the view
+    /// hierarchy.
+    private var windowClosing: (any WorkspaceWindowClosing)? {
+        containerView?.window?.windowController as? any WorkspaceWindowClosing
     }
 
     /// Switch to the next available running session, or show nothing.
     private func switchToNextSession() {
         // Try terminal sessions first.
-        if let (nextId, nextTree) = sessionTrees.first(where: { statuses[$0.key] == .running }) {
+        if let nextId = terminals.trees.keys.first(where: { statuses[$0] == .running }) {
             activeSessionId = nextId
             syncBrowserPanelToActiveSession()
-            showSession(nextTree, focusView: nextTree.first)
+            if let tree = terminals.trees[nextId] { presentTerminal(tree, of: nextId) }
             return
         }
         // Try browser sessions.
@@ -1702,7 +1623,7 @@ final class SessionCoordinator: ObservableObject {
     private func switchAfterClosingActiveBrowser(projectId: UUID?, pairedTerminal: UUID? = nil) {
         let records = sessionRecordStore.sessions
         func isRunning(_ id: UUID) -> Bool {
-            statuses[id] == .running && (sessionTrees[id] != nil || browserManagers[id] != nil)
+            statuses[id] == .running && hasLiveSurface(id: id)
         }
         func lastActive(_ id: UUID) -> Date {
             records.first { $0.id == id }?.lastActiveAt ?? .distantPast
@@ -1712,13 +1633,13 @@ final class SessionCoordinator: ObservableObject {
         }
 
         let hidden = Set(pairedBrowserByTerminal.values)
-        let ownTerminal = pairedTerminal.flatMap { isRunning($0) && sessionTrees[$0] != nil ? $0 : nil }
-        let sameProjectTerminal = sessionTrees.keys
+        let ownTerminal = pairedTerminal.flatMap { isRunning($0) && ownsTerminalSession($0) ? $0 : nil }
+        let sameProjectTerminal = terminals.trees.keys
             .filter { isRunning($0) && project($0) == projectId && projectId != nil }
             .max { lastActive($0) < lastActive($1) }
         let nextId = ownTerminal
             ?? sameProjectTerminal
-            ?? Set(sessionTrees.keys).union(browserManagers.keys)
+            ?? Set(terminals.trees.keys).union(browserManagers.keys)
                 .filter { isRunning($0) && !hidden.contains($0) }
                 .max { lastActive($0) < lastActive($1) }
 
@@ -1729,9 +1650,7 @@ final class SessionCoordinator: ObservableObject {
         }
         activeSessionId = nextId
         syncBrowserPanelToActiveSession()
-        if let nextTree = sessionTrees[nextId] {
-            showSession(nextTree, focusView: nextTree.first)
-        }
+        if let tree = terminals.trees[nextId] { presentTerminal(tree, of: nextId) }
     }
 
     /// The store session records are read from. `.shared` in production.
@@ -1748,7 +1667,7 @@ final class SessionCoordinator: ObservableObject {
     func closeAllSessions(forProject projectId: UUID) {
         let projectSessions = WorkspaceStore.shared.sessions.filter { $0.projectId == projectId }
         for session in projectSessions {
-            if sessionTrees[session.id] != nil || browserManagers[session.id] != nil {
+            if hasLiveSurface(id: session.id) {
                 closeSession(id: session.id)
             }
             clearRuntime(id: session.id)
@@ -1812,7 +1731,8 @@ final class SessionCoordinator: ObservableObject {
         if let focus { focus(selected.id) } else { focusSession(id: selected.id) }
     }
 
-    /// Observe Ghostty surface close notifications to track session lifecycle.
+    /// Observe app termination, which closes every session without the user
+    /// having closed any.
     private func observeLifecycle() {
         notificationCenter.addObserver(
             self,
@@ -1820,76 +1740,13 @@ final class SessionCoordinator: ObservableObject {
             name: NSApplication.willTerminateNotification,
             object: nil
         )
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(surfaceDidClose(_:)),
-            name: Ghostty.Notification.ghosttyCloseSurface,
-            object: nil
-        )
-    }
-
-    @objc private func surfaceDidClose(_ notification: Notification) {
-        // Defer processing by one run-loop tick. BaseTerminalController also observes
-        // ghosttyCloseSurface and updates the live surfaceTree synchronously, but
-        // NotificationCenter delivery order depends on registration order and is not
-        // guaranteed. By dispatching async we ensure the controller has already
-        // removed the closed surface before we snapshot its tree.
-        DispatchQueue.main.async { [weak self] in
-            self?.handleSurfaceClose(notification)
-        }
-    }
-
-    private func handleSurfaceClose(_ notification: Notification) {
-        guard let closedSurface = notification.object as? Ghostty.SurfaceView else { return }
-
-        // Find which session owns this surface by scanning all stored trees.
-        guard let sessionId = sessionId(for: closedSurface) else { return }
-
-        let processAlive = notification.userInfo?["process_alive"] as? Bool ?? false
-
-        // Resolve the exit status using cached exit codes from COMMAND_FINISHED.
-        let exitStatus: SessionStatus = {
-            if processAlive { return .killed }
-            let exitCode = pendingExitCodes.removeValue(forKey: closedSurface.id)
-            switch exitCode {
-            case .none:        return .exited      // No shell integration — fallback
-            case .some(-1):    return .exited      // Shell integration present but no exit code reported
-            case .some(0):     return .completed
-            case .some(let c): return .error(exitCode: c)
-            }
-        }()
-
-        // For the active session, read the live tree from the controller (which
-        // BaseTerminalController has already updated to remove the closed surface).
-        // For background sessions, remove the surface from our stored tree.
-        if sessionId == activeSessionId {
-            if let controller = terminalController {
-                let liveTree = controller.surfaceTree
-                if liveTree.isEmpty {
-                    terminalSurfacesEnded(sessionId: sessionId, status: exitStatus)
-                } else {
-                    sessionTrees[sessionId] = liveTree
-                }
-            }
-        } else {
-            // Background session: remove the closed surface's node from our stored tree.
-            if let tree = sessionTrees[sessionId],
-               let node = tree.root?.node(view: closedSurface) {
-                let updated = tree.removing(node)
-                if updated.isEmpty {
-                    terminalSurfacesEnded(sessionId: sessionId, status: exitStatus)
-                } else {
-                    sessionTrees[sessionId] = updated
-                }
-            }
-        }
     }
 
     /// The last surface of a terminal session is gone (shell exit or surface
     /// close): drop its runtime state, close its paired browser, and move on
     /// when it was the active session.
     func terminalSurfacesEnded(sessionId: UUID, status: SessionStatus) {
-        sessionTrees.removeValue(forKey: sessionId)
+        terminals.remove(sessionId)
         outputSubscriptions.removeValue(forKey: sessionId)
         cancelTerminalSync(for: sessionId)
         setStatus(status, for: sessionId)
@@ -2125,57 +1982,33 @@ final class SessionCoordinator: ObservableObject {
         }
     }
 
-    /// Find which session owns a given surface by searching all stored trees.
-    private func sessionId(for surface: Ghostty.SurfaceView) -> UUID? {
-        // Check the active session's live tree first (from the controller).
-        if let activeId = activeSessionId,
-           let controller = terminalController,
-           controller.surfaceTree.contains(where: { $0 === surface }) {
-            return activeId
-        }
-        // Check stored trees for background sessions.
-        for (id, tree) in sessionTrees where id != activeSessionId {
-            if tree.contains(where: { $0 === surface }) {
-                return id
-            }
-        }
-        return nil
-    }
-
     // MARK: - Activity Tracking
 
-    /// Subscribe to a session's root surface output activity via Combine.
-    private func subscribeToOutput(surface: Ghostty.SurfaceView, sessionId: UUID) {
+    /// Listens to what a session's view reports about the agent's work.
+    private func subscribe(to signals: SessionSignals, sessionId: UUID) {
         subscribeToOutput(
             sessionId: sessionId,
-            outputPublisher: surface.lastOutputSubject,
-            titleProvider: { [weak surface] in surface?.title }
+            outputPublisher: signals.output,
+            titleProvider: signals.currentTitle
         )
 
-        // Name sync is its own subscription, independent of `lastOutputSubject`
+        // Name sync is its own subscription, independent of the output signal
         // above — it does not piggyback on the output-activity signal path
         // that caused the June invalidation-storm incident. See
         // `nameSyncSubscriptions`'s doc comment for the mechanism.
-        //
-        // `isManualTitle` reads `surface.isManuallyTitled` at fire time — true
-        // once the user has used the "Set Title" dialog on this surface (see
-        // `SurfaceView_AppKit.promptTitle()`), and sticky thereafter (the
-        // terminal is blocked from overwriting `title` once that happens). A
-        // manually-set title is captured by `weak surface` so this closure
-        // never keeps the surface alive.
         subscribeNameSync(
             sessionId: sessionId,
-            titlePublisher: surface.$title,
-            isManualTitle: { [weak surface] in surface?.isManuallyTitled ?? false }
+            titlePublisher: signals.title,
+            isManualTitle: signals.isTitleManual
         )
 
         // Project follows the terminal's working directory, the way the
         // name follows its title.
-        subscribeProjectSync(sessionId: sessionId, pwdPublisher: surface.$pwd)
+        subscribeProjectSync(sessionId: sessionId, pwdPublisher: signals.workingDirectory)
     }
 
-    /// Wires a session's working-directory publisher (`SurfaceView.$pwd`,
-    /// written from OSC 7 by `Ghostty.App.pwdChanged`) into
+    /// Wires a session's working-directory publisher (a terminal's, written
+    /// from OSC 7) into
     /// `WorkspaceStore.syncSessionProjectFromWorkingDirectory`, so a session
     /// moves to the project it is actually working in.
     ///
@@ -2208,7 +2041,7 @@ final class SessionCoordinator: ObservableObject {
         projectSyncSubscriptions.removeValue(forKey: sessionId)
     }
 
-    /// Testable core of `subscribeToOutput` — generic over the output
+    /// Testable core of `subscribe(to:sessionId:)` — generic over the output
     /// publisher and injectable `store`, mirroring `subscribeNameSync`'s
     /// `interval:`/`store:` pattern below, so `@testable import` can drive it
     /// with a `PassthroughSubject<Void, Never>` and an isolated
@@ -2232,18 +2065,7 @@ final class SessionCoordinator: ObservableObject {
         outputSubscriptions[sessionId] = outputPublisher
             .sink { [weak self] in
                 guard let self else { return }
-                self.lastOutputTimestamps[sessionId] = .now
-                // Output means we're no longer at the prompt.
-                self.isAtPrompt[sessionId] = false
-                // Start tracking processing duration if not already.
-                if self.processingStartTimes[sessionId] == nil {
-                    self.processingStartTimes[sessionId] = .now
-                }
-                // Capture the surface title as a proxy for the last output line.
-                // Used by isLikelyPromptingForInput to detect attention-needed state.
-                if let title = titleProvider(), !title.isEmpty {
-                    self.lastSurfaceTitle[sessionId] = title
-                }
+                self.activities[sessionId, default: SessionActivity()].noteOutput(title: titleProvider())
                 // Push activity into the workspace store so per-project /
                 // per-session `lastActiveAt` and `lastOutputAt` stay current
                 // with the last output-activity signal (terminal title event
@@ -2276,7 +2098,7 @@ final class SessionCoordinator: ObservableObject {
     /// `interval` is honored on every call — unlike the deleted
     /// `scheduleNameSync(interval:)`, there is no "already exists, silently
     /// ignore the new value" hazard here because this is called exactly once
-    /// per session, at subscription setup in `subscribeToOutput`.
+    /// per session, in `subscribe(to:sessionId:)`.
     func subscribeNameSync<P: Publisher>(
         sessionId: UUID,
         titlePublisher: P,
@@ -2340,39 +2162,9 @@ final class SessionCoordinator: ObservableObject {
         )
     }
 
-    /// Observe `GHOSTTY_ACTION_COMMAND_FINISHED` to cache exit codes before surfaces close.
-    private func observeCommandFinished() {
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(commandDidFinish(_:)),
-            name: Ghostty.Notification.ghosttyCommandFinished,
-            object: nil
-        )
-    }
-
-    @objc private func commandDidFinish(_ notification: Notification) {
-        guard let surface = notification.object as? Ghostty.SurfaceView,
-              let exitCode = notification.userInfo?["exit_code"] as? Int16,
-              sessionId(for: surface) != nil else { return }
-        // Cache the exit code keyed by surface ID. It will be consumed in handleSurfaceClose.
-        pendingExitCodes[surface.id] = exitCode
-    }
-
-    /// Observe `GHOSTTY_ACTION_PROMPT_READY` to track shell prompt state.
-    private func observePromptReady() {
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(promptDidBecomeReady(_:)),
-            name: Ghostty.Notification.ghosttyPromptReady,
-            object: nil
-        )
-    }
-
-    @objc private func promptDidBecomeReady(_ notification: Notification) {
-        guard let surface = notification.object as? Ghostty.SurfaceView,
-              let sessionId = sessionId(for: surface) else { return }
-        isAtPrompt[sessionId] = true
-        processingStartTimes.removeValue(forKey: sessionId)
+    /// A shell reached its prompt, so its stretch of work is over.
+    func terminalPromptDidBecomeReady(sessionId: UUID) {
+        activities[sessionId, default: SessionActivity()].notePromptReady()
     }
 
     /// Observe menu bar session focus requests so clicking a row in the dropdown
@@ -2388,7 +2180,7 @@ final class SessionCoordinator: ObservableObject {
 
     @objc private func menuBarDidRequestFocus(_ notification: Notification) {
         guard let sessionId = notification.userInfo?["sessionId"] as? UUID,
-              sessionTrees[sessionId] != nil || browserManagers[sessionId] != nil else { return }
+              hasLiveSurface(id: sessionId) else { return }
         focusSession(id: sessionId)
         // Bring this coordinator's window to the front.
         if let window = containerView?.window {
@@ -2416,11 +2208,11 @@ final class SessionCoordinator: ObservableObject {
     /// (by the real timer, or synchronously by tests) without waiting on a
     /// `Timer` fire.
     private func performActivityTick() {
-        // Clear any stale `processingStartTimes` entry for a session whose
-        // latest Claude hook event is `idle` (a `Stop`). This is the
-        // 30-minute false-orange fix: `processingStartTimes` is set on
+        // End the stretch of work for a session whose latest Claude hook
+        // event is `idle` (a `Stop`). This is the 30-minute false-orange
+        // fix: `SessionActivity.processingStartedAt` is set on
         // first output and, before this, cleared in exactly one place
-        // (`promptDidBecomeReady`, on OSC 133) which Claude's TUI never
+        // (`terminalPromptDidBecomeReady`, on OSC 133) which Claude's TUI never
         // emits — so every Claude session promoted to `.longRunning` 30
         // minutes after its first output and stayed there forever.
         reconcileClaudeState()
@@ -2468,15 +2260,14 @@ final class SessionCoordinator: ObservableObject {
         }
     }
 
-    /// Clear `processingStartTimes` for any alive session whose latest
-    /// Claude hook state is `idle` — the same mutation `promptDidBecomeReady`
-    /// performs on OSC 133. Mutation lives here (called once per 1Hz tick),
+    /// End the stretch of work for any alive session whose latest Claude
+    /// hook state is `idle`. Mutation lives here (called once per 1Hz tick),
     /// never inside `indicatorState(for:)`, which must stay a pure read
     /// since it is called directly from SwiftUI `body`.
     private func reconcileClaudeState() {
         for id in statuses.keys where statuses[id]?.isAlive == true {
             if claudeStateStore.state(for: id)?.state == .idle {
-                processingStartTimes.removeValue(forKey: id)
+                activities[id]?.noteTurnEnded()
             }
         }
     }
@@ -2484,23 +2275,11 @@ final class SessionCoordinator: ObservableObject {
     /// Pure mapping from a hook-derived kind to the indicator; nil for `.ended`
     /// (fall through to heuristics). Static so tests exercise the real mapping.
     nonisolated static func claudeIndicator(kind: ClaudeState.Kind, isLongRunning: Bool) -> SessionIndicatorState? {
-        switch kind {
-        case .busy: return isLongRunning ? .longRunning : .processing
-        case .idle: return .idle
-        case .needsInput, .needsPermission: return .needsAttention
-        case .ended: return nil
-        }
+        kind.indicator(isLongRunning: isLongRunning)
     }
 
-    /// Compute the view-layer indicator state for a session.
-    ///
-    /// Combines lifecycle status, output recency, and shell prompt signals into
-    /// one of seven visual states. For running sessions:
-    /// - A Claude hook state (if present, not ended, not stale) wins outright
-    /// - Recent output → processing (or long-running if 30+ min continuous)
-    /// - No recent output + at shell prompt → idle
-    /// - No recent output + NOT at prompt + likely prompting → needsAttention
-    /// - No recent output + NOT at shell prompt → waiting
+    /// Compute the view-layer indicator state for a session. The rule is
+    /// `SessionActivity.indicator`; this gathers what it needs.
     func indicatorState(for sessionId: UUID) -> SessionIndicatorState {
         // Browser sessions: map tab loading state to indicator.
         if let manager = browserManagers[sessionId] {
@@ -2514,60 +2293,18 @@ final class SessionCoordinator: ObservableObject {
             ?? WorkspaceStore.shared.globalStatuses[sessionId]
             ?? .exited
 
-        switch status {
-        case .running:
-            // Pure in-memory dictionary lookup, steady-state — no filesystem
-            // access from this render-path call. (The *first* access of
-            // `ClaudeStateStore.shared` does touch the filesystem via its
-            // `init`; `AppDelegate` warms it at launch so that happens before
-            // any render, not here.) `ClaudeStateStore.state(for:)` already
-            // filters out `.ended` and stale entries, so `.ended` never
-            // reaches this switch; the case exists only for exhaustiveness.
-            if let claudeState = claudeStateStore.state(for: sessionId) {
-                let isLongRunning = processingStartTimes[sessionId].map {
-                    ContinuousClock.now - $0 > Self.longRunningThreshold
-                } ?? false
-                if let mapped = Self.claudeIndicator(kind: claudeState.state, isLongRunning: isLongRunning) {
-                    return mapped
-                }
-            }
-            // Check if the session has produced output recently.
-            if let lastOutput = lastOutputTimestamps[sessionId],
-               ContinuousClock.now - lastOutput < Self.activityThreshold {
-                // Check long-running: continuously processing for 30+ min.
-                if let start = processingStartTimes[sessionId],
-                   ContinuousClock.now - start > Self.longRunningThreshold {
-                    return .longRunning
-                }
-                return .processing
-            }
-            // No recent output — check if we're at a shell prompt.
-            if isAtPrompt[sessionId] == true {
-                return .idle
-            }
-            // Not at prompt — check if the agent is likely prompting for user input.
-            if isLikelyPromptingForInput(sessionId: sessionId) {
-                return .needsAttention
-            }
-            // Silent, not at a shell prompt, no prompt-shaped title. For plain
-            // shell sessions `isAtPrompt` is a trustworthy signal (driven by
-            // real OSC 133 markers), so silence-without-it genuinely means
-            // "waiting on something". Agent-kind sessions (Claude Code, custom
-            // agent CLIs) are full-screen TUIs that never emit OSC 133 — for
-            // those, `isAtPrompt` is permanently false and silence alone is not
-            // evidence the user is needed. Absence of evidence must fall back
-            // to the low-salience state, not an attention-seeking one.
-            if isAgentKindSession(sessionId) {
-                return .idle
-            }
-            return .waiting
-
-        case .completed, .exited, .killed:
-            return .inactive
-
-        case .error:
-            return .error
-        }
+        // `claudeStateStore.state(for:)` is a pure in-memory dictionary lookup,
+        // steady-state — no filesystem access from this render-path call. (The
+        // *first* access of `ClaudeStateStore.shared` does touch the filesystem
+        // via its `init`; `AppDelegate` warms it at launch so that happens
+        // before any render, not here.) It already filters out `.ended` and
+        // stale entries, so `.ended` never reaches the rule; the case exists
+        // only for exhaustiveness.
+        return (activities[sessionId] ?? SessionActivity()).indicator(
+            status: status,
+            reported: claudeStateStore.state(for: sessionId)?.state,
+            isAgent: isAgentKindSession(sessionId)
+        )
     }
 
     /// Whether `session`'s Codex hook has never reported and the row should
@@ -2592,7 +2329,7 @@ final class SessionCoordinator: ObservableObject {
     /// Plain shell sessions emit real OSC 133 prompt markers, so `isAtPrompt`
     /// is trustworthy for them. Agent-kind sessions are full-screen TUIs that
     /// never emit that marker, so `isAtPrompt` never becomes true for their
-    /// entire lifetime — the `.waiting` fallback in `indicatorState(for:)`
+    /// entire lifetime — the `.waiting` fallback in `SessionActivity.indicator`
     /// needs to treat their silence differently. Unknown/missing session or
     /// template (lookup failure) returns `false`, preserving the historic
     /// shell-like fallback rather than guessing.
@@ -2607,32 +2344,6 @@ final class SessionCoordinator: ObservableObject {
             return false
         }
         return template.kind != .shell
-    }
-
-    /// Check if a session is likely blocked on user input based on its last output.
-    ///
-    /// Uses two layers of detection:
-    /// - Layer 1: Last output ends with `?` or `:` (prompt character heuristic)
-    /// - Layer 2: Known prompt patterns (permission prompts, yes/no, confirm)
-    ///
-    /// Returns true if a known pattern matches, or if the last line ends with a
-    /// prompt character and is long enough to be meaningful (> 3 chars).
-    private func isLikelyPromptingForInput(sessionId: UUID) -> Bool {
-        guard let lastLine = lastSurfaceTitle[sessionId] else { return false }
-        let trimmed = lastLine.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return false }
-
-        // Layer 1: Last character is ? or :
-        let endsWithPromptChar = trimmed.hasSuffix("?") || trimmed.hasSuffix(":")
-
-        // Layer 2: Known prompt patterns (pure regex, no LLM)
-        let matchesPattern = Self.promptPatterns.contains { pattern in
-            trimmed.range(of: pattern, options: .regularExpression) != nil
-        }
-
-        // Pattern match is a strong signal on its own.
-        // Prompt char is weaker — require minimum line length to avoid false positives.
-        return matchesPattern || (endsWithPromptChar && trimmed.count > 3)
     }
 
     /// Update a session's status locally and in the global store.
@@ -2698,7 +2409,7 @@ final class SessionCoordinator: ObservableObject {
         // SessionCoordinator is always deallocated on the main thread (UI object),
         // so assumeIsolated is safe here.
         MainActor.assumeIsolated {
-            for server in localContentServers.values.joined() { server.stop() }
+            browsers.stopContentServers()
             for id in statuses.keys {
                 sessionStore.removeSessionStatus(id: id)
                 sessionStore.removeIndicatorState(id: id)
@@ -2715,8 +2426,7 @@ final class SessionCoordinator: ObservableObject {
     func injectStressLoad(count: Int) {
         for _ in 0..<count {
             let id = UUID()
-            statuses[id] = .running
-            lastOutputTimestamps[id] = .now
+            seedRunningSessionForTesting(id: id)
         }
         if activityTimer == nil {
             startActivityTimer()
@@ -2730,12 +2440,12 @@ final class SessionCoordinator: ObservableObject {
     }
 
     /// Test-only seam for exercising the `nameSyncSubscriptions` teardown
-    /// paths (`closeSession`, `handleSurfaceClose`) without a live GhosttyKit
-    /// surface: an empty `SplitTree` satisfies `closeSession`'s
-    /// `sessionTrees[id] != nil` guard while iterating zero real surfaces.
+    /// paths (`closeSession`, `terminalSurfacesEnded`) without a live
+    /// surface: an empty terminal satisfies `closeSession`'s guard while
+    /// having no surfaces to close.
     /// Never used in production.
     func seedEmptySessionTreeForTesting(id: UUID) {
-        sessionTrees[id] = SplitTree()
+        terminals.seedTreeForTesting(.init(), for: id)
         sessionIdsStartedThisLaunch.insert(id)
     }
 
@@ -2834,10 +2544,8 @@ final class SessionCoordinator: ObservableObject {
     var nameSyncSubscriptionCountForTesting: Int { nameSyncSubscriptions.count }
 
     /// Test-only seam for driving `setStatus(_:for:)` directly. Exercises the
-    /// same mutation `closeSession`/`handleSurfaceClose` use, including
-    /// `.exited`/`.completed` terminal statuses that `handleSurfaceClose`
-    /// reaches but which have no seam reachable without a live GhosttyKit
-    /// surface. Never used in production.
+    /// same mutation `closeSession`/`terminalSurfacesEnded` use, for any
+    /// status. Never used in production.
     func setStatusForTesting(_ status: SessionStatus, for id: UUID) {
         setStatus(status, for: id)
     }
@@ -2847,7 +2555,7 @@ final class SessionCoordinator: ObservableObject {
     func seedBrowserSessionForTesting(id: UUID) {
         let manager = BrowserTabManager()
         manager.createTab(url: "about:blank")
-        browserManagers[id] = manager
+        browsers.adopt(manager, for: id)
         sessionIdsStartedThisLaunch.insert(id)
         statuses[id] = .running
     }
@@ -2861,7 +2569,7 @@ final class SessionCoordinator: ObservableObject {
     /// Test-only: records `target` as `browser`'s DevTools target id, as
     /// `gt browser open` would. Never used in production.
     func seedDevToolsTargetForTesting(browser: UUID, target: String) {
-        devToolsTargetByBrowser[browser] = target
+        browsers.devToolsTargets[browser] = target
     }
 
     /// Test-only: seed a "live" session (running + producing recent output)
@@ -2869,7 +2577,13 @@ final class SessionCoordinator: ObservableObject {
     /// real GhosttyKit surface. Never used in production.
     func seedRunningSessionForTesting(id: UUID) {
         statuses[id] = .running
-        lastOutputTimestamps[id] = .now
+        let current = activities[id] ?? SessionActivity()
+        activities[id] = SessionActivity(
+            lastOutputAt: .now,
+            processingStartedAt: current.processingStartedAt,
+            isAtPrompt: current.isAtPrompt,
+            lastTitle: current.lastTitle
+        )
     }
 
     /// Test-only: run one 1Hz activity tick synchronously, without waiting
@@ -2890,16 +2604,14 @@ final class SessionCoordinator: ObservableObject {
         lastSurfaceTitle: String? = nil
     ) {
         statuses[id] = status
-        if let lastOutputSecondsAgo {
-            lastOutputTimestamps[id] = ContinuousClock.now - .seconds(lastOutputSecondsAgo)
-        }
-        if let processingStartSecondsAgo {
-            processingStartTimes[id] = ContinuousClock.now - .seconds(processingStartSecondsAgo)
-        }
-        self.isAtPrompt[id] = isAtPrompt
-        if let lastSurfaceTitle {
-            self.lastSurfaceTitle[id] = lastSurfaceTitle
-        }
+        let current = activities[id] ?? SessionActivity()
+        let now = ContinuousClock.now
+        activities[id] = SessionActivity(
+            lastOutputAt: lastOutputSecondsAgo.map { now - .seconds($0) } ?? current.lastOutputAt,
+            processingStartedAt: processingStartSecondsAgo.map { now - .seconds($0) } ?? current.processingStartedAt,
+            isAtPrompt: isAtPrompt,
+            lastTitle: lastSurfaceTitle ?? current.lastTitle
+        )
     }
 #endif
 }

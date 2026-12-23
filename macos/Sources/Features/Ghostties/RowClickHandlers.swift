@@ -54,7 +54,7 @@ struct RowClickHandlers {
     ///   window is dropped before reaching this function.
     ///
     /// D15: `DispatchQueue.main.async` is applied to the surface-CLOSE path in
-    /// `SessionCoordinator.surfaceDidClose` (P2-004). The OPEN path here is
+    /// `TerminalSessionHost.surfaceDidClose` (P2-004). The OPEN path here is
     /// already `@MainActor`, so NO additional dispatch is applied — doing so
     /// would re-order the spawn (ADV-004).
     ///
@@ -251,13 +251,11 @@ struct RowClickHandlers {
         // Check whether this coordinator (this window) owns a live session.
         let hasLocalSession: Bool = {
             if let lastId = coordinator.lastActiveSessionPerProject[storeProject.id],
-               coordinator.sessionTrees[lastId] != nil || coordinator.browserManagers[lastId] != nil {
+               coordinator.hasLiveSurface(id: lastId) {
                 return true
             }
             let sessions = workspaceStore.sessions(for: storeProject.id)
-            return sessions.contains {
-                coordinator.sessionTrees[$0.id] != nil || coordinator.browserManagers[$0.id] != nil
-            }
+            return sessions.contains { coordinator.hasLiveSurface(id: $0.id) }
         }()
 
         if hasLocalSession {
