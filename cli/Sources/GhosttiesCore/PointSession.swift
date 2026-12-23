@@ -8,8 +8,13 @@ public protocol PageDevTools: AnyObject {
     func run(_ method: String, _ params: [String: Any], done: @escaping @MainActor ([String: Any]?) -> Void)
 }
 
-/// One go at pointing on one page: puts `browser-point.js` there, hands on
-/// what the user sends, and ends when they close it or the page leaves.
+/// One go at pointing: what is picked on a page, what the user wants of it,
+/// and sending that.
+///
+/// The page is only ever asked what is on it. `browser-point.js` says which
+/// element was clicked and draws the pins; the note, the dials and every
+/// button are the app's own (`PointCard`), out of a page's reach, and this is
+/// what they work on.
 ///
 /// The script runs in an isolated world, so the page's own scripts can't call
 /// it or answer in its place. It is asked for one message at a time, with a
@@ -19,43 +24,58 @@ public protocol PageDevTools: AnyObject {
 /// whenever a file is saved).
 @MainActor
 public final class PointSession {
-    public struct Options: Equatable, Sendable {
-        public var dark: Bool
-        /// No agent to type to: the note goes to the clipboard.
-        public var copies: Bool
-
-        public init(dark: Bool, copies: Bool) {
-            (self.dark, self.copies) = (dark, copies)
-        }
+    public enum Phase: Equatable, Sendable {
+        case open, sending, sent
     }
 
     private enum State: Equatable {
         case starting, running(context: Int), ended
     }
 
-    private let page: PageDevTools
-    private let script: String
-    private let options: Options
+    // MARK: What the card shows
+
+    public private(set) var picks: [PointPick] = []
+    public private(set) var selectedID: PointPick.ID?
+    public private(set) var phase: Phase = .open
+    /// Why nothing was sent, or where it went instead.
+    public private(set) var problem: String?
+    /// Whether what was picked is in the lower half of the page, where the
+    /// card would be.
+    public private(set) var isLow = false
+    /// Goes up each time the note should get the keys: straight after
+    /// pointing at something, you say what about it.
+    public private(set) var asks = 0
+
+    public var selected: PointPick? { picks.first { $0.id == selectedID } }
+    public var canSend: Bool { phase == .open && !picks.isEmpty && place != nil }
+
+    // MARK: Workings
+
     /// Takes a note, and says when it's done why it couldn't be delivered, to
     /// show the user, or nil when it was.
-    private let deliver: (PointNote, @escaping (String?) -> Void) -> Void
+    public typealias Delivery = (PointNote, @escaping (String?) -> Void) -> Void
+    /// Runs its closure later, on the main actor.
+    public typealias Later = (TimeInterval, @escaping @MainActor () -> Void) -> Void
+
+    private let page: PageDevTools
+    private let script: String
+    private let deliver: Delivery
+    private let onChange: () -> Void
     private let onEnd: () -> Void
-    private var state: State = .starting
     private let later: Later
-    /// What is picked so far, as the script reported it.
-    private var kept: [Any] = []
+    private var state: State = .starting
+    /// The page's address and width.
+    private var place: (url: String, width: Double)?
     /// Tries left at finding the next page.
     private var tries = 0
     private static let mostTries = 20
 
-    /// Runs its closure later, on the main actor.
-    public typealias Later = (TimeInterval, @escaping @MainActor () -> Void) -> Void
-
+    /// `onChange` is told after anything the card shows has changed.
     public init(
         page: PageDevTools,
         script: String,
-        options: Options,
-        deliver: @escaping (PointNote, @escaping (String?) -> Void) -> Void,
+        deliver: @escaping Delivery,
+        onChange: @escaping () -> Void,
         onEnd: @escaping () -> Void,
         later: @escaping Later = { delay, act in
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { MainActor.assumeIsolated { act() } }
@@ -63,11 +83,91 @@ public final class PointSession {
     ) {
         self.page = page
         self.script = script
-        self.options = options
         self.deliver = deliver
+        self.onChange = onChange
         self.onEnd = onEnd
         self.later = later
     }
+
+    // MARK: What the user does
+
+    /// Shows a pick on the card, or puts the card away (nil).
+    public func select(_ id: PointPick.ID?) {
+        guard phase == .open else { return }
+        selectedID = id
+        problem = nil
+        if selected != nil { asks += 1 }
+        changed()
+    }
+
+    public func write(_ note: String) {
+        change { $0.note = note }
+    }
+
+    /// Turns one of the selected pick's dials to the nearest step.
+    public func turn(_ dial: Int, to value: Double) {
+        change { pick in
+            guard pick.dials.indices.contains(dial) else { return }
+            let turned = pick.dials[dial]
+            let steps = ((value - turned.low) / turned.step).rounded()
+            pick.dials[dial].to = min(max(turned.low + steps * turned.step, turned.low), turned.high)
+        }
+    }
+
+    /// Puts a dial back to the page's own value.
+    public func reset(_ dial: Int) {
+        change { if $0.dials.indices.contains(dial) { $0.dials[dial].to = $0.dials[dial].from } }
+    }
+
+    private func change(_ act: (inout PointPick) -> Void) {
+        guard phase == .open, let index = picks.firstIndex(where: { $0.id == selectedID }) else { return }
+        let before = picks[index]
+        act(&picks[index])
+        guard picks[index] != before else { return }
+        changed(onPage: picks[index].dials != before.dials)
+    }
+
+    /// Takes the selected pick off.
+    public func remove() {
+        guard phase == .open, selectedID != nil else { return }
+        picks.removeAll { $0.id == selectedID }
+        select(picks.last?.id)
+    }
+
+    /// First puts the card away (its pins stay), then stops pointing.
+    public func escape() {
+        if selected != nil { select(nil) } else { end() }
+    }
+
+    public func send() {
+        guard canSend, let place else { return }
+        phase = .sending
+        problem = nil
+        changed(onPage: false)
+        deliver(PointNote(url: place.url, width: place.width, picks: picks)) { [weak self] problem in
+            guard let self, phase == .sending else { return }
+            self.problem = problem
+            phase = problem == nil ? .sent : .open
+            changed(onPage: false)
+            // Long enough to read that it went.
+            if phase == .sent { later(0.7) { [weak self] in self?.end() } }
+        }
+    }
+
+    /// Takes everything off the page.
+    public func end() {
+        guard state != .ended else { return }
+        clear()
+        state = .ended
+        onEnd()
+    }
+
+    private func changed(onPage: Bool = true) {
+        if onPage { show() }
+        onChange()
+    }
+
+    // MARK: The page
 
     public func start() {
         page.run("Page.getFrameTree", [:]) { [weak self] result in
@@ -79,83 +179,83 @@ public final class PointSession {
                 guard let self, state == .starting else { return }
                 guard let context = result?["executionContextId"] as? Int else { return lost() }
                 state = .running(context: context)
-                evaluate("\(script)\n;ghosttiesPoint.start(\(startOptions))") { [weak self] answered, _ in
+                evaluate("\(script)\n;ghosttiesPoint.start()") { [weak self] answered, _ in
                     guard let self, state != .ended else { return }
                     guard answered else { return lost() }
                     tries = Self.mostTries
+                    if !picks.isEmpty { show() }
                     listen()
                 }
             }
         }
     }
 
-    private var startOptions: String {
-        var fields: [String: Any] = ["dark": options.dark, "copies": options.copies]
-        if !kept.isEmpty { fields["kept"] = kept }
-        let json = try? JSONSerialization.data(withJSONObject: fields, options: .sortedKeys)
-        return json.map { String(decoding: $0, as: UTF8.self) } ?? "{}"
-    }
-
     /// The page left, or wasn't there. With nothing to bring along, that is
     /// the end; otherwise the next one may take a moment to arrive.
     private func lost() {
         guard state != .ended else { return }
-        guard !kept.isEmpty, tries > 0 else { return finish() }
+        guard phase != .sent, !picks.isEmpty, tries > 0 else { return end() }
         tries -= 1
+        // It may be there after all, and only have failed to answer.
+        clear()
         state = .starting
         later(0.25) { [weak self] in
             if self?.state == .starting { self?.start() }
         }
     }
 
-    /// Takes everything off the page.
-    public func end() {
-        guard state != .ended else { return }
-        evaluate("globalThis.ghosttiesPoint?.end()") { _, _ in }
-        finish()
-    }
+    private func clear() { evaluate("globalThis.ghosttiesPoint?.end()") { _, _ in } }
 
-    private func finish() {
-        guard state != .ended else { return }
-        state = .ended
-        onEnd()
+    /// Has the page draw what is picked.
+    private func show() {
+        struct Shown: Encodable {
+            var picks: [PointPick]
+            var selected: PointPick.ID?
+        }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        guard let json = try? encoder.encode(Shown(picks: picks, selected: selectedID)) else { return }
+        evaluate("ghosttiesPoint.show(\(String(decoding: json, as: UTF8.self)))") { _, _ in }
     }
 
     private func listen() {
         evaluate("ghosttiesPoint.next()") { [weak self] answered, message in
             guard let self, state != .ended else { return }
-            guard answered, let message = message as? [String: Any] else { return lost() }
-            guard hear(message) else { return end() }
-            listen()
+            guard answered, let message = message as? String,
+                  let heard = try? JSONSerialization.jsonObject(with: Data(message.utf8)) as? [String: Any]
+            else { return lost() }
+            hear(heard)
+            if state != .ended { listen() }
         }
     }
 
-    /// Whether to keep listening.
-    private func hear(_ message: [String: Any]) -> Bool {
+    private func hear(_ message: [String: Any]) {
         switch message["type"] as? String {
-        case "items":
-            kept = message["items"] as? [Any] ?? []
-        case "send":
-            if let note = Self.note(from: message) {
-                deliver(note) { [weak self] in self?.tell($0) }
-            } else {
-                tell("That couldn't be read. Try again.")
-            }
+        case "place":
+            guard let url = message["url"] as? String, let width = message["width"] as? Double else { return }
+            let isFirst = place == nil
+            place = (url, width)
+            if isFirst { onChange() }
+        case "picked":
+            guard phase == .open, let pick: PointPick = Self.decode(message["pick"]),
+                  !picks.contains(where: { $0.id == pick.id }) else { return }
+            picks.append(pick)
+            isLow = message["low"] as? Bool ?? false
+            select(pick.id)
+        case "pressed":
+            isLow = message["low"] as? Bool ?? false
+            select(message["id"] as? String)
+        case "escape":
+            escape()
         default:
-            return false
+            end()
         }
-        return true
     }
 
-    private func tell(_ problem: String?) {
-        // A JSON string is a JavaScript string.
-        let argument = problem.flatMap { try? JSONEncoder().encode($0) }.map { String(decoding: $0, as: UTF8.self) } ?? "null"
-        evaluate("ghosttiesPoint.sent(\(argument))") { _, _ in }
-    }
-
-    static func note(from message: [String: Any]) -> PointNote? {
-        guard let data = try? JSONSerialization.data(withJSONObject: message) else { return nil }
-        return try? JSONDecoder().decode(PointNote.self, from: data)
+    private static func decode<T: Decodable>(_ value: Any?) -> T? {
+        guard let value, JSONSerialization.isValidJSONObject(value),
+              let data = try? JSONSerialization.data(withJSONObject: value) else { return nil }
+        return try? JSONDecoder().decode(T.self, from: data)
     }
 
     /// Runs `expression` in the script's world. `done` gets whether it ran,

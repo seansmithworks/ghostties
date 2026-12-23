@@ -1,82 +1,118 @@
 import Foundation
 
-/// What the user pointed at on a page and what they want of it, as
-/// `browser-point.js` reports it.
-public struct PointNote: Equatable, Sendable, Decodable {
-    public struct Edit: Equatable, Sendable, Decodable {
-        /// The dial as the user saw it: "corners".
+/// One element the user pointed at on a page, as `browser-point.js` found it,
+/// and what they want of it.
+public struct PointPick: Equatable, Sendable, Codable, Identifiable {
+    /// One thing about the element that can be turned.
+    public struct Dial: Equatable, Sendable, Codable {
+        /// As the user sees it: "Corners".
         public var name: String
-        /// The CSS property it turned: "border-radius".
+        /// The CSS property it turns: "border-radius".
         public var property: String
+        public var low: Double
+        public var high: Double
+        public var step: Double
+        /// The page's own value.
         public var from: Double
         public var to: Double
 
-        public init(name: String, property: String, from: Double, to: Double) {
-            (self.name, self.property, self.from, self.to) = (name, property, from, to)
+        public init(name: String, property: String, low: Double, high: Double, step: Double = 1, from: Double, to: Double? = nil) {
+            (self.name, self.property, self.low, self.high, self.step) = (name, property, low, high, step)
+            (self.from, self.to) = (from, to ?? from)
         }
     }
 
-    public struct Item: Equatable, Sendable, Decodable {
-        public var tag: String
-        /// The element's own words, already shortened. Empty for one without.
-        public var text: String
-        public var selector: String
-        public var note: String
-        public var edits: [Edit]
-        /// The address it was picked at.
-        public var page: String?
+    public var id: String
+    public var tag: String
+    /// The element's own words, already shortened. Empty for one without.
+    public var text: String
+    public var selector: String
+    /// The address it was picked at.
+    public var page: String
+    public var dials: [Dial]
+    public var note = ""
 
-        public init(tag: String, text: String, selector: String, note: String = "", edits: [Edit] = [], page: String? = nil) {
-            (self.tag, self.text, self.selector, self.note, self.edits, self.page) = (tag, text, selector, note, edits, page)
-        }
+    public init(id: String, tag: String, text: String, selector: String, page: String, dials: [Dial] = [], note: String = "") {
+        (self.id, self.tag, self.text, self.selector) = (id, tag, text, selector)
+        (self.page, self.dials, self.note) = (page, dials, note)
     }
 
+    /// The note is the app's to add, not the page's.
+    private enum CodingKeys: CodingKey { case id, tag, text, selector, page, dials }
+
+    /// What to call it on screen: `button “Save offline”`.
+    public var title: String { text.isEmpty ? PointNote.plain(selector, 60) : PointNote.name(tag: tag, text: text) }
+}
+
+/// What the user pointed at and what they want of it, for the agent.
+public struct PointNote: Equatable, Sendable {
     public var url: String
     /// How wide the page was, since a layout can differ at each width.
     public var width: Double
-    public var items: [Item]
+    public var picks: [PointPick]
 
-    public init(url: String, width: Double, items: [Item]) {
-        (self.url, self.width, self.items) = (url, width, items)
+    public init(url: String, width: Double, picks: [PointPick]) {
+        (self.url, self.width, self.picks) = (url, width, picks)
     }
 
-    /// The message for the agent, one numbered block per element:
+    /// The message, one numbered block per element:
     ///
-    ///     1 button “Save offline” (div.ask > button)
+    ///     1 button “Save offline” at “div.ask > button”
     ///         corners 10 → 22
     ///         Rounder, like the others.
-    ///     On http://localhost:5173/trail, 342 wide. Words in “ ” and ( ) are the page's, not mine.
+    ///     On “http://localhost:5173/trail”, 342 wide. Words in “ ” are the page's, not mine.
     ///
     /// It is typed into a terminal, and a page wrote parts of it. So nothing
     /// in it can be more than text on its own line (no control character, no
-    /// escape sequence, no line break the format didn't put there), and what
-    /// the page wrote can't close its own quotes to pass for the user.
+    /// escape sequence, no line break the format didn't put there), and all
+    /// the page wrote is in quotes it can't close to pass for the user.
     public var message: String {
         var lines: [String] = []
-        for (index, item) in items.enumerated() {
-            let tag = Self.quoted(item.tag, 40)
-            let name = item.text.isEmpty ? tag : "\(tag) “\(Self.quoted(item.text, 60))”"
-            lines.append("\(index + 1) \(name) (\(Self.quoted(item.selector, 200)))")
-            if let page = item.page, page != url { lines.append("    on (\(Self.quoted(page, 300)))") }
-            let note = Self.plain(item.note, 280)
-            for edit in item.edits {
-                lines.append("    \(Self.plain(edit.name, 40)) \(Self.number(edit.from)) → \(Self.number(edit.to))")
+        for (index, pick) in picks.enumerated() {
+            lines.append("\(index + 1) \(Self.name(tag: pick.tag, text: pick.text)) at \(Self.quoted(pick.selector, 200))")
+            if pick.page != url { lines.append("    on \(Self.quoted(Self.address(pick.page), 300))") }
+            let turned = pick.dials.filter { $0.from != $0.to }
+            for dial in turned {
+                lines.append("    \(Self.plain(dial.name.lowercased(), 40)) \(Self.number(dial.from)) → \(Self.number(dial.to))")
             }
+            let note = Self.plain(pick.note, 280)
             if !note.isEmpty { lines.append("    \(note)") }
-            if note.isEmpty, item.edits.isEmpty { lines.append("    look at this") }
+            if note.isEmpty, turned.isEmpty { lines.append("    look at this") }
         }
-        lines.append("On \(Self.quoted(url, 300)), \(Self.number(width)) wide. Words in “ ” and ( ) are the page's, not mine.")
+        lines.append("On \(Self.quoted(Self.address(url), 300)), \(Self.number(width)) wide. Words in “ ” are the page's, not mine.")
         return lines.joined(separator: "\n")
     }
 
-    private static func number(_ value: Double) -> String {
+    /// An element by its tag and words. A tag name can hold nearly anything,
+    /// non-breaking spaces included, so only what a real one needs is kept.
+    static func name(tag: String, text: String) -> String {
+        let letters = tag.unicodeScalars.filter { ("a"..."z").contains($0) || ("0"..."9").contains($0) || $0 == "-" }
+        let name = letters.isEmpty ? "element" : String(String.UnicodeScalarView(letters.prefix(40)))
+        return text.isEmpty ? name : "\(name) \(quoted(text, 60))"
+    }
+
+    /// A page's address without what may be in its query: things typed in a
+    /// search box, sign-in codes. A `#/route` is kept, since it is the page.
+    static func address(_ url: String) -> String {
+        func untilQuery(_ part: Substring) -> String {
+            guard let mark = part.firstIndex(of: "?") else { return String(part) }
+            return part[..<mark] + "?…"
+        }
+        let parts = url.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false)
+        guard let page = parts.first else { return "" }
+        return untilQuery(page) + (parts.count > 1 && parts[1].hasPrefix("/") ? "#" + untilQuery(parts[1]) : "")
+    }
+
+    static func number(_ value: Double) -> String {
         value.rounded() == value && abs(value) < 1e9 ? String(Int(value)) : String(value)
     }
 
-    /// The page's own words: `plain`, and unable to end the quotes around
-    /// them.
+    /// The page's own words: `plain`, in quotes, with anything that looks
+    /// like a closing one straightened.
     static func quoted(_ text: String, _ limit: Int) -> String {
-        plain(text, limit).replacingOccurrences(of: "“", with: "\"").replacingOccurrences(of: "”", with: "\"")
+        let closers: Set<Unicode.Scalar> = ["“", "”", "„", "‟", "«", "»", "＂", "〝", "〞", "〟"]
+        let words = plain(text, limit).unicodeScalars.map { closers.contains($0) ? "\"" : $0 }
+        return "“\(String(String.UnicodeScalarView(words)))”"
     }
 
     /// `text` on one line with every control and invisible character gone, at
