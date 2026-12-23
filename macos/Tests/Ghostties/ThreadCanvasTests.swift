@@ -262,7 +262,7 @@ final class ThreadCanvasTests: XCTestCase {
 
         // What a split pane that exits does.
         window.makeFirstResponder(surface)
-        await Task.yield()
+        await _Concurrency.Task.yield()
         await withCheckedContinuation { done in DispatchQueue.main.async { done.resume() } }
 
         XCTAssertFalse(window.firstResponder === surface)
