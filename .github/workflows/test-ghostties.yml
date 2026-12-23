@@ -13,7 +13,7 @@
 # Both run in one job, so a run needs one Mac. It is an Intel one compiling for
 # Apple silicon. From 2026-12-02 to 2026-12-23, 83 runs failed only because
 # GitHub had no Mac for them: a job nobody picks up is dropped after 15 minutes
-# or more, and the run reads as failed with no code run. On 2026-12-23 macos-26-intel
+# or more, and the run reads as failed though nothing in it did. On 2026-12-23 macos-26-intel
 # picked up 19 jobs of 22, the Apple silicon labels about one in five.
 #
 # GhosttyKit.xcframework comes from source via Zig (gitignored — not committed
@@ -52,9 +52,9 @@ jobs:
   # ---------------------------------------------------------------------------
   # GitHub drops a job no Mac picks up, and calls the run failed. This waits for
   # that and cancels what is left, so the run ends as cancelled. Cancelled is not
-  # a pass: use Re-run all jobs later ("failed jobs" leaves this one out). It
-  # never runs the repo's code, since it can cancel runs. A pull request from a
-  # fork has no such right and keeps GitHub's own behavior.
+  # a pass: use Re-run all jobs later. It never runs the repo's code, since it
+  # can cancel runs. A pull request from a fork has no such right and keeps
+  # GitHub's own behavior.
   # ---------------------------------------------------------------------------
   no-mac:
     name: Cancel if GitHub has no Mac
@@ -86,7 +86,7 @@ jobs:
             esac
             sleep 15
           done
-          echo "::notice::GitHub had no Mac, so no code ran. Use Re-run all jobs later."
+          echo "::notice::GitHub had no Mac, so nothing was checked. Use Re-run all jobs later."
           gh api -X POST "$RUN/cancel"
           sleep 120 # so this job ends as cancelled too, and a re-run includes it
 
@@ -98,7 +98,7 @@ jobs:
     if: github.repository != 'ghostty-org/ghostty'
     # The visual pass opens the app, which an Intel Mac can't do.
     runs-on: ${{ inputs.visual_pass && 'macos-15' || 'macos-26-intel' }}
-    # About half an hour with GhosttyKit from the cache, over an hour without.
+    # Half an hour to an hour without GhosttyKit from the cache.
     timeout-minutes: 110
     env:
       ZIG_VERSION: 0.17.1 # build.zig.zon requires 0.17
@@ -122,7 +122,7 @@ jobs:
         run: swift test
 
       # GhosttyKit.xcframework is gitignored, so it is built here, which takes
-      # an Intel Mac about 27 minutes. Everything tracked goes into the key
+      # an Intel Mac 10 to 27 minutes. Everything tracked goes into the key
       # except the folders `zig build` does not read, so a new folder means a
       # rebuild. A reused kit reports the commit it was built from as its
       # version.
