@@ -1,0 +1,16 @@
+<!doctype html><meta charset=utf-8><title>Fieldwork maps</title>
+<style>
+body{margin:0;font:15px/1.5 -apple-system,sans-serif;background:#f6f4ef;color:#22261f}
+header{padding:18px 24px;display:flex;gap:18px;align-items:center;border-bottom:1px solid #e2ded3}header b{font-size:17px;margin-right:auto}
+main{padding:28px 24px;max-width:640px;margin:auto}h1{font-size:30px;line-height:1.15;margin:0 0 10px}
+.map{height:190px;border-radius:14px;margin:20px 0;background:linear-gradient(160deg,#cfdcc0,#a9c3a0 45%,#88ab95);position:relative;overflow:hidden}
+.map i{position:absolute;inset:-40px;border:2px solid #fff8;border-radius:50%}
+#save{font:600 14px -apple-system;padding:9px 16px;border:0;border-radius:10px;background:#2f5d46;color:#fff}
+#share{font:600 14px -apple-system;padding:9px 16px;border:1px solid #c9c4b5;border-radius:10px;background:none;margin-left:8px}
+.row{padding:14px 0;border-top:1px solid #e2ded3}#toast{opacity:0;transition:opacity .2s;margin-left:12px;color:#2f5d46}#toast.on{opacity:1}
+</style>
+<header><b>Fieldwork</b><span>Maps</span><span>Trips</span></header>
+<main><h1>Coast ridge loop</h1><p id=lede>9.4 km, about three hours. No signal past the second gate, so save it before you go.</p>
+<div class=map><i></i><i style="inset:10px 60px"></i><i style="inset:50px 140px"></i></div>
+<button id=save onclick="toast.className='on'">Save offline</button><button id=share>Share</button><span id=toast>Saved</span>
+<div class=row>Trailhead parking</div><div class=row>Second gate</div><div class=row>Ridge viewpoint</div><div class=row>Descent</div><div class=row>Creek crossing</div><div class=row>Back at the car</div></main>

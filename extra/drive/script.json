@@ -1,0 +1,180 @@
+{
+ "steps": [
+  {
+   "op": "wait",
+   "seconds": 2
+  },
+  {
+   "op": "mark",
+   "name": "0-app"
+  },
+  {
+   "op": "browser",
+   "route": "agent"
+  },
+  {
+   "op": "wait",
+   "seconds": 10
+  },
+  {
+   "op": "mark",
+   "name": "1-browser"
+  },
+  {
+   "op": "browserOpenTab",
+   "url": "http://localhost:8123/"
+  },
+  {
+   "op": "wait",
+   "seconds": 20
+  },
+  {
+   "op": "mark",
+   "name": "2-page"
+  },
+  {
+   "op": "browserProbe",
+   "name": "point:start"
+  },
+  {
+   "op": "wait",
+   "seconds": 2
+  },
+  {
+   "op": "mark",
+   "name": "3-pointing"
+  },
+  {
+   "op": "browserProbe",
+   "name": "point:click|#save"
+  },
+  {
+   "op": "wait",
+   "seconds": 2
+  },
+  {
+   "op": "browserProbe",
+   "name": "point:state"
+  },
+  {
+   "op": "browserProbe",
+   "name": "point:turn|Corners|22"
+  },
+  {
+   "op": "browserProbe",
+   "name": "point:turn|Text|18"
+  },
+  {
+   "op": "wait",
+   "seconds": 1
+  },
+  {
+   "op": "browserProbe",
+   "name": "point:note|Rounder, like the others."
+  },
+  {
+   "op": "wait",
+   "seconds": 1
+  },
+  {
+   "op": "mark",
+   "name": "4-picked"
+  },
+  {
+   "op": "browserProbe",
+   "name": "point:click|h1"
+  },
+  {
+   "op": "wait",
+   "seconds": 2
+  },
+  {
+   "op": "browserProbe",
+   "name": "point:note|Tighter."
+  },
+  {
+   "op": "wait",
+   "seconds": 1
+  },
+  {
+   "op": "mark",
+   "name": "5-two"
+  },
+  {
+   "op": "browserProbe",
+   "name": "point:record"
+  },
+  {
+   "op": "wait",
+   "seconds": 2
+  },
+  {
+   "op": "browserProbe",
+   "name": "point:click|#save"
+  },
+  {
+   "op": "wait",
+   "seconds": 1.5
+  },
+  {
+   "op": "browserProbe",
+   "name": "point:wheel|#share"
+  },
+  {
+   "op": "wait",
+   "seconds": 2
+  },
+  {
+   "op": "mark",
+   "name": "6-recording"
+  },
+  {
+   "op": "browserProbe",
+   "name": "point:stop"
+  },
+  {
+   "op": "wait",
+   "seconds": 2
+  },
+  {
+   "op": "browserProbe",
+   "name": "point:note|Saved should stay up longer."
+  },
+  {
+   "op": "wait",
+   "seconds": 1
+  },
+  {
+   "op": "mark",
+   "name": "7-clip"
+  },
+  {
+   "op": "browserProbe",
+   "name": "point:send"
+  },
+  {
+   "op": "wait",
+   "seconds": 3
+  },
+  {
+   "op": "browserProbe",
+   "name": "point:state"
+  },
+  {
+   "op": "mark",
+   "name": "8-sent"
+  },
+  {
+   "op": "browserProbe",
+   "name": "point:done"
+  },
+  {
+   "op": "wait",
+   "seconds": 1
+  },
+  {
+   "op": "mark",
+   "name": "9-after"
+  }
+ ]
+}

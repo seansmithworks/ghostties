@@ -1,0 +1,44 @@
+{
+ "steps": [
+  {
+   "op": "wait",
+   "seconds": 2
+  },
+  {
+   "op": "mark",
+   "name": "0-app"
+  },
+  {
+   "op": "browser",
+   "route": "agent"
+  },
+  {
+   "op": "wait",
+   "seconds": 10
+  },
+  {
+   "op": "mark",
+   "name": "1-browser"
+  },
+  {
+   "op": "browserOpenTab",
+   "url": "http://localhost:8123/"
+  },
+  {
+   "op": "wait",
+   "seconds": 20
+  },
+  {
+   "op": "mark",
+   "name": "2-page"
+  },
+  {
+   "op": "wait",
+   "seconds": 12
+  },
+  {
+   "op": "mark",
+   "name": "9-after"
+  }
+ ]
+}

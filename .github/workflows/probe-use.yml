@@ -1,0 +1,51 @@
+# PROBE ONLY, never for merge: use the app that was built.
+name: Probe (use the app)
+on:
+  push:
+    branches: ["claude/ci-probe-use"]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  open:
+    name: Use it on an Intel Mac
+    strategy:
+      fail-fast: false
+      matrix:
+        mac: [macos-26-intel]
+    runs-on: ${{ matrix.mac }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: extra
+      - uses: actions/download-artifact@v4
+        with:
+          name: intel-app-drafts
+          path: got
+          run-id: 51330507752
+          github-token: ${{ github.token }}
+      - name: Unpack
+        run: |
+          ditto -xk "got/Ghostties Draft.zip" app
+          defaults write com.seansmithdesign.ghostties.draft ghostties.hasSeenOnboarding -bool YES
+          clang -arch x86_64 -dynamiclib -fobjc-arc -framework AppKit -framework QuartzCore -o /tmp/noicons.dylib extra/drive/noicons.m
+      - name: Drive the picker in it
+        timeout-minutes: 7
+        run: |
+          A="$PWD/app/Ghostties Draft.app"; S=/tmp/state; mkdir -p $S
+          (cd extra/drive && python3 serve.py >/tmp/http.log 2>&1 &)
+          open -n --stdout /tmp/app.out --stderr /tmp/app.err --env DYLD_INSERT_LIBRARIES=/tmp/noicons.dylib --env GHOSTTIES_CAPTURE_FIXTURE=1 --env GHOSTTIES_STATE_DIR=$S --env GHOSTTIES_CAPTURE_SCRIPT="$PWD/extra/drive/script.json" --env GHOSTTIES_CAPTURE_WINDOW_SIZE=1016x640 "$A"
+          rm -f /tmp/shot-b.png
+          for i in $(seq 1 600); do [ $i = 240 ] && [ ! -e $S/marks.jsonl ] && break;
+            for n in $(python3 -c "import json;[print(json.loads(l)['name']) for l in open('$S/marks.jsonl')]" 2>/dev/null); do
+              [ -e $S/marks/$n.done ] || { screencapture -x /tmp/shot-$n.png; touch $S/marks/$n.done; }
+            done
+            [ -e $S/script.done ] || [ -e $S/script.error ] && break; sleep 0.3
+          done
+          cat $S/script.error 2>/dev/null || true; ls $S; cat $S/browser.jsonl | cut -c1-2500 || true; echo; echo "CLIPBOARD:"; pbpaste; echo; echo "APP SAID:"; grep -a '^@@' /tmp/app.err | sed 's/^@@/##/' | cut -c1-1200 | tail -150
+          f=$(find ~/Library/Caches -name "*.jp*g" -mmin -10 | grep -i ghostties | head -1); echo "SHEET $f"; [ -n "$f" ] && cp "$f" /tmp/shot-sheet.png; tail -5 /tmp/http.log
+          [ -n "$(ls ~/Library/Logs/DiagnosticReports | grep -i ghost)" ] && head -c 6000 ~/Library/Logs/DiagnosticReports/ghost* || true
+      - name: Pictures
+        if: always()
+        run: cd /tmp && for f in shot-*.png; do echo "@@BEGIN $f"; sips -s format jpeg -s formatOptions 80 "$f" --out /tmp/o.jpg >/dev/null; base64 -i /tmp/o.jpg | fold -w 4000; echo; echo "@@END"; done
