@@ -1,0 +1,15 @@
+# PROBE ONLY, never for merge: which Macs GitHub has free.
+name: Probe (runners)
+on:
+  push:
+    branches: ["claude/ci-probe-runners"]
+jobs:
+  mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-14, macos-15, macos-15-intel, macos-26, macos-26-intel, macos-latest, xcode-27]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    steps:
+      - run: sw_vers; uname -m; xcodebuild -version; ls -d /Applications/Xcode*
