@@ -40,8 +40,8 @@ public final class PointSession {
     public private(set) var clip: PointNote.Clip?
     public private(set) var isClipShown = false
     public private(set) var phase: Phase = .open
-    /// Why nothing was sent, or where it went instead.
-    public private(set) var problem: String?
+    /// Where it went, when that isn't what the user expects.
+    public private(set) var notice: String?
     /// Whether what was picked is in the lower half of the page, where the
     /// card would be.
     public private(set) var isLow = false
@@ -57,8 +57,8 @@ public final class PointSession {
 
     // MARK: Workings
 
-    /// Takes a note and its clip's pictures, and says when it's done why it
-    /// couldn't be delivered, to show the user, or nil when it was.
+    /// Takes a note and its clip's pictures, and says when it's done where it
+    /// went, or nil when that is just where the user sent it.
     public typealias Delivery = (PointNote, [PointRecorder.Frame], @escaping (String?) -> Void) -> Void
     /// Runs its closure later, on the main actor.
     public typealias Later = (TimeInterval, @escaping @MainActor () -> Void) -> Void
@@ -70,7 +70,7 @@ public final class PointSession {
     private let onEnd: () -> Void
     private let later: Later
     private let now: () -> TimeInterval
-    private lazy var recorder = PointRecorder(page: page, now: now, later: later) { [weak self] in self?.stop() }
+    private lazy var recorder = PointRecorder(page: page, now: now, later: later) { [weak self] in self?.cut() }
     private var moments: [PointNote.Clip.Moment] = []
     /// A page can make things happen all by itself.
     private static let mostMoments = 500
@@ -109,7 +109,6 @@ public final class PointSession {
         guard phase == .open, !isRecording else { return }
         selectedID = id
         isClipShown = false
-        problem = nil
         if selected != nil { asks += 1 }
         changed()
     }
@@ -132,11 +131,21 @@ public final class PointSession {
         changed()
     }
 
+    /// The user is done, and says what about it next.
     public func stop() {
         guard isRecording else { return }
+        cut()
+        showClip()
+    }
+
+    /// Ends the clip. At its limit this happens by itself, while the user may
+    /// be typing somewhere: the card shows it, and doesn't take the keys.
+    private func cut() {
         clip = PointNote.Clip(seconds: max(1, recorder.elapsed.rounded(.down)), moments: moments)
         recorder.stop()
-        showClip()
+        select(nil)
+        isClipShown = true
+        onChange()
     }
 
     public func showClip() {
@@ -178,27 +187,29 @@ public final class PointSession {
             recorder.discard()
         }
         picks.removeAll { $0.id == selectedID }
-        select(picks.last?.id)
+        select(nil)
     }
 
     /// First puts the card away (its pins stay), then stops pointing.
     public func escape() {
-        if selected != nil || isClipShown { select(nil) } else if !isRecording { end() }
+        if phase == .open, selected != nil || isClipShown { select(nil) } else if !isRecording { end() }
     }
 
+    /// Sends it all, once. If it went somewhere else, that stays up until
+    /// the user has read it, and then this puts it away.
     public func send() {
+        if phase == .sent { return end() }
         guard canSend, let place else { return }
         phase = .sending
-        problem = nil
         changed(onPage: false)
         let note = PointNote(url: place.url, width: place.width, picks: picks, clip: clip)
-        deliver(note, clip == nil ? [] : recorder.frames) { [weak self] problem in
+        deliver(note, clip == nil ? [] : recorder.frames) { [weak self] notice in
             guard let self, phase == .sending else { return }
-            self.problem = problem
-            phase = problem == nil ? .sent : .open
+            self.notice = notice
+            phase = .sent
             changed(onPage: false)
             // Long enough to read that it went.
-            if phase == .sent { later(0.7) { [weak self] in self?.end() } }
+            if notice == nil { later(0.7) { [weak self] in self?.end() } }
         }
     }
 

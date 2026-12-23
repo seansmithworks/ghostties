@@ -1059,9 +1059,8 @@ final class SessionCoordinator: ObservableObject {
     }
 
     /// Gives `note` to the thread's agent, or puts it on the clipboard when
-    /// the user was told it would go there. `done` gets why it went nowhere,
-    /// or somewhere else, in the user's words; nil when it went as they
-    /// expect.
+    /// the user was told it would go there. It always ends up somewhere:
+    /// `done` gets where, for the user, or nil when it went as they expect.
     func deliver(
         _ note: PointNote, frames: [PointRecorder.Frame], toThread id: UUID?, copies: Bool,
         done: @escaping (String?) -> Void
@@ -1069,8 +1068,8 @@ final class SessionCoordinator: ObservableObject {
         guard let clip = note.clip else {
             return deliver(note.message(), toThread: id, copies: copies, done: done)
         }
-        Task {
-            let pictures = await Task.detached { PointClipSheet.write(frames, for: clip) }.value
+        _Concurrency.Task {
+            let pictures = await _Concurrency.Task.detached { PointClipSheet.write(frames, for: clip) }.value
             deliver(note.message(pictures: pictures), toThread: id, copies: copies, done: done)
         }
     }
@@ -1099,7 +1098,7 @@ final class SessionCoordinator: ObservableObject {
             break
         }
         copy()
-        done("There isn’t one Claude to send this to in the terminal now, so it’s on your clipboard.")
+        done("No Claude is ready for this in the terminal, so it’s on your clipboard.")
     }
 
     // MARK: - A thread's canvas

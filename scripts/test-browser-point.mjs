@@ -115,6 +115,7 @@ const point = async (picks = []) => {
     while (app === mine) {
       const message = JSON.parse(await run('ghosttiesPoint.next()'));
       mine.heard.push(message);
+      if (message.type === 'picked' && mine.refuses) continue;
       if (message.type === 'picked') mine.picks.push(message.pick);
       if (message.type === 'picked') mine.selected = message.pick.id;
       if (message.type === 'pressed') mine.selected = message.id;
@@ -329,6 +330,16 @@ const tests = {
       await clickOn('.ask button');
       assert.equal(app.picks[0].selector.includes(name), kept, name);
     }
+  },
+
+  async 'a pick the app would not take can be picked again later'() {
+    await open();
+    app.refuses = true;
+    await clickOn('h1');
+    app.refuses = false;
+    await clickOn('h1');
+    assert.deepEqual(app.heard.map((m) => m.type), ['place', 'picked', 'picked']);
+    assert.equal((await classed('pin')).length, 1);
   },
 
   async 'escape is the app’s to act on'() {

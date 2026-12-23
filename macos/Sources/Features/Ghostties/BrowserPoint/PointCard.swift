@@ -7,7 +7,8 @@ import SwiftUI
 /// and not the page's, so a page can't type in it, press its buttons or hear
 /// its keys.
 struct PointCard: View {
-    static let width: CGFloat = 360
+    /// Fits the browser at its narrowest.
+    static let width: CGFloat = WorkspaceLayout.browserMinWidth - 2 * Space.s8
     /// Out of the page's way, which works as usual then.
     static let recordingWidth: CGFloat = 128
 
@@ -43,16 +44,18 @@ struct PointCard: View {
                             .lineLimit(1)
                         Spacer(minLength: 0)
                         record(session)
-                        if session.canSend { send(session) }
+                        if session.canSend || session.phase == .sent { send(session) }
                     }
-                    if let problem = session.problem { said(problem) }
+                    if let notice = session.notice { said(notice) }
                 }
             }
             .foregroundStyle(Color(theme.ink))
             .padding(Space.s12)
+            .frame(width: session.isRecording ? Self.recordingWidth : Self.width)
             .background(Color(theme.canvas), in: shape)
             .overlay { shape.stroke(theme.ink(.composerRow), lineWidth: 1) }
             .shadow(color: Color(theme.shadow).opacity(WorkspaceLayout.canvasShadowOpacity), radius: WorkspaceLayout.canvasShadowRadius)
+            .onExitCommand { session.escape() }
             .accessibilityElement(children: .contain)
             .accessibilityLabel("What to change on the page")
         }
@@ -97,16 +100,15 @@ struct PointCard: View {
         .background(theme.ink(.composerRow), in: RoundedRectangle(cornerRadius: Radius.r8, style: .continuous))
     }
 
-    private func said(_ problem: String) -> some View {
-        Text(verbatim: problem)
+    private func said(_ notice: String) -> some View {
+        Text(verbatim: notice)
             .typeRamp(.label)
-            .foregroundStyle(Color(nsColor: .systemRed))
             .fixedSize(horizontal: false, vertical: true)
     }
 
     private func foot(_ session: PointSession) -> some View {
         VStack(alignment: .leading, spacing: Space.s8) {
-            if let problem = session.problem { said(problem) }
+            if let notice = session.notice { said(notice) }
             HStack {
                 record(session)
                 Spacer()
@@ -146,11 +148,11 @@ struct PointCard: View {
     private func send(_ session: PointSession) -> some View {
         Button(sendLabel(session)) { session.send() }
             .buttonStyle(PointButtonStyle(theme: theme, isMain: true))
-            .disabled(!session.canSend)
+            .disabled(!session.canSend && session.phase != .sent)
     }
 
     private func sendLabel(_ session: PointSession) -> String {
-        if session.phase == .sent { return pointing.copies ? "Copied" : "Sent" }
+        if session.phase == .sent { return session.notice != nil ? "Done" : pointing.copies ? "Copied" : "Sent" }
         var what: [String] = []
         if !session.picks.isEmpty { what.append("\(session.picks.count)") }
         if session.clip != nil { what.append("clip") }
@@ -296,7 +298,8 @@ private struct PointNoteField: NSViewRepresentable {
 
         func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
             switch selector {
-            case #selector(NSResponder.insertNewline(_:)): parent.onReturn()
+            // Held down, it would also press what comes after Send.
+            case #selector(NSResponder.insertNewline(_:)): if NSApp.currentEvent?.isARepeat != true { parent.onReturn() }
             case #selector(NSResponder.cancelOperation(_:)): parent.onEscape()
             default: return false
             }

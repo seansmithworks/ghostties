@@ -305,9 +305,11 @@
     }
 
     pick(target) {
-      for (const [id, held] of this.held) if (held.el === target) return this.press(id);
-      const id = Math.random().toString(36).slice(2);
-      this.held.set(id, new Held(target));
+      const known = [...this.held].find(([, held]) => held.el === target)?.[0];
+      if (this.picks.some((pick) => pick.id === known)) return this.press(known);
+      // Known and not picked, the app wasn't open to it before.
+      const id = known ?? Math.random().toString(36).slice(2);
+      if (!known) this.held.set(id, new Held(target));
       this.post({
         type: 'picked',
         low: this.isLow(target),

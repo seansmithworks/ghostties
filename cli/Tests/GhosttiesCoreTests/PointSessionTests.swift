@@ -67,13 +67,13 @@ final class PointSessionTests: XCTestCase {
         clock = end
     }
 
-    private func start(problem: String? = nil) -> PointSession {
+    private func start(notice: String? = nil) -> PointSession {
         let session = PointSession(
             page: page, script: "SCRIPT",
             deliver: { [weak self] note, frames, done in
                 self?.delivered.append(note)
                 self?.frames = frames
-                done(problem)
+                done(notice)
             },
             onChange: { [weak self] in self?.changes += 1 },
             onEnd: { [weak self] in self?.ends += 1 },
@@ -140,15 +140,16 @@ final class PointSessionTests: XCTestCase {
         XCTAssertFalse(page.evaluated.contains { $0.contains("my own words") })
     }
 
-    func testTakingOneOffShowsTheOneBefore() {
+    func testTakingOneOffGoesBackToPointing() {
         let session = start()
         pick("a")
         pick("b")
         session.remove()
         XCTAssertEqual(session.picks.map(\.id), ["a"])
-        XCTAssertEqual(session.selectedID, "a")
-        session.remove()
         XCTAssertNil(session.selected)
+        XCTAssertTrue(session.canSend)
+        session.select("a")
+        session.remove()
         XCTAssertFalse(session.canSend)
         XCTAssertEqual(ends, 0, "still pointing")
     }
@@ -185,17 +186,24 @@ final class PointSessionTests: XCTestCase {
         XCTAssertEqual(ends, 1)
     }
 
-    func testAProblemIsShownAndNothingIsLost() {
-        let session = start(problem: "No agent is listening.")
+    func testWhereItWentInsteadStaysUpAndItIsNotSentAgain() {
+        let session = start(notice: "It's on your clipboard.")
         pick("a")
         session.send()
-        XCTAssertEqual(session.problem, "No agent is listening.")
-        XCTAssertTrue(session.canSend)
-        XCTAssertEqual(session.picks.count, 1)
-        session.select("a")
-        XCTAssertNil(session.problem)
+        XCTAssertEqual(session.notice, "It's on your clipboard.")
         pass(5)
-        XCTAssertEqual(ends, 0)
+        XCTAssertEqual(ends, 0, "until it has been read")
+        session.send()
+        XCTAssertEqual(delivered.count, 1)
+        XCTAssertEqual(ends, 1)
+    }
+
+    func testEscapeAlsoPutsAwayWhereItWent() {
+        let session = start(notice: "It's on your clipboard.")
+        pick("a")
+        session.send()
+        session.escape()
+        XCTAssertEqual(ends, 1)
     }
 
     func testThePageCannotSend() {
@@ -286,6 +294,7 @@ final class PointSessionTests: XCTestCase {
         pass(1.1)
         session.stop()
         XCTAssertTrue(session.isClipShown)
+        XCTAssertEqual(session.asks, 1)
         XCTAssertTrue(page.shown?.contains(#""recording":false"#) ?? false)
         let taken = page.pictures
         XCTAssertEqual(taken, 9, "four a second, and the first at once")
@@ -331,6 +340,8 @@ final class PointSessionTests: XCTestCase {
         session.record()
         pass(300)
         XCTAssertFalse(session.isRecording)
+        XCTAssertTrue(session.isClipShown)
+        XCTAssertEqual(session.asks, 0, "the user may be typing somewhere")
         XCTAssertEqual(session.clip?.seconds, 60)
         XCTAssertEqual(page.pictures, 60 + 90, "four a second for 15 seconds, then two")
     }
