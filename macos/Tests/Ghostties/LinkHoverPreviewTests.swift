@@ -15,6 +15,7 @@ private typealias Task = _Concurrency.Task
 final class LinkHoverPreviewTests: XCTestCase {
     private static var apps: [Ghostty.App] = []
     private var root: URL!
+    private var coordinators: [SessionCoordinator] = []
 
     override func setUpWithError() throws {
         root = FileManager.default.temporaryDirectory
@@ -412,6 +413,45 @@ final class LinkHoverPreviewTests: XCTestCase {
             XCTAssertLessThanOrEqual(size.width * scale * size.height * scale * bytes, cap * 1.001, "\(size)")
             XCTAssertLessThanOrEqual(max(size.width, size.height) * scale, 16384.5)
         }
+
+        // What a decode really takes. At 16 bits a channel this one would be
+        // over the cap if it were taken for 8.
+        for depth in [8, 16] {
+            let url = root.appendingPathComponent("shots/huge-\(depth).png")
+            try Self.png(width: 1000, height: 16000, depth: depth).write(to: url)
+            guard case let .image(card)? = LinkPreviewLoader.local(.image(url)) else { return XCTFail("no image") }
+            XCTAssertEqual(card.pixelSize, CGSize(width: 1000, height: 16000))
+            let cg = try XCTUnwrap(card.image.cgImage(forProposedRect: nil, context: nil, hints: nil))
+            XCTAssertEqual(cg.bitsPerComponent, depth)
+            XCTAssertLessThanOrEqual(CGFloat(cg.bytesPerRow * cg.height), cap * 1.02, "\(depth) bits")
+        }
+    }
+
+    /// Opening a pipe waits for its writer, and all cards wait on one queue.
+    func testAPipeNamedLikeAnImageIsNotOpened() throws {
+        let pipe = root.appendingPathComponent("shots/pipe.png")
+        XCTAssertEqual(mkfifo(pipe.path, 0o600), 0)
+        let link = root.appendingPathComponent("shots/link.png")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: pipe)
+        for url in [pipe, link] {
+            let done = expectation(description: url.lastPathComponent)
+            var content: LinkPreviewContent?
+            DispatchQueue.global().async {
+                content = LinkPreviewLoader.local(.image(url))
+                done.fulfill()
+            }
+            let waited = XCTWaiter().wait(for: [done], timeout: 3)
+            // Lets go of a reader that is stuck, so the run goes on.
+            let writer = open(pipe.path, O_WRONLY | O_NONBLOCK)
+            if writer >= 0 { close(writer) }
+            XCTAssertEqual(waited, .completed, "\(url.lastPathComponent) was opened")
+            guard waited == .completed else { continue }
+            guard case .file? = content else { return XCTFail("\(String(describing: content))") }
+        }
+
+        let picture = root.appendingPathComponent("shots/linked.png")
+        try FileManager.default.createSymbolicLink(at: picture, withDestinationURL: root.appendingPathComponent(Self.image))
+        guard case .image? = LinkPreviewLoader.local(.image(picture)) else { return XCTFail("a link to a real image") }
     }
 
     // MARK: Sizes
@@ -713,8 +753,7 @@ final class LinkHoverPreviewTests: XCTestCase {
 
     func testOnlyFilePathsAreJoined() {
         func joined(_ rows: [String], row: Int, column: Int = 4) -> [String] {
-            WrappedPath.candidates(row: row, column: column, columns: 40) { rows.indices.contains($0) ? rows[$0] : nil }
-                .map(\.text)
+            WrappedPath.candidates(row: row, column: column, columns: 14) { rows.indices.contains($0) ? rows[$0] : nil }
         }
         for row in 0...1 {
             XCTAssertEqual(joined(["  https://example.com/a-", "  b.png"], row: row), [], "a web link")
@@ -726,26 +765,31 @@ final class LinkHoverPreviewTests: XCTestCase {
         XCTAssertEqual(joined(["  /a/", "  b/"], row: 0, column: 0), [], "the pointer is in the indent")
     }
 
+    /// A window that owns `thread` and can give it a browser.
+    private func openBrowserThread(_ thread: AgentSession) async throws {
+        addTeardownBlock { SessionCoordinator.removeLauncherScript(for: thread.id) }
+        let owner = SessionCoordinator(ghostty: try XCTUnwrap(Self.apps.last))
+        let opened = await owner.createSession(
+            session: thread, template: .claudeCode, project: Project(name: "p", rootPath: root.path),
+            commandOverride: "/bin/cat", takesFocus: false)
+        XCTAssertTrue(opened, "setup")
+        BrowserAgentControl.register(owner)
+        coordinators.append(owner)
+    }
+
     /// A click goes where the card says, in a thread that has a browser.
     func testAClickOnAWrappedPathOpensWhatTheCardShows() async throws {
         let dir = try makeShortFolder()
         let thread = AgentSession(name: "thread", templateId: AgentTemplate.claudeCode.id, projectId: UUID())
-        addTeardownBlock { SessionCoordinator.removeLauncherScript(for: thread.id) }
         let missing = Wrapped(
-            name: "missing", columns: 48, lines: ["\u{25CF} DIR/.evidence/shots/v2/wide-", "  missing.png"],
+            name: "missing", columns: 48, lines: ["\u{25CF} DIR/.evidence/shots/v2/gone-", "  missing.png"],
             cells: [(0, 10), (1, 4)])
-        var coordinator: SessionCoordinator?
+        // Pieces that are files by themselves.
+        try Self.png().write(to: URL(fileURLWithPath: dir + "/.evidence/shots/v2/wide-"))
+        try Self.png().write(to: root.appendingPathComponent("light.png"))
         for form in Self.wrapped + [missing] {
             let view = try await makeSurface(form, in: dir, sessionId: thread.id)
-            if coordinator == nil {
-                let owner = SessionCoordinator(ghostty: try XCTUnwrap(Self.apps.last))
-                let opened = await owner.createSession(
-                    session: thread, template: .claudeCode, project: Project(name: "p", rootPath: root.path),
-                    commandOverride: "/bin/cat", takesFocus: false)
-                XCTAssertTrue(opened, "setup")
-                BrowserAgentControl.register(owner)
-                coordinator = owner
-            }
+            if !BrowserAgentControl.canOpen(sessionId: thread.id) { try await openBrowserThread(thread) }
             XCTAssertTrue(BrowserAgentControl.canOpen(sessionId: thread.id), "setup")
             for cell in form.cells {
                 let at = point(cell, in: view)
@@ -764,25 +808,86 @@ final class LinkHoverPreviewTests: XCTestCase {
         }
     }
 
-    /// What exists as it is printed is never joined to the row below.
-    func testAPathThatExistsAsPrintedIsLeftAlone() async throws {
-        let dir = try makeShortFolder()
-        try Self.png().write(to: URL(fileURLWithPath: dir + "/.evidence/shots/v2/wide-"))
-        try Self.png().write(to: root.appendingPathComponent("light.png"))
-        let whole = Wrapped(
-            name: "whole", columns: 48, lines: ["DIR/.evidence/shots/v2/wide-", "  ./light.png"],
-            cells: [(0, 10), (1, 4)])
-        let view = try await makeSurface(whole, in: dir)
-        let first = try await hovered(whole.cells[0], in: view)
-        XCTAssertEqual(first, .file(URL(fileURLWithPath: dir + "/.evidence/shots/v2/wide-")))
-        let second = try await hovered(whole.cells[1], in: view)
-        XCTAssertEqual(second, .image(URL(fileURLWithPath: root.path + "/light.png")))
+    /// A row's piece of a wrapped path can name a file by itself.
+    func testAWrappedPathWinsOverAPieceOfItThatExists() throws {
+        for path in ["README.md", "config.js", "config.json", "docs/guide/README.md", "guide/README.md"] {
+            let file = root.appendingPathComponent(path)
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data().write(to: file)
+        }
+        let dir = root.path
+        for (rows, file) in [
+            (["  \(dir)/docs/guide/", "  README.md"], "docs/guide/README.md"),
+            (["  \(dir)/config.js", "  on"], "config.json"),
+            (["  \(dir)/docs/", "  guide/README.md"], "docs/guide/README.md"),
+        ] {
+            for row in 0...1 {
+                let word = rows[row].trimmingCharacters(in: .whitespaces)
+                let query = LinkPreviewQuery(
+                    word: word, pwd: dir, commandHeld: false,
+                    wrapped: WrappedPath.candidates(row: row, column: 3, columns: rows[0].count) {
+                        rows.indices.contains($0) ? rows[$0] : nil
+                    })
+                XCTAssertEqual(LinkRouting.find(query)?.link, "\(dir)/\(file)", "\(rows), row \(row)")
+            }
+        }
+    }
 
-        // A folder over its contents, with room to spare in its row.
-        let listing = Wrapped(name: "listing", columns: 90, lines: ["DIR/.evidence/shots/", "  v2/wide-light.png"], cells: [(0, 10)])
-        let list = try await makeSurface(listing, in: dir)
-        let folder = try await hovered(listing.cells[0], in: list)
+    /// Paths of their own on neighbouring rows, as `ls` prints them, with
+    /// room to spare: each is itself, though joined they name a file too.
+    func testSeparatePathsAreNeverJoined() async throws {
+        let dir = try makeShortFolder()
+        try FileManager.default.createDirectory(at: root.appendingPathComponent("v2"), withIntermediateDirectories: true)
+        let own = root.appendingPathComponent("v2/wide-light.png")
+        try Self.png().write(to: own)
+        let listing = Wrapped(
+            name: "listing", columns: 90, lines: ["  DIR/.evidence/shots/", "  v2/wide-light.png"], cells: [(0, 10), (1, 4)])
+        let view = try await makeSurface(listing, in: dir)
+        let folder = try await hovered(listing.cells[0], in: view)
         XCTAssertEqual(folder, .file(URL(fileURLWithPath: dir + "/.evidence/shots")))
+        let file = try await hovered(listing.cells[1], in: view)
+        XCTAssertEqual(file, .image(URL(fileURLWithPath: own.path)))
+        try FileManager.default.removeItem(at: own)
+        let missing = try await hovered(listing.cells[1], in: view)
+        XCTAssertNil(missing, "joined to the row above")
+    }
+
+    /// A disk that doesn't answer.
+    private final class StalledDisk: FileManager {
+        let release = DispatchSemaphore(value: 0)
+        private let lock = NSLock()
+        private var mainThread = 0
+        var onMainThread: Int { lock.withLock { mainThread } }
+
+        override func fileExists(atPath path: String, isDirectory: UnsafeMutablePointer<ObjCBool>?) -> Bool {
+            if Thread.isMainThread { lock.withLock { mainThread += 1 } }
+            _ = release.wait(timeout: .now() + 3)
+            return super.fileExists(atPath: path, isDirectory: isDirectory)
+        }
+    }
+
+    func testAClickDoesNotWaitForAStalledDisk() async throws {
+        let dir = try makeShortFolder()
+        let thread = AgentSession(name: "thread", templateId: AgentTemplate.claudeCode.id, projectId: UUID())
+        let form = Self.wrapped[0]
+        let view = try await makeSurface(form, in: dir, sessionId: thread.id)
+        try await openBrowserThread(thread)
+        let at = point(form.cells[0], in: view)
+        ghostty_surface_mouse_pos(try XCTUnwrap(view.surface), at.x, view.frame.height - at.y, GHOSTTY_MODS_NONE)
+        let disk = StalledDisk()
+        for click in ["first", "behind the first"] {
+            let start = Date()
+            XCTAssertNil(view.linkClick(for: try mouseEvent(.leftMouseDown, at: at), fileManager: disk))
+            XCTAssertLessThan(Date().timeIntervalSince(start), 1, click)
+        }
+        XCTAssertEqual(disk.onMainThread, 0)
+        // It answers again, and so do clicks.
+        for _ in 0..<50 { disk.release.signal() }
+        let back = await waitUntil(3) {
+            (try? view.linkClick(for: self.mouseEvent(.leftMouseDown, at: at)))?.open.target
+                == .path(dir + "/.evidence/shots/v2/wide-light.png")
+        }
+        XCTAssertTrue(back)
     }
 
     func testTheCardStaysAcrossTheRowsOfOnePath() async throws {
@@ -987,6 +1092,68 @@ final class LinkHoverPreviewTests: XCTestCase {
         }
     }
 
+    /// Closing it animates, which a sleeping display never finishes.
+    private func quickLookPanel() throws -> QLPreviewPanel {
+        try XCTSkipIf(CGDisplayIsAsleep(CGMainDisplayID()) != 0, "the display is asleep")
+        let panel = try XCTUnwrap(QLPreviewPanel.shared())
+        addTeardownBlock { @MainActor in
+            panel.close()
+            _ = await self.waitUntil(3) { !panel.isVisible }
+        }
+        return panel
+    }
+
+    /// The panel keeps neither its data source nor its delegate alive.
+    func testASecondExpandTurnsThePanelToTheNewCard() async throws {
+        let panel = try quickLookPanel()
+        let stage = try await makeStage()
+        let other = try await makeStage()
+        weak var last: LinkQuickLook?
+        for (name, stage) in [("first", stage), ("again", stage), ("another terminal", other)] {
+            try showAsMain(stage.window)
+            try await raiseCard(stage)
+            stage.view.expandLinkPreview()
+            let look = try XCTUnwrap(LinkQuickLook.current)
+            XCTAssertFalse(look === last, name)
+            for when in ["at once", "settled"] {
+                XCTAssertTrue(panel.isVisible, "\(name), \(when)")
+                XCTAssertTrue(panel.currentController as AnyObject? === stage.view, "\(name), \(when)")
+                XCTAssertTrue(panel.dataSource as AnyObject? === look, "\(name), \(when)")
+                XCTAssertTrue(panel.delegate as AnyObject? === look, "\(name), \(when)")
+                await settle(0.6)
+            }
+            last = look
+        }
+    }
+
+    /// Command-Shift-[ and ] change session, but not behind the panel.
+    func testSessionKeysAreOffInThePanel() throws {
+        let panel = try XCTUnwrap(QLPreviewPanel.shared())
+        let window = NSWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        for (key, code) in [("{", UInt16(33)), ("}", UInt16(30))] {
+            func action(in window: NSWindow) throws -> Selector? {
+                AppDelegate.sessionCyclingAction(
+                    for: try keyEvent(.keyDown, key, keyCode: code, modifiers: [.command, .shift], in: window))
+            }
+            XCTAssertNotNil(try action(in: window), key)
+            XCTAssertNil(try action(in: panel), key)
+        }
+    }
+
+    func testCopiesLeftByAQuitAreRemoved() throws {
+        let left = LinkQuickLook.copies.appendingPathComponent(UUID().uuidString)
+        let notOurs = FileManager.default.temporaryDirectory.appendingPathComponent("ghostties-\(UUID().uuidString)")
+        addTeardownBlock { try? FileManager.default.removeItem(at: notOurs) }
+        for folder in [left, notOurs] {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try Self.png().write(to: folder.appendingPathComponent("a.png"))
+        }
+        LinkQuickLook.removeOldCopies()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: left.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: notOurs.path))
+    }
+
     /// Expand, by button and by key, opens the system's Quick Look on the
     /// hovered file, and nothing typed there reaches the terminal.
     func testExpandOpensQuickLookOnTheFile() async throws {
@@ -994,8 +1161,7 @@ final class LinkHoverPreviewTests: XCTestCase {
         let (window, view) = (stage.window, stage.view)
         let file = URL(fileURLWithPath: root.appendingPathComponent(Self.image).path)
         try showAsMain(window)
-        let panel = try XCTUnwrap(QLPreviewPanel.shared())
-        addTeardownBlock { @MainActor in panel.close() }
+        let panel = try quickLookPanel()
 
         for key in [false, true] {
             window.makeKeyAndOrderFront(nil)
@@ -1014,23 +1180,28 @@ final class LinkHoverPreviewTests: XCTestCase {
             XCTAssertTrue(up, "no panel, by key: \(key)")
             XCTAssertTrue(panel.currentController as AnyObject? === view)
             XCTAssertEqual(panel.currentPreviewItem?.previewItemURL, file)
-            let look = try XCTUnwrap(view.linkQuickLook)
+            let look = try XCTUnwrap(LinkQuickLook.current)
             if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
                 XCTAssertEqual(look.previewPanel(panel, sourceFrameOnScreenFor: nil), card)
             }
             XCTAssertNil(stage.model.presentation, "the card stayed under the panel")
             XCTAssertTrue(window.firstResponder === view, "closing the panel wouldn't return to the terminal")
 
+            for (character, code) in [("q", UInt16(12)), ("h", UInt16(4))] {
+                let event = try keyEvent(.keyDown, character, keyCode: code, modifiers: .command, in: panel)
+                XCTAssertFalse(view.linkPreviewConsumes(event), "Command-\(character) is the app's")
+            }
+            let closing: (String, UInt16, NSEvent.ModifierFlags) = key ? ("y", 16, .command) : ("w", 13, .command)
             for (character, code, modifiers): (String, UInt16, NSEvent.ModifierFlags) in [
-                ("a", 0, []), ("v", 9, .command), ("c", 8, .control), ("w", 13, .command),
+                ("a", 0, []), ("v", 9, .command), ("c", 8, .control), closing,
             ] {
                 XCTAssertTrue(panel.isVisible, "closed before \(character)")
                 for type in [NSEvent.EventType.keyDown, .keyUp] {
                     NSApp.sendEvent(try keyEvent(type, character, keyCode: code, modifiers: modifiers, in: panel))
                 }
             }
-            let closed = await waitUntil(3) { !panel.isVisible && view.linkQuickLook == nil }
-            XCTAssertTrue(closed, "Command-W left the panel up")
+            let closed = await waitUntil(3) { !panel.isVisible && LinkQuickLook.current == nil }
+            XCTAssertTrue(closed, "Command-\(closing.0) left the panel up")
             await settle(0.3)
             XCTAssertEqual(terminalInput.count, before, "the terminal was typed into, by key: \(key)")
         }
