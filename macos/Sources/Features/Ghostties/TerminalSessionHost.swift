@@ -207,7 +207,7 @@ final class TerminalSessionHost {
     /// Whether the session has more than one pane, so an inline answer has no
     /// single surface to go to.
     func isSplit(_ sessionId: UUID) -> Bool {
-        (liveTree(for: sessionId)?.map(\.id).count ?? 0) > 1
+        paneCount(of: sessionId) > 1
     }
 
     /// Sends an Approve/Deny answer to the one surface with this id. The
@@ -216,6 +216,49 @@ final class TerminalSessionHost {
     func sendApproval(_ decision: ApprovalDecision, toSurface surfaceId: UUID) -> Bool {
         let view = trees.keys.lazy.compactMap { self.liveTree(for: $0)?.first(where: { $0.id == surfaceId }) }.first
         return ApprovalKeys.deliver(decision, to: view?.surfaceModel)
+    }
+
+    // MARK: - Notes
+
+    func paneCount(of sessionId: UUID) -> Int {
+        liveTree(for: sessionId)?.map(\.id).count ?? 0
+    }
+
+    /// The session's panes with a Claude at its prompt in the foreground, by
+    /// their processes and not by what was last reported.
+    private func agentPanes(of sessionId: UUID) -> [Ghostty.SurfaceView] {
+        liveTree(for: sessionId)?.filter { pane in
+            pane.surfaceModel?.foregroundPID
+                .flatMap(SmartPaste.claudeInForeground(ofGroup:))
+                .map(SmartPaste.readsKeys(pid:)) ?? false
+        } ?? []
+    }
+
+    func agentPaneCount(of sessionId: UUID) -> Int { agentPanes(of: sessionId).count }
+
+    /// Types `text` at the prompt of the session's one agent as a paste, then
+    /// Return if `submit`. `done` gets whether Return was pressed:
+    /// `mayReturn` is asked just before, since Return would answer yes to a
+    /// question that came up in between. False when there is no such agent.
+    func type(
+        _ text: String, atAgentOf sessionId: UUID, submit: Bool,
+        mayReturn: @escaping () -> Bool, done: @escaping (Bool) -> Void
+    ) -> Bool {
+        let panes = agentPanes(of: sessionId)
+        guard panes.count == 1, let surface = panes[0].surfaceModel else { return false }
+        surface.sendText(text)
+        guard submit else {
+            done(false)
+            return true
+        }
+        // A Return that arrives with a paste is taken as part of it.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+            guard mayReturn() else { return done(false) }
+            surface.sendKeyEvent(.init(key: .enter, action: .press))
+            surface.sendKeyEvent(.init(key: .enter, action: .release))
+            done(true)
+        }
+        return true
     }
 
     // MARK: - What happens in the surfaces

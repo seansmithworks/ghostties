@@ -1041,6 +1041,53 @@ final class SessionCoordinator: ObservableObject {
         }
     }
 
+    // MARK: - Notes about a page
+
+    private func pointDelivery(for id: UUID) -> PointDelivery {
+        PointDelivery.decide(
+            agentPaneCount: terminals.agentPaneCount(of: id),
+            paneCount: terminals.paneCount(of: id),
+            reported: claudeStateStore.lastReport(for: id)
+        )
+    }
+
+    /// Whether a note about the page on the canvas would go on the clipboard:
+    /// the browser is its own session, or no agent is listening beside it.
+    var pointNotesAreCopied: Bool {
+        guard let id = activeThreadWithBrowser else { return true }
+        return pointDelivery(for: id) == .copy
+    }
+
+    /// Gives `note` to the thread's agent, or puts it on the clipboard when
+    /// the user was told it would go there. It always ends up somewhere:
+    /// `done` gets where, for the user, or nil when it went as they expect.
+    func deliver(_ note: PointNote, toThread id: UUID?, copies: Bool, done: @escaping (String?) -> Void) {
+        func copy() {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(note.message, forType: .string)
+        }
+        guard !copies, let id else {
+            copy()
+            return done(nil)
+        }
+        switch pointDelivery(for: id) {
+        case .answerFirst:
+            copy()
+            return done("Claude may be waiting for your answer in the terminal, so this is on your clipboard.")
+        case .type(let submit):
+            let typed = terminals.type(note.message, atAgentOf: id, submit: submit) { [weak self] in
+                self?.pointDelivery(for: id) == .type(submit: true)
+            } done: { pressedReturn in
+                done(pressedReturn ? nil : "It’s typed in the terminal. Press Return there to send it.")
+            }
+            if typed { return }
+        case .copy:
+            break
+        }
+        copy()
+        done("No Claude is ready for this in the terminal, so it’s on your clipboard.")
+    }
+
     // MARK: - A thread's canvas
 
     /// Whether the terminal thread `id` has a browser.

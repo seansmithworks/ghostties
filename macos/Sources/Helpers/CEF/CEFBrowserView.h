@@ -75,6 +75,13 @@ NS_ASSUME_NONNULL_BEGIN
 /// determined within `timeout` seconds.
 - (void)fetchDevToolsTargetIdWithTimeout:(NSTimeInterval)timeout
                               completion:(void (^)(NSString * _Nullable targetId))completion;
+/// Runs a DevTools command on this page in-process, as the user's own app:
+/// no port is opened and nothing outside it can use this. Calls `completion`
+/// on the main thread with the result, or nil if the command failed or the
+/// page went away first.
+- (void)runDevToolsMethod:(NSString *)method
+                   params:(nullable NSDictionary<NSString *, id> *)params
+               completion:(void (^)(NSDictionary<NSString *, id> * _Nullable result))completion;
 /// Attempt browser creation again after a failure. No-op if a browser
 /// already exists or is already pending. Unsafe to rely on alone when
 /// `creationFailedDueToPreviousCrash` is YES — it will simply re-detect the

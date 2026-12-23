@@ -1,13 +1,16 @@
 import AppKit
+import SwiftUI
 
 /// URL bar + navigation controls for the browser panel.
-/// Layout: [<] [>] [↻] [____URL field____] [Expand] [DevTools]
+/// Layout: [<] [>] [↻] [____URL field____] [Point] [Expand] [DevTools]
 @MainActor
 final class BrowserNavigationBar: NSView {
     let backButton: NSButton
     let forwardButton: NSButton
     let reloadButton: NSButton
     let urlField: NSTextField
+    /// Points at things on the page for the agent; lit while it does.
+    let pointButton: NSButton
     /// Fills the canvas with a thread's browser, or puts it back beside the
     /// terminal; hidden for a browser that has no terminal to sit beside.
     let fullCanvasButton: NSButton
@@ -34,6 +37,11 @@ final class BrowserNavigationBar: NSView {
             symbolName: "arrow.clockwise",
             accessibilityDescription: "Reload"
         )
+        pointButton = Self.makeSymbolButton(symbolName: "scope", accessibilityDescription: "Point at the Page")
+        pointButton.toolTip = "Point at the Page"
+        pointButton.setButtonType(.pushOnPushOff)
+        pointButton.wantsLayer = true
+        pointButton.layer?.cornerRadius = Radius.r6
         fullCanvasButton = Self.makeSymbolButton(
             symbolName: Self.fullCanvasSymbol(isFull: false),
             accessibilityDescription: Self.fullCanvasLabel(isFull: false)
@@ -44,8 +52,8 @@ final class BrowserNavigationBar: NSView {
             symbolName: "wrench.and.screwdriver",
             accessibilityDescription: "Developer Tools"
         )
-        trailingButtons = NSStackView(views: [fullCanvasButton, devToolsButton])
-        trailingButtons.spacing = 4
+        trailingButtons = NSStackView(views: [pointButton, fullCanvasButton, devToolsButton])
+        trailingButtons.spacing = Space.s4
         trailingButtons.translatesAutoresizingMaskIntoConstraints = false
 
         urlField = NSTextField()
@@ -109,7 +117,10 @@ final class BrowserNavigationBar: NSView {
             urlFieldTrailing,
             urlField.centerYAnchor.constraint(equalTo: centerYAnchor),
 
-            // Expand and DevTools at trailing edge
+            pointButton.widthAnchor.constraint(equalToConstant: 22),
+            pointButton.heightAnchor.constraint(equalToConstant: 20),
+
+            // Point, expand and DevTools at trailing edge
             trailingButtons.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
             trailingButtons.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
@@ -124,6 +135,12 @@ final class BrowserNavigationBar: NSView {
             systemSymbolName: isLoading ? "xmark" : "arrow.clockwise",
             accessibilityDescription: isLoading ? "Stop" : "Reload"
         )
+    }
+
+    func setPointing(_ isOn: Bool) {
+        pointButton.state = isOn ? .on : .off
+        pointButton.contentTintColor = isOn ? .white : .secondaryLabelColor
+        pointButton.layer?.backgroundColor = isOn ? NSColor(WorkspaceLayout.composerSelectionAccent).cgColor : nil
     }
 
     /// Shows the expand button as what pressing it does next, or hides it

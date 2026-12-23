@@ -2526,6 +2526,8 @@ class WorkspaceViewContainer: NSView {
         navBar.reloadButton.action = #selector(browserReload)
         navBar.devToolsButton.target = self
         navBar.devToolsButton.action = #selector(browserToggleDevTools)
+        navBar.pointButton.target = self
+        navBar.pointButton.action = #selector(browserTogglePointing)
         navBar.fullCanvasButton.target = self
         navBar.fullCanvasButton.action = #selector(browserToggleFullCanvas)
         navBar.urlField.delegate = self
@@ -2563,7 +2565,9 @@ class WorkspaceViewContainer: NSView {
     /// shortcut sees them. A browser that had the keys gives them to the page
     /// it now shows.
     private func embedBrowserTab(_ tabId: UUID?, of manager: BrowserTabManager) {
+        // Asked first: the card can hold them, and goes when pointing ends.
         let browserHadKeys = browserHasKeyboardFocus
+        browserPointing.end(unlessOn: tabId.flatMap { manager.browserViews[$0] })
         for subview in browserPanelView.contentArea.subviews {
             subview.removeFromSuperview()
         }
@@ -2587,6 +2591,8 @@ class WorkspaceViewContainer: NSView {
             navBar.urlField.stringValue = manager.tabs.first(where: { $0.id == tabId })?.url ?? ""
             navBar.reflect(isLoading: cefView.isLoading, canGoBack: cefView.canGoBack, canGoForward: cefView.canGoForward)
         }
+        // Shown again on the same page, which is still being pointed at.
+        updatePointCard()
     }
 
     /// Opens a new tab in the shown browser, with the cursor in its URL field.
@@ -2781,6 +2787,7 @@ class WorkspaceViewContainer: NSView {
     func showTerminalContent() {
         // Collapses a split; a full-canvas browser gives the canvas back.
         applyBrowserPresentation(nil)
+        browserPointing.end()
         _activeBrowserManager = nil
         #if DEBUG
         refreshBrowserDrivenBy()
@@ -2816,6 +2823,65 @@ class WorkspaceViewContainer: NSView {
         } else {
             view.reload()
         }
+    }
+
+    private lazy var browserPointing: BrowserPointing = {
+        let pointing = BrowserPointing()
+        pointing.onChange = { [weak self] in self?.updatePointCard() }
+        return pointing
+    }()
+
+    private lazy var pointCard: NSView = {
+        let card = TransparentHostingView(rootView: PointCard(pointing: browserPointing))
+        card.translatesAutoresizingMaskIntoConstraints = false
+        return card
+    }()
+    private var pointCardAtTop: NSLayoutConstraint?
+    private var pointCardAtBottom: NSLayoutConstraint?
+
+    /// Shows the point card over the page, in the half that what is picked
+    /// isn't in, while there is something to point at.
+    private func updatePointCard() {
+        browserPanelView.navigationBar.setPointing(browserPointing.isOn)
+        let area = browserPanelView.contentArea
+        guard let session = browserPointing.session else {
+            guard pointCard.superview != nil else { return }
+            let browserHadKeys = browserHasKeyboardFocus
+            pointCard.removeFromSuperview()
+            if browserHadKeys { focusBrowserPage() }
+            return
+        }
+        // The note is about to go, and would take the keys with it.
+        if session.selected == nil, (window?.firstResponder as? NSView)?.isDescendant(of: pointCard) == true {
+            focusBrowserPage()
+        }
+        if pointCard.superview !== area {
+            area.addSubview(pointCard)
+            pointCard.centerXAnchor.constraint(equalTo: area.centerXAnchor).isActive = true
+            pointCardAtTop = pointCard.topAnchor.constraint(equalTo: area.topAnchor, constant: Space.s8)
+            pointCardAtBottom = pointCard.bottomAnchor.constraint(equalTo: area.bottomAnchor, constant: -Space.s8)
+        }
+        let isAtTop = session.isLow && session.selected != nil
+        // Off before on: both at once would stretch it.
+        (isAtTop ? pointCardAtBottom : pointCardAtTop)?.isActive = false
+        (isAtTop ? pointCardAtTop : pointCardAtBottom)?.isActive = true
+    }
+
+    /// The Point button: click things on the page, turn their dials, and
+    /// send the agent what you want of them.
+    @objc private func browserTogglePointing() {
+        guard !browserPointing.isOn, let view = activeCEFView else {
+            browserPointing.end()
+            // The press alone lit the button.
+            updatePointCard()
+            return
+        }
+        let thread = coordinator.activeThreadWithBrowser
+        let copies = coordinator.pointNotesAreCopied
+        browserPointing.start(on: view, copies: copies) { [weak self] note, done in
+            self?.coordinator.deliver(note, toThread: thread, copies: copies, done: done)
+        }
+        focusBrowserPage()
     }
 
     @objc private func browserToggleDevTools() {
