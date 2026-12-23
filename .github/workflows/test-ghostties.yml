@@ -10,21 +10,26 @@
 #     (`build-for-testing`). App-hosted test *execution* is deferred: the
 #     XCTest host hangs on headless runners (see the macos-app job).
 #
-# Runs on Apple Silicon because GhosttyKit.xcframework is arm64-only. The
-# xcframework is built fresh from source via Zig (gitignored — not committed
-# to the repo). Signing / notarization happens in the separate release
-# workflow (`ghostties-release.yml`).
+# Runs on GitHub's Intel Macs and compiles for Apple silicon. From 2026-12-02
+# to 2026-12-23, 83 of these runs failed only because GitHub had no Apple
+# silicon Mac free: a job that waits about 15 minutes is dropped, and the run
+# reads as failed with no code run. macos-26-intel got one 17 times of 17.
+#
+# GhosttyKit.xcframework comes from source via Zig (gitignored — not committed
+# to the repo), and is reused until something Zig builds from changes. Signing /
+# notarization happens in the separate release workflow
+# (`ghostties-release.yml`).
 
 name: Test (Ghostties fork)
 
+# Every pull request runs this, drafts and stacked ones too. A push to a branch
+# does not run it as well: that was the same commit twice. Check a branch with
+# no pull request by hand: Actions, this workflow, Run workflow.
 on:
   push:
     branches:
       - main
-      - "feat/**"
   pull_request:
-    branches:
-      - main
   workflow_dispatch:
     inputs:
       visual_pass:
@@ -44,21 +49,23 @@ jobs:
     name: Swift Package (cli/)
     # Skip on the upstream repo; upstream test.yml covers upstream code.
     if: github.repository != 'ghostty-org/ghostty'
-    runs-on: macos-latest
-    timeout-minutes: 10
+    runs-on: macos-26-intel
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
 
+      # The same Xcode as the release build.
       - uses: maxim-lobanov/setup-xcode@v1
         with:
-          xcode-version: latest-stable
+          xcode-version: "26.3"
 
       - name: swift --version
         run: swift --version
 
       - name: swift test
         working-directory: cli
-        run: swift test --parallel
+        # Not --parallel: that hung on an Intel Mac (run 51248829228).
+        run: swift test
 
   # ---------------------------------------------------------------------------
   # macOS App — Ghostties Xcode project tests
@@ -66,50 +73,68 @@ jobs:
   macos-app:
     name: macOS App (build-for-testing)
     if: github.repository != 'ghostty-org/ghostty'
-    # Pinned to macos-15 (not macos-latest): the macos-latest image moved to
-    # macOS 26 / Xcode 26.6, whose SDK Zig 0.15.2 cannot link against —
-    # `zig build` fails with undefined libSystem symbols (compiler_rt + the
-    # Zig build runner) when producing GhosttyKit.xcframework. macos-15's
-    # Xcode/SDK is within Zig 0.15.2's supported range. Revisit when the
-    # pinned Zig version gains macOS 26 SDK support.
-    runs-on: macos-15
-    timeout-minutes: 30
+    # The visual pass opens the app, which an Intel Mac can't do.
+    runs-on: ${{ inputs.visual_pass && 'macos-15' || 'macos-26-intel' }}
+    # About 15 minutes with GhosttyKit from the cache, 45 without.
+    timeout-minutes: 75
+    env:
+      ZIG_VERSION: 0.17.1 # build.zig.zon requires 0.17
+      XCODE_VERSION: "26.3" # the same Xcode as the release build
     steps:
       - uses: actions/checkout@v4
 
       - uses: maxim-lobanov/setup-xcode@v1
         with:
-          xcode-version: latest-stable
+          xcode-version: ${{ env.XCODE_VERSION }}
 
       - name: Xcode version
         run: xcodebuild -version
 
-      # Install Zig 0.17.1 (build.zig.zon requires 0.17).
-      # Required to build GhosttyKit.xcframework from source — the
-      # xcframework is gitignored, not vendored.
-      - uses: mlugg/setup-zig@v2
-        with:
-          version: 0.17.1
+      # GhosttyKit.xcframework is gitignored, so it is built here, which takes
+      # an Intel Mac about 27 minutes. Everything tracked goes into the key
+      # except the folders `zig build` does not read, so a new folder means a
+      # rebuild, never a stale kit. A reused kit reports the commit it was
+      # built from as its version.
+      - name: What GhosttyKit is built from
+        id: kit-key
+        run: |
+          set -euo pipefail
+          hash=$(git ls-files -s -- . \
+            ':(exclude)macos' ':(exclude)cli' ':(exclude)docs' ':(exclude)web' \
+            ':(exclude)scripts' ':(exclude).github' ':(exclude).ghostties' \
+            ':(exclude,glob)*.md' | shasum -a 256 | cut -d' ' -f1)
+          echo "key=ghosttykit-$RUNNER_OS-$RUNNER_ARCH-zig$ZIG_VERSION-xcode$XCODE_VERSION-$hash" >> "$GITHUB_OUTPUT"
 
-      # Cache Zig package downloads + build artifacts. Keyed on the lock
-      # file so deps changes invalidate the cache; falls back to any prior
-      # cache for incremental rebuilds.
-      - name: Cache Zig
-        uses: actions/cache@v4
+      - name: GhosttyKit from the cache
+        id: kit
+        uses: actions/cache/restore@v4
         with:
           path: |
-            ~/.cache/zig
+            macos/GhosttyKit.xcframework
             zig-out
-            .zig-cache
-          key: zig-${{ runner.os }}-${{ hashFiles('build.zig.zon') }}
-          restore-keys: |
-            zig-${{ runner.os }}-
+          key: ${{ steps.kit-key.outputs.key }}
+
+      - uses: mlugg/setup-zig@v2
+        if: steps.kit.outputs.cache-hit != 'true'
+        with:
+          version: ${{ env.ZIG_VERSION }}
 
       # Build the xcframework only — skip the macOS app build, Xcode does
       # that. Produces macos/GhosttyKit.xcframework which the Xcode project
       # links against.
       - name: Build GhosttyKit.xcframework
+        if: steps.kit.outputs.cache-hit != 'true'
         run: zig build -Demit-macos-app=false
+
+      # Saved here, not at the end, so a compile error below keeps the kit.
+      - name: Keep GhosttyKit for the next run
+        if: steps.kit.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            macos/GhosttyKit.xcframework
+            zig-out
+          key: ${{ steps.kit-key.outputs.key }}
 
       # CEF (Chromium Embedded Framework) for the embedded browser feature.
       # ~700MB unpacked. Cache aggressively — the version doesn't change often.
@@ -135,9 +160,8 @@ jobs:
       - name: Clear stale SwiftPM artifact cache (runner image ships a conflicting Sparkle artifact)
         run: rm -rf ~/Library/Caches/org.swift.swiftpm/artifacts
 
-      # Pin arm64 — GhosttyKit.xcframework is arm64-only. Without this the
-      # Xcode CLI will try to build universal and fail on linker misses.
-      # (Xcode GUI masks this by defaulting ONLY_ACTIVE_ARCH=YES for Debug.)
+      # Build for Apple silicon, the only Mac the app ships for, from this
+      # Intel Mac: hence the generic destination and ONLY_ACTIVE_ARCH=NO.
       #
       # We compile-verify with `build-for-testing`, not `test`. Running the
       # app-hosted `GhosttyTests` requires launching `Ghostties Dev.app` as the
@@ -163,9 +187,9 @@ jobs:
           xcodebuild build-for-testing \
             -scheme Ghostties \
             -configuration Debug \
-            -destination 'platform=macOS' \
+            -destination 'generic/platform=macOS' \
             -derivedDataPath build \
-            ONLY_ACTIVE_ARCH=YES \
+            ONLY_ACTIVE_ARCH=NO \
             ARCHS=arm64 \
             -skipPackagePluginValidation \
             CODE_SIGNING_ALLOWED=NO
