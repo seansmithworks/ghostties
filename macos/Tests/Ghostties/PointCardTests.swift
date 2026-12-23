@@ -122,5 +122,8 @@ final class PointCardTests: XCTestCase {
         settle()
         XCTAssertGreaterThanOrEqual(card.frame.height, before + 32, "two lines of it at least")
         XCTAssertTrue(pointing.isOn, "until the user has read it")
+        editor?.insertText("Too late", replacementRange: NSRange(location: NSNotFound, length: 0))
+        XCTAssertEqual(editor?.string, "", "it has gone, so nothing more goes in it")
+        XCTAssertEqual(pointing.session?.selected?.note, "")
     }
 }
