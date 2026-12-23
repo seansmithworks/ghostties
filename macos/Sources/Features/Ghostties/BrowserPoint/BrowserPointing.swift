@@ -16,7 +16,7 @@ final class BrowserPointing {
     func start(
         on page: CEFBrowserView,
         options: PointSession.Options,
-        deliver: @escaping (PointNote, @escaping (String?) -> Void) -> Void
+        deliver: @escaping PointSession.Delivery
     ) {
         end()
         guard let script = Self.script else {

@@ -212,6 +212,70 @@ const tests = {
     assert.deepEqual(await inPage('seen'), ['pointerdown', 'click'], 'and has its clicks back after');
   },
 
+  async 'record: the page works, what is done is written down, then it is sent'() {
+    await open();
+    await clickOn('.save');
+    const heard = [];
+    const listen = async () => { for (;;) { const m = await run('ghosttiesPoint.next()'); heard.push(m); if (['send', 'close'].includes(m.type)) return m; } };
+    const last = listen();
+    await press('Record');
+    await shoot('5-recording');
+    await inPage('(() => { const i = document.createElement("input"); i.type = "password"; i.className = "secret"; i.setAttribute("aria-label", "Password"); document.querySelector(".body").replaceWith(i); const e = document.createElement("div"); e.contentEditable = "true"; e.className = "edit"; e.textContent = "private words"; i.after(e); })()');
+    await clickOn('.save');
+    assert.deepEqual(await inPage('seen'), ['pointerdown', 'click'], 'the page gets its clicks');
+    await clickOn('.secret');
+    await type('hunter2');
+    await key('Enter', 13);
+    await clickOn('.edit');
+    await type('more');
+    await inPage('history.pushState({}, "", "/trails/other")');
+    await wait(1100);
+    const stop = (await drawn((n) => n.tag === 'button' && n.words.startsWith('Stop 0:0'))).filter((n) => n.box);
+    assert.equal(stop.length, 1);
+    await press(stop[0].words);
+    const moments = heard.filter((m) => m.type === 'moment');
+    assert.deepEqual(moments.map((m) => m.what), [
+      'tap button “Save offline”', 'tap input “Password”', 'type in input “Password”', 'press Enter', 'tap div (div.edit)', 'type in div (div.edit)', 'go to /trails/other',
+    ].map((w) => w.replace(/div \((.*)\)/, '$1')));
+    assert.ok(!JSON.stringify(heard).match(/hunter|private words/), 'nothing typed is passed on');
+    assert.ok(moments.every((m) => m.at >= 0 && m.at <= 5));
+    assert.equal(heard[0].type, 'record');
+    assert.equal(heard[0].items[0].text, 'Save offline');
+    await type('The save button flashes.');
+    await shoot('6-recorded');
+    await press('Send 1 + clip ⏎');
+    const sent = await last;
+    assert.equal(sent.clip.note, 'The save button flashes.');
+    assert.ok(sent.clip.seconds >= 1);
+    assert.equal(sent.items.length, 1);
+  },
+
+  async 'a recording goes on at the next page with what was picked'() {
+    await open({ elapsed: 12.4, kept: [{ tag: 'h1', text: 'Ridge loop', selector: 'h1', note: '', edits: [] }] });
+    assert.deepEqual(await run('ghosttiesPoint.next()'), { type: 'moment', at: 12, what: 'go to /trails/ridge-loop' });
+    await press('Stop 0:12');
+    assert.deepEqual(await run('ghosttiesPoint.next()'), { type: 'cut', seconds: 12 });
+    await key('Escape', 27);
+    await clickOn('.save');
+    assert.equal((await classed('pin'))[0].words, '2');
+    await press('Send 2 + clip ⏎');
+    assert.deepEqual((await run('ghosttiesPoint.next()')).items.map((i) => i.tag), ['h1', 'button']);
+  },
+
+  async 'a clip can be sent on its own, or dropped'() {
+    await open();
+    await press('Record');
+    await press('Stop 0:00');
+    await press('Remove');
+    assert.equal((await classed('card')).length, 0);
+    const types = [];
+    for (let i = 0; i < 3; i++) types.push((await run('ghosttiesPoint.next()')).type);
+    assert.deepEqual(types, ['record', 'cut', 'drop']);
+    await press('Record');
+    await press('Stop 0:00');
+    await press('Send clip ⏎');
+  },
+
   async 'a page cannot pick, write or send'() {
     await open();
     await clickOn('h1');

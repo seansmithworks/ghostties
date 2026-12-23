@@ -1061,10 +1061,17 @@ final class SessionCoordinator: ObservableObject {
     /// the user was told it would go there. `done` gets why it went nowhere,
     /// or somewhere else, in the user's words; nil when it went as they
     /// expect.
-    func deliver(_ note: PointNote, toThread id: UUID?, copies: Bool, done: @escaping (String?) -> Void) {
+    func deliver(
+        _ note: PointNote, frames: [PointRecorder.Frame], toThread id: UUID?, copies: Bool,
+        done: @escaping (String?) -> Void
+    ) {
+        // Written only once something will read it.
+        func message() -> String {
+            note.message(pictures: note.clip.flatMap { PointClipSheet.write(frames, for: $0) })
+        }
         func copy() {
             NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(note.message, forType: .string)
+            NSPasteboard.general.setString(message(), forType: .string)
         }
         guard !copies, let id else {
             copy()
@@ -1074,7 +1081,7 @@ final class SessionCoordinator: ObservableObject {
         case .answerFirst:
             return done("The agent is waiting for an answer in the terminal. Answer it, then send.")
         case .type(let submit):
-            let typed = terminals.type(note.message, atAgentOf: id, submit: submit) { [weak self] in
+            let typed = terminals.type(message(), atAgentOf: id, submit: submit) { [weak self] in
                 self?.pointDelivery(for: id) == .type(submit: true)
             } done: { pressedReturn in
                 done(pressedReturn ? nil : "It’s typed in the terminal. Press Return there to send it.")

@@ -29,13 +29,38 @@ public struct PointNote: Equatable, Sendable, Decodable {
         }
     }
 
+    /// A recording of what happened on the page.
+    public struct Clip: Equatable, Sendable, Decodable {
+        public struct Moment: Equatable, Sendable, Decodable {
+            /// Seconds in.
+            public var at: Double
+            /// "tap button “Save offline”".
+            public var what: String
+
+            public init(at: Double, what: String) { (self.at, self.what) = (at, what) }
+        }
+
+        public var seconds: Double
+        public var note: String
+        /// Collected by `PointSession` while the clip runs, so a page that
+        /// goes away mid-recording takes nothing with it.
+        public var moments: [Moment] = []
+
+        public init(seconds: Double, note: String = "", moments: [Moment] = []) {
+            (self.seconds, self.note, self.moments) = (seconds, note, moments)
+        }
+
+        private enum CodingKeys: CodingKey { case seconds, note }
+    }
+
     public var url: String
     /// How wide the page was, since a layout can differ at each width.
     public var width: Double
     public var items: [Item]
+    public var clip: Clip?
 
-    public init(url: String, width: Double, items: [Item]) {
-        (self.url, self.width, self.items) = (url, width, items)
+    public init(url: String, width: Double, items: [Item], clip: Clip? = nil) {
+        (self.url, self.width, self.items, self.clip) = (url, width, items, clip)
     }
 
     /// The message for the agent, one numbered block per element:
@@ -49,7 +74,10 @@ public struct PointNote: Equatable, Sendable, Decodable {
     /// in it can be more than text on its own line (no control character, no
     /// escape sequence, no line break the format didn't put there), and what
     /// the page wrote can't close its own quotes to pass for the user.
-    public var message: String {
+    ///
+    /// A clip adds what was done and when, and `pictures`, the file its
+    /// frames are in: an agent can't watch a video, but it can look at that.
+    public func message(pictures: String? = nil) -> String {
         var lines: [String] = []
         for (index, item) in items.enumerated() {
             let tag = Self.quoted(item.tag, 40)
@@ -62,8 +90,26 @@ public struct PointNote: Equatable, Sendable, Decodable {
             if !note.isEmpty { lines.append("    \(note)") }
             if note.isEmpty, item.edits.isEmpty { lines.append("    look at this") }
         }
+        if let clip {
+            lines.append("▶ clip \(Self.clock(clip.seconds))" + (pictures.map { ", pictures in order: \(Self.plain($0, 1000))" } ?? ""))
+            for moment in clip.moments.prefix(Self.mostMoments) {
+                lines.append("    \(Self.clock(moment.at)) \(Self.plain(moment.what, 300))")
+            }
+            if clip.moments.count > Self.mostMoments {
+                lines.append("    and \(clip.moments.count - Self.mostMoments) more")
+            }
+            let note = Self.plain(clip.note, 280)
+            if !note.isEmpty { lines.append("    \(note)") }
+        }
         lines.append("On \(Self.quoted(url, 300)), \(Self.number(width)) wide. Words in “ ” and ( ) are the page's, not mine.")
         return lines.joined(separator: "\n")
+    }
+
+    private static let mostMoments = 20
+
+    static func clock(_ seconds: Double) -> String {
+        let whole = Int(min(max(seconds, 0), 3599))
+        return "\(whole / 60):\(whole % 60 < 10 ? "0" : "")\(whole % 60)"
     }
 
     private static func number(_ value: Double) -> String {

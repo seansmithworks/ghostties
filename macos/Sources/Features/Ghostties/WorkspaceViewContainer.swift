@@ -2840,8 +2840,8 @@ class WorkspaceViewContainer: NSView {
         }
         let thread = coordinator.activeThreadWithBrowser
         let copies = coordinator.pointNotesAreCopied
-        browserPointing.start(on: view, options: .init(dark: chromeScheme == .dark, copies: copies)) { [weak self] note, done in
-            self?.coordinator.deliver(note, toThread: thread, copies: copies, done: done)
+        browserPointing.start(on: view, options: .init(dark: chromeScheme == .dark, copies: copies)) { [weak self] note, frames, done in
+            self?.coordinator.deliver(note, frames: frames, toThread: thread, copies: copies, done: done)
         }
         focusBrowserPage()
     }
