@@ -7,8 +7,8 @@ import XCTest
 /// (commit `151898bbd`) so it runs under `swift test` in CI —
 /// `SessionComposerCommandParser` now lives in `GhosttiesCore`
 /// (`cli/Sources/GhosttiesCore/SessionComposerCommandParser.swift`), which
-/// `.github/workflows/test-ghostties.yml` actually executes (`swift test
-/// --parallel`); the app-hosted macOS test target is build-only in CI.
+/// `.github/workflows/test-ghostties.yml` actually executes (`swift test`);
+/// the app-hosted macOS test target is build-only in CI.
 ///
 /// Sean's actual daily usage is `repo cco -n "thread name"` and `repo
 /// ccp`, ~95% of everything typed into the composer. `-n` is `cco`'s own
