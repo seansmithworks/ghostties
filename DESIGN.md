@@ -74,7 +74,7 @@ Ghostties is a workspace tool, not a content surface. The sidebar UI is dense, i
 - 12pt continuous corner radius on the terminal card
 - Shadows on the terminal card, the overlay sidebar, the browser card, and
   surfaces that float free of the sidebar (the session composer's
-  `.centered` presentation). A floating surface is lifted by shadow alone;
+  `.centered` presentation, the link preview card). A floating surface is lifted by shadow alone;
   it never dims the content behind it. The composer's Witness ghost also
   carries a glow: a shadow in the ghost's own colour, with no offset.
 - No gradients, no decorative borders, no visual noise
@@ -241,6 +241,15 @@ Background is layered `.regularMaterial` (a translucent system blur) with the su
 
 **Templates — managed in Settings.** Template create / edit / duplicate / pin / delete lives in the Settings projects pane's Templates section (`ProjectTemplatesSection`), labeled "Templates · shared across projects" because templates are global (`WorkspaceStore.templates`). Compact 28pt rows (`body` name, `pin.fill` indicator at 10pt, trailing "…" menu and context menu), `+ New template` as the last row. Template changes apply immediately. The project's name, icon and new-session default sit above them in the same pane (`ProjectsSettingsPane`); the name saves as you type.
 
+### Link preview card
+
+The card for the link under the pointer (`LinkHoverPreviewCard`; sizes in `LinkHoverPreviewLayout`). It floats over the terminal with the composer card's shadow, but it is a glance, not a modal: `label` type, not the centered modal's scale.
+
+- An image card is arranged like Quick Look: name left, Expand and Open right, picture beneath. The picture's corners are 6pt inside the card's 12pt.
+- Open's text, not its hover fill, ends on the picture's right edge.
+- Each button's key hint is `monoCaption`. The hints go before the name is cut short.
+- Expand is the system's Quick Look panel. Don't draw a large preview of our own.
+
 ### Row / hover states
 
 Use `ChromeTheme.ink(.row)` for the active and hovered row, `ChromeTheme.lifted(.container)` for the expanded group surface, and `RailProjectColumn.columnFill` for the group card. Do not create new hover colors.
@@ -327,7 +336,7 @@ Three shadow levels.
 | ---------------------- | ------- | ------ | --- | ------------------------------- |
 | Card (pinned)          | `0.06`  | `16`   | `2` | Terminal card in pinned sidebar, and browser card. Colour per appearance: `#0F0F0F` light, `#FFFFFF` dark |
 | Overlay (documented)   | `0.20`  | `12`   | `0` | Sidebar in overlay mode         |
-| Centered composer card | `0.30`  | `24`   | `8` | Session composer (`WorkspaceLayout.composerModalShadowOpacity`/`composerModalShadowRadius`/`composerModalShadowYOffset`) — no scrim behind it (shadow-only elevation, PR #132), so it needs to read heavier than the Overlay row it used to (coincidentally) match |
+| Centered composer card | `0.30`  | `24`   | `8` | Session composer and link preview card (`WorkspaceLayout.composerModalShadowOpacity`/`composerModalShadowRadius`/`composerModalShadowYOffset`) — no scrim behind it (shadow-only elevation, PR #132), so it needs to read heavier than the Overlay row it used to (coincidentally) match |
 
 **Known deviation (pre-existing, not from Phase 3):** the "Overlay" row's actual code values (`WorkspaceViewContainer.swift`, `sidebarOverlayBackground.layer`) are opacity `0.2`, radius `6`, offset `(2, 0)` — not `0.20/12/0` as documented above. This table has been wrong since before session-creation-unified; flagged here rather than silently propagated. The centered composer card row is its own level, independently tuned in PR #132 — it no longer coincides with the Overlay row's documented numbers.
 
@@ -341,6 +350,7 @@ One style, and every radius comes from the radius ramp (§5), is derived from it
 | ------------------------------------- | ------ | ------------- |
 | Terminal card                         | 12pt   | `.continuous` |
 | Centered composer card | 12pt   | `.continuous` |
+| Link preview card | 12pt   | `.continuous` |
 
 Always pass `style: .continuous` to `RoundedRectangle` — it matches Apple's squircle aesthetic.
 

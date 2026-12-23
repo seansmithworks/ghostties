@@ -1,8 +1,13 @@
 import XCTest
 import AppKit
 import SwiftUI
+import GhosttiesCore
 import GhosttyKit
+import QuickLookUI
 @testable import Ghostty
+
+/// Not `GhosttiesCore.Task`.
+private typealias Task = _Concurrency.Task
 
 /// The pointer drives the hover card: what it looks up, when, and what it
 /// fetches. The live tests go through a real terminal surface in a window.
@@ -323,55 +328,58 @@ final class LinkHoverPreviewTests: XCTestCase {
         XCTAssertNil(model.presentation)
     }
 
-    /// Expanded, leaving the card starts nothing. Collapsed again, it does.
-    func testExpandedIgnoresTheGrace() async {
-        let (model, screen, clock) = await openedModel()
-        _ = model.pointerEntersCard(at: Self.inCard)
-        model.setExpanded(true, animated: false)
-        screen.link = nil
-        move(model, screen, x: 45)
-        model.pointerLeft()
-        await clock.advance(10)
-        XCTAssertEqual(model.presentation?.expanded, true)
+    // MARK: Shortcuts
 
-        model.setExpanded(false, animated: false)
-        await clock.advance(10)
-        XCTAssertEqual(model.presentation?.expanded, false, "it waits for the pointer to move")
-        move(model, screen, x: 45)
-        await clock.advance(0.31)
-        XCTAssertNil(model.presentation)
+    func testCommandYExpandsAndCommandOOpensOnlyWithACardUp() async throws {
+        let (model, _, _) = await openedModel()
+        var performed: [LinkHoverPreviewModel.Shortcut] = []
+        func consumes(_ type: NSEvent.EventType, _ key: String, _ code: UInt16, _ modifiers: NSEvent.ModifierFlags) throws -> Bool {
+            model.consumes(try keyEvent(type, key, keyCode: code, modifiers: modifiers)) { performed.append($0) }
+        }
+        XCTAssertTrue(try consumes(.keyDown, "y", 16, .command))
+        XCTAssertTrue(try consumes(.keyUp, "y", 16, .command), "its release would reach the terminal alone")
+        XCTAssertTrue(try consumes(.keyDown, "o", 31, .command))
+        XCTAssertEqual(performed, [.expand, .open])
+
+        // No card: neither key is touched.
+        model.dismiss()
+        for (key, code) in [("y", UInt16(16)), ("o", UInt16(31))] {
+            XCTAssertFalse(try consumes(.keyDown, key, code, .command))
+            XCTAssertFalse(try consumes(.keyUp, key, code, .command))
+        }
+        XCTAssertEqual(performed.count, 2)
+    }
+
+    func testOtherKeysStillCloseTheCardAndGoOn() async throws {
+        for (key, code, modifiers): (String, UInt16, NSEvent.ModifierFlags) in [
+            ("y", 16, []), ("o", 31, []), ("Y", 16, [.command, .shift]), ("o", 31, [.command, .option]),
+            ("k", 40, .command), ("\u{1b}", 53, []),
+        ] {
+            let (model, _, _) = await openedModel()
+            let event = try keyEvent(.keyDown, key, keyCode: code, modifiers: modifiers)
+            XCTAssertFalse(model.consumes(event) { _ in XCTFail("\(key) ran a shortcut") })
+            XCTAssertNil(model.presentation, "\(key) left the card up")
+        }
+    }
+
+    /// On the link and in the card, for as long as the second key takes.
+    func testHoldingCommandKeepsTheCard() async throws {
+        for inCard in [false, true] {
+            let (model, screen, clock) = await openedModel()
+            let card = try XCTUnwrap(model.presentation)
+            if inCard { XCTAssertTrue(model.pointerEntersCard(at: Self.inCard)) }
+            model.commandChanged(true)
+            if !inCard { move(model, screen, x: 25, commandHeld: true) }
+            await clock.advance(10)
+            await clock.advance(10)
+            XCTAssertEqual(model.presentation, card, "in the card: \(inCard)")
+            var expanded = false
+            _ = model.consumes(try keyEvent(.keyDown, "y", keyCode: 16, modifiers: .command)) { expanded = $0 == .expand }
+            XCTAssertTrue(expanded)
+        }
     }
 
     // MARK: Pictures
-
-    /// Another terminal's hover, over and over, while a picture waits to be
-    /// decoded for the expanded card.
-    func testAnotherSurfacesHoverCannotReplaceTheFullPicture() async throws {
-        try Self.png(width: 2000, height: 1000).write(to: root.appendingPathComponent(Self.image))
-        let shared = LinkPreviewCheckQueue()
-        let model = makeModel(queue: shared)
-        let screen = Screen()
-        screen.link = Self.image
-        move(model, screen)
-        let shown = await waitUntil { model.presentation != nil }
-        XCTAssertTrue(shown)
-
-        let stall = DispatchSemaphore(value: 0)
-        async let stalled: Int? = shared.run { stall.wait(); return 1 }
-        await settle(0.1)
-        model.setExpanded(true, animated: false)
-        await settle(0.1)
-        async let other: Int? = shared.run { 2 }
-        await settle(0.1)
-        stall.signal()
-        _ = await (stalled, other)
-
-        let full = await waitUntil(3) {
-            guard case let .image(picture) = model.presentation?.content else { return false }
-            return picture.image.size.width == 2000
-        }
-        XCTAssertTrue(full, "the expanded card kept the small picture")
-    }
 
     func testOnlyPageTitlesAreCachedAndOnlySoMany() async throws {
         RecordingProtocol.image = try Self.png(width: 200, height: 100)
@@ -394,36 +402,15 @@ final class LinkHoverPreviewTests: XCTestCase {
         XCTAssertEqual(loader.cached(page(LinkPreviewLoader.pageCap)), .page(title: "Stub", host: "example.com"))
     }
 
-    func testAnExpandedPictureIsBoundedAndStillSharp() throws {
+    func testAPictureIsBounded() throws {
         let cap = LinkPreviewLoader.decodedByteCap
         for (size, bytes): (CGSize, CGFloat) in [
             (CGSize(width: 4096, height: 16384), 4), (CGSize(width: 4096, height: 16384), 8),
             (CGSize(width: 20000, height: 20000), 4), (CGSize(width: 1280, height: 60000), 4),
         ] {
-            for full in [false, true] {
-                let scale = LinkPreviewLoader.scale(for: size, bytesPerPixel: bytes, full: full)
-                XCTAssertLessThanOrEqual(size.width * scale * size.height * scale * bytes, cap * 1.001, "\(size)")
-                XCTAssertLessThanOrEqual(max(size.width, size.height) * scale, 16384.5)
-            }
-        }
-        // Full-page screenshots, drawn in a 1200pt wide terminal.
-        func width(_ size: CGSize) -> CGFloat {
-            size.width * LinkPreviewLoader.scale(for: size, bytesPerPixel: 4, full: true)
-        }
-        XCTAssertEqual(width(CGSize(width: 1280, height: 8000)), 1280, "nothing lost")
-        XCTAssertGreaterThan(width(CGSize(width: 2560, height: 16000)), 1200 * 1.6)
-        XCTAssertGreaterThan(width(CGSize(width: 4096, height: 16384)), 1200 * 2)
-
-        // What a decode really takes, 8 and 16 bits a channel.
-        for depth in [8, 16] {
-            let url = root.appendingPathComponent("shots/huge-\(depth).png")
-            let size = CGSize(width: 2600, height: 10400)
-            try Self.png(width: 2600, height: 10400, depth: depth).write(to: url)
-            guard case let .image(card)? = LinkPreviewLoader.local(.image(url)) else { return XCTFail("no image") }
-            let full = try XCTUnwrap(LinkPreviewLoader.full(card, at: url))
-            XCTAssertEqual(full.pixelSize, size)
-            let cg = try XCTUnwrap(full.image.cgImage(forProposedRect: nil, context: nil, hints: nil))
-            XCTAssertLessThanOrEqual(CGFloat(cg.bytesPerRow * cg.height), cap * 1.02, "\(depth) bits")
+            let scale = LinkPreviewLoader.scale(for: size, bytesPerPixel: bytes)
+            XCTAssertLessThanOrEqual(size.width * scale * size.height * scale * bytes, cap * 1.001, "\(size)")
+            XCTAssertLessThanOrEqual(max(size.width, size.height) * scale, 16384.5)
         }
     }
 
@@ -465,22 +452,13 @@ final class LinkHoverPreviewTests: XCTestCase {
         let card = try XCTUnwrap(place(image, in: surface))
         XCTAssertEqual(card.imageSize, CGSize(width: 480, height: 1920))
         XCTAssertEqual(card.viewport, CGSize(width: 480, height: 420))
-        XCTAssertTrue(card.cutsDown(image))
         assertInside(card, surface)
-
-        let expanded = LinkPreviewPlacement.expanded(image: image, surface: surface)
-        XCTAssertEqual(CGRect(origin: expanded.origin, size: CGSize(width: expanded.width, height: expanded.height ?? 0)),
-                       CGRect(x: 24, y: 24, width: 952, height: 652))
-        XCTAssertEqual(expanded.imageSize.width, 928)
-        XCTAssertGreaterThan(expanded.imageSize.height, expanded.viewport.height, "scrolls")
     }
 
     func testASmallImageIsNeverEnlarged() throws {
         let icon = CGSize(width: 64, height: 40)
         let card = try XCTUnwrap(place(icon, in: CGSize(width: 1000, height: 700)))
         XCTAssertEqual(card.imageSize, icon)
-        XCTAssertFalse(card.cutsDown(icon), "nothing for Expand to add")
-        XCTAssertEqual(LinkPreviewPlacement.expanded(image: icon, surface: CGSize(width: 1000, height: 700)).imageSize, icon)
     }
 
     func testSmallSplits() throws {
@@ -513,15 +491,44 @@ final class LinkHoverPreviewTests: XCTestCase {
         }
     }
 
-    func testPicturesAreDecodedForTheirSizeAndAgainForExpanding() throws {
+    func testPicturesAreDecodedForTheirSize() throws {
         let url = root.appendingPathComponent("shots/tall.png")
         try Self.png(width: 2000, height: 8000).write(to: url)
         guard case let .image(card)? = LinkPreviewLoader.local(.image(url)) else { return XCTFail("no image") }
         XCTAssertEqual(card.pixelSize, CGSize(width: 2000, height: 8000))
         XCTAssertEqual(card.image.size.width, 960, "480pt at 2x")
-        let full = try XCTUnwrap(LinkPreviewLoader.full(card, at: url))
-        XCTAssertEqual(full.image.size, CGSize(width: 2000, height: 8000))
-        XCTAssertNil(LinkPreviewLoader.full(full, at: url), "already whole")
+    }
+
+    // MARK: Quick Look
+
+    private func webImage(_ link: String) throws -> LinkHoverPreviewModel.Presentation {
+        let data = try Self.png()
+        return .init(
+            hit: .init(link: link, target: .image(try XCTUnwrap(URL(string: link)))),
+            query: .init(link: link, word: nil, pwd: nil, commandHeld: true), anchor: .zero,
+            content: .image(.init(image: NSImage(), pixelSize: CGSize(width: 64, height: 40), data: data)))
+    }
+
+    /// Quick Look needs a file: a web image gets a copy, gone afterwards.
+    func testAWebImageIsCopiedForQuickLookAndCleanedUp() throws {
+        for (link, name) in [
+            ("https://example.com/a/pic.png?v=2", "pic.png"),
+            ("https://example.com/..%2F..%2Fpic.png", "..-..-pic.png"),
+            ("https://example.com/\(String(repeating: "a", count: 400)).png", String(repeating: "a", count: 56) + ".png"),
+        ] {
+            var copy: URL?
+            try autoreleasepool {
+                let look = try XCTUnwrap(LinkQuickLook(try webImage(link), from: .zero))
+                copy = look.previewPanel(nil, previewItemAt: 0).previewItemURL
+                XCTAssertEqual(try Data(contentsOf: XCTUnwrap(copy)), try Self.png())
+            }
+            let file = try XCTUnwrap(copy)
+            XCTAssertEqual(file.lastPathComponent, name)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: file.deletingLastPathComponent().path))
+        }
+        var page = try webImage("https://example.com/a.png")
+        page.content = .page(title: nil, host: "example.com")
+        XCTAssertFalse(LinkQuickLook.canShow(page))
     }
 
     // MARK: Live surface
@@ -532,7 +539,7 @@ final class LinkHoverPreviewTests: XCTestCase {
 
     /// A terminal with mouse reporting on, as Claude Code leaves it, showing
     /// `lines` from the top left, its working directory the fixture root.
-    private func makeSurface(_ lines: [String]) async throws -> Ghostty.SurfaceView {
+    private func makeSurface(_ lines: [String], sessionId: UUID? = nil, settings: String = "") async throws -> Ghostty.SurfaceView {
         let output = "\u{1b}]7;file://localhost\(root.path)\u{07}"
             + "\u{1b}[?1003h\u{1b}[?1006h\u{1b}[2J\u{1b}[H"
             + lines.joined(separator: "\r\n")
@@ -542,13 +549,14 @@ final class LinkHoverPreviewTests: XCTestCase {
         // Whatever the terminal is sent ends up in `input`.
         try "stty raw -echo; cat '\(outputFile.path)'; exec cat > '\(inputFile.path)'\n".write(to: script, atomically: true, encoding: .utf8)
         let conf = root.appendingPathComponent("config.ghostty")
-        try "confirm-close-surface = false\n".write(to: conf, atomically: true, encoding: .utf8)
+        try "confirm-close-surface = false\n\(settings)".write(to: conf, atomically: true, encoding: .utf8)
 
         let app = Ghostty.App(configPath: conf.path)
         Self.apps.append(app)
         var config = Ghostty.SurfaceConfiguration()
         config.command = "/bin/sh \(script.path)"
         config.workingDirectory = root.path
+        if let sessionId { config.environmentVariables["GHOSTTIES_SESSION_ID"] = sessionId.uuidString }
         let view = Ghostty.SurfaceView(try XCTUnwrap(app.app), baseConfig: config)
         view.sizeDidChange(CGSize(width: 800, height: 600))
         let surface = try XCTUnwrap(view.surface)
@@ -626,6 +634,168 @@ final class LinkHoverPreviewTests: XCTestCase {
         }
     }
 
+    // MARK: Wrapped paths
+
+    /// A path Claude Code has broken over several rows itself, each a hard
+    /// newline and an indent.
+    private struct Wrapped {
+        let name: String
+        let columns: CGFloat
+        /// `DIR` is a folder with `shots/v2/wide-light.png` in it.
+        let lines: [String]
+        /// A cell of the path in each row.
+        let cells: [(row: Int, column: Int)]
+    }
+
+    private static let wrapped = [
+        Wrapped(
+            name: "reply", columns: 48,
+            lines: ["\u{25CF} DIR/.evidence/shots/v2/wide-", "  light.png"],
+            cells: [(0, 10), (1, 4)]),
+        Wrapped(
+            name: "prompt", columns: 48,
+            lines: ["\u{276F} Reply with only: DIR/.evidence", "  /shots/v2/wide-light.png"],
+            cells: [(0, 24), (1, 4)]),
+        Wrapped(
+            name: "three rows", columns: 32,
+            lines: ["\u{25CF} (DIR/.evidence/", "  shots/v2/wide-", "  light.png)."],
+            cells: [(0, 10), (1, 4), (2, 4)]),
+    ]
+
+    /// Short enough for its path to fit a narrow split.
+    private func makeShortFolder() throws -> String {
+        let dir = "/tmp/gt-\(UUID().uuidString.prefix(8))"
+        addTeardownBlock { try? FileManager.default.removeItem(atPath: dir) }
+        try FileManager.default.createDirectory(atPath: dir + "/.evidence/shots/v2", withIntermediateDirectories: true)
+        try Self.png().write(to: URL(fileURLWithPath: dir + "/.evidence/shots/v2/wide-light.png"))
+        return dir
+    }
+
+    private func makeSurface(_ form: Wrapped, in dir: String, sessionId: UUID? = nil) async throws -> Ghostty.SurfaceView {
+        let lines = form.lines.map { $0.replacingOccurrences(of: "DIR", with: dir) }
+        let view = try await makeSurface(
+            lines, sessionId: sessionId,
+            settings: "window-padding-x = 2\nwindow-padding-y = 2\nwindow-padding-balance = false\n")
+        view.sizeDidChange(CGSize(width: (form.columns + 0.5) * view.cellSize.width + 4, height: 600))
+        await settle(0.3)
+        let columns = Int(ghostty_surface_size(try XCTUnwrap(view.surface)).columns)
+        XCTAssertEqual(columns, Int(form.columns), "setup")
+        return view
+    }
+
+    /// The middle of a cell, from the view's bottom left.
+    private func point(_ cell: (row: Int, column: Int), in view: Ghostty.SurfaceView) -> CGPoint {
+        CGPoint(
+            x: 2 + (CGFloat(cell.column) + 0.5) * view.cellSize.width,
+            y: view.frame.height - 2 - (CGFloat(cell.row) + 0.5) * view.cellSize.height)
+    }
+
+    /// The file whose card opens with the pointer resting on `cell`.
+    private func hovered(_ cell: (row: Int, column: Int), in view: Ghostty.SurfaceView) async throws -> LinkPreviewTarget? {
+        view.linkPreview.dismiss()
+        view.mouseMoved(with: try mouseEvent(.mouseMoved, at: point(cell, in: view)))
+        _ = await waitUntil(1) { view.linkPreview.presentation != nil }
+        return view.linkPreview.presentation?.hit.target
+    }
+
+    func testAPathWrappedByTheProgramShowsItsImageFromAnyRow() async throws {
+        let dir = try makeShortFolder()
+        for form in Self.wrapped {
+            let view = try await makeSurface(form, in: dir)
+            for cell in form.cells {
+                let target = try await hovered(cell, in: view)
+                XCTAssertEqual(
+                    target, .image(URL(fileURLWithPath: dir + "/.evidence/shots/v2/wide-light.png")),
+                    "\(form.name), row \(cell.row)")
+            }
+        }
+    }
+
+    func testOnlyFilePathsAreJoined() {
+        func joined(_ rows: [String], row: Int, column: Int = 4) -> [String] {
+            WrappedPath.candidates(row: row, column: column, columns: 40) { rows.indices.contains($0) ? rows[$0] : nil }
+                .map(\.text)
+        }
+        for row in 0...1 {
+            XCTAssertEqual(joined(["  https://example.com/a-", "  b.png"], row: row), [], "a web link")
+            XCTAssertEqual(joined(["  /a/b-", "c.png"], row: row), [], "no indent")
+            XCTAssertEqual(joined(["  /a/b- and", "  c.png"], row: row), [], "not the end of its row")
+            XCTAssertEqual(joined(["  Read(/a/b-", "    c.png), then"], row: row), ["/a/b-c.png"])
+        }
+        XCTAssertEqual(joined(["  /a/", "  b/", "  c.png"], row: 1, column: 2), ["/a/b/c.png", "/a/b/", "b/c.png"])
+        XCTAssertEqual(joined(["  /a/", "  b/"], row: 0, column: 0), [], "the pointer is in the indent")
+    }
+
+    /// A click goes where the card says, in a thread that has a browser.
+    func testAClickOnAWrappedPathOpensWhatTheCardShows() async throws {
+        let dir = try makeShortFolder()
+        let thread = AgentSession(name: "thread", templateId: AgentTemplate.claudeCode.id, projectId: UUID())
+        addTeardownBlock { SessionCoordinator.removeLauncherScript(for: thread.id) }
+        let missing = Wrapped(
+            name: "missing", columns: 48, lines: ["\u{25CF} DIR/.evidence/shots/v2/wide-", "  missing.png"],
+            cells: [(0, 10), (1, 4)])
+        var coordinator: SessionCoordinator?
+        for form in Self.wrapped + [missing] {
+            let view = try await makeSurface(form, in: dir, sessionId: thread.id)
+            if coordinator == nil {
+                let owner = SessionCoordinator(ghostty: try XCTUnwrap(Self.apps.last))
+                let opened = await owner.createSession(
+                    session: thread, template: .claudeCode, project: Project(name: "p", rootPath: root.path),
+                    commandOverride: "/bin/cat", takesFocus: false)
+                XCTAssertTrue(opened, "setup")
+                BrowserAgentControl.register(owner)
+                coordinator = owner
+            }
+            XCTAssertTrue(BrowserAgentControl.canOpen(sessionId: thread.id), "setup")
+            for cell in form.cells {
+                let at = point(cell, in: view)
+                ghostty_surface_mouse_pos(try XCTUnwrap(view.surface), at.x, view.frame.height - at.y, GHOSTTY_MODS_NONE)
+                let click = view.linkClick(for: try mouseEvent(.leftMouseDown, at: at))
+                let card = try await hovered(cell, in: view)
+                if form.name == missing.name {
+                    XCTAssertNil(click)
+                    XCTAssertNil(card)
+                } else {
+                    let file = dir + "/.evidence/shots/v2/wide-light.png"
+                    XCTAssertEqual(click?.open, .init(target: .path(file), placement: .foreground), "\(form.name), row \(cell.row)")
+                    XCTAssertEqual(card, .image(URL(fileURLWithPath: file)), "\(form.name), row \(cell.row)")
+                }
+            }
+        }
+    }
+
+    /// What exists as it is printed is never joined to the row below.
+    func testAPathThatExistsAsPrintedIsLeftAlone() async throws {
+        let dir = try makeShortFolder()
+        try Self.png().write(to: URL(fileURLWithPath: dir + "/.evidence/shots/v2/wide-"))
+        try Self.png().write(to: root.appendingPathComponent("light.png"))
+        let whole = Wrapped(
+            name: "whole", columns: 48, lines: ["DIR/.evidence/shots/v2/wide-", "  ./light.png"],
+            cells: [(0, 10), (1, 4)])
+        let view = try await makeSurface(whole, in: dir)
+        let first = try await hovered(whole.cells[0], in: view)
+        XCTAssertEqual(first, .file(URL(fileURLWithPath: dir + "/.evidence/shots/v2/wide-")))
+        let second = try await hovered(whole.cells[1], in: view)
+        XCTAssertEqual(second, .image(URL(fileURLWithPath: root.path + "/light.png")))
+
+        // A folder over its contents, with room to spare in its row.
+        let listing = Wrapped(name: "listing", columns: 90, lines: ["DIR/.evidence/shots/", "  v2/wide-light.png"], cells: [(0, 10)])
+        let list = try await makeSurface(listing, in: dir)
+        let folder = try await hovered(listing.cells[0], in: list)
+        XCTAssertEqual(folder, .file(URL(fileURLWithPath: dir + "/.evidence/shots")))
+    }
+
+    func testTheCardStaysAcrossTheRowsOfOnePath() async throws {
+        let dir = try makeShortFolder()
+        let form = Self.wrapped[0]
+        let view = try await makeSurface(form, in: dir)
+        _ = try await hovered(form.cells[0], in: view)
+        let card = try XCTUnwrap(view.linkPreview.presentation)
+        view.mouseMoved(with: try mouseEvent(.mouseMoved, at: point(form.cells[1], in: view)))
+        await settle(0.8)
+        XCTAssertEqual(view.linkPreview.presentation, card)
+    }
+
     /// The app's own surface view in a window, the card up over the first
     /// line's image, its picture `image`.
     @MainActor private final class Stage {
@@ -642,9 +812,9 @@ final class LinkHoverPreviewTests: XCTestCase {
 
         var model: LinkHoverPreviewModel { view.linkPreview }
         var card: CGRect { model.cardFrame() ?? .zero }
-        /// The buttons sit at the card's bottom right, Open last.
-        var open: CGPoint { CGPoint(x: card.maxX - 34, y: card.minY + 24) }
-        var expand: CGPoint { CGPoint(x: card.maxX - 92, y: card.minY + 24) }
+        /// The buttons sit at the card's top right, Open last.
+        var open: CGPoint { CGPoint(x: card.maxX - 24, y: card.maxY - 20) }
+        var expand: CGPoint { CGPoint(x: card.maxX - 100, y: card.maxY - 20) }
         var picture: CGPoint { CGPoint(x: card.midX, y: card.midY) }
     }
 
@@ -708,15 +878,9 @@ final class LinkHoverPreviewTests: XCTestCase {
             .flatMap(NSEvent.init(cgEvent:)))
     }
 
-    private func setExpanded(_ stage: Stage, _ expanded: Bool) async throws {
-        try await click(stage, at: stage.expand)
-        XCTAssertEqual(stage.model.presentation?.expanded, expanded, "the button did nothing")
-        await settle(0.5)
-    }
-
-    /// Hover, click, drag and scroll on the card, small and expanded, with
-    /// mouse reporting on: the terminal is sent nothing and keeps the
-    /// keyboard. The same events beside the card do reach it.
+    /// Hover, click, drag and scroll on the card with mouse reporting on: the
+    /// terminal is sent nothing and keeps the keyboard. The same events beside
+    /// the card do reach it.
     func testMouseEventsOnTheCardNeverReachTheTerminal() async throws {
         let stage = try await makeStage()
         let (window, view) = (stage.window, stage.view)
@@ -749,23 +913,13 @@ final class LinkHoverPreviewTests: XCTestCase {
         }
 
         await settle(0.2)
-        var before = terminalInput
-        let name = CGPoint(x: stage.card.minX + 30, y: stage.card.minY + 24)
+        let before = terminalInput
+        let name = CGPoint(x: stage.card.minX + 30, y: stage.card.maxY - 20)
         let edge = CGPoint(x: stage.card.minX + 3, y: stage.card.midY)
         try await work(at: [stage.picture, name, edge, stage.expand, stage.open])
-        XCTAssertEqual(terminalInput.count, before.count, "small card leaked \(String(decoding: terminalInput, as: UTF8.self).debugDescription)")
+        XCTAssertEqual(terminalInput.count, before.count, "the card leaked \(String(decoding: terminalInput, as: UTF8.self).debugDescription)")
         XCTAssertNotNil(stage.model.presentation)
         XCTAssertTrue(window.firstResponder === view, "the card took the keyboard")
-
-        try await setExpanded(stage, true)
-        before = terminalInput
-        try await work(at: [
-            stage.picture, CGPoint(x: stage.card.minX + 3, y: stage.card.midY), stage.expand,
-            CGPoint(x: stage.card.minX + 30, y: stage.card.minY + 24),
-        ])
-        XCTAssertEqual(terminalInput.count, before.count, "expanded card leaked")
-        XCTAssertEqual(stage.model.presentation?.expanded, true)
-        XCTAssertTrue(window.firstResponder === view, "the expanded card took the keyboard")
 
         // Control: off the card, all of it arrives.
         stage.model.dismiss()
@@ -815,70 +969,71 @@ final class LinkHoverPreviewTests: XCTestCase {
                 NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: window)
             }),
         ]
-        for expanded in [false, true] {
-            for (name, hook) in hooks {
-                try await raiseCard(stage)
-                if expanded { stage.model.setExpanded(true, animated: false) }
-                try await hook()
-                XCTAssertNil(stage.model.presentation, "\(name) left the card up, expanded: \(expanded)")
-            }
+        for (name, hook) in hooks {
+            try await raiseCard(stage)
+            try await hook()
+            XCTAssertNil(stage.model.presentation, "\(name) left the card up")
         }
     }
 
-    func testExpandCollapseAndEscape() async throws {
+    /// The panel looks for its controller from the main window, and the test
+    /// host is never active, so has none.
+    private func showAsMain(_ window: NSWindow) throws {
+        let main: @convention(block) (NSApplication) -> NSWindow? = { _ in window }
+        for getter in [#selector(getter: NSApplication.keyWindow), #selector(getter: NSApplication.mainWindow)] {
+            let method = try XCTUnwrap(class_getInstanceMethod(NSApplication.self, getter))
+            let original = method_setImplementation(method, imp_implementationWithBlock(main))
+            addTeardownBlock { method_setImplementation(method, original) }
+        }
+    }
+
+    /// Expand, by button and by key, opens the system's Quick Look on the
+    /// hovered file, and nothing typed there reaches the terminal.
+    func testExpandOpensQuickLookOnTheFile() async throws {
         let stage = try await makeStage()
         let (window, view) = (stage.window, stage.view)
-        window.makeFirstResponder(view)
-        let small = stage.card
-        XCTAssertEqual(small.width, 480 + 24, accuracy: 1)
+        let file = URL(fileURLWithPath: root.appendingPathComponent(Self.image).path)
+        try showAsMain(window)
+        let panel = try XCTUnwrap(QLPreviewPanel.shared())
+        addTeardownBlock { @MainActor in panel.close() }
 
-        try await setExpanded(stage, true)
-        let inWindow = view.convert(view.bounds, to: nil)
-        XCTAssertEqual(stage.card, inWindow.insetBy(dx: 24, dy: 24))
-        // The picture is taller than the terminal; the wheel is its scroller's.
-        // (A wheel event doesn't move a SwiftUI scroll view in this host.)
-        let hit = try XCTUnwrap(window.contentView?.hitTest(stage.picture))
-        let scroller = try XCTUnwrap(hit as? NSScrollView ?? hit.enclosingScrollView)
-        XCTAssertGreaterThan(try XCTUnwrap(scroller.documentView).frame.height, scroller.bounds.height)
-        scroller.contentView.scroll(to: CGPoint(x: 0, y: 500))
-        await settle(0.1)
-        XCTAssertEqual(scroller.documentVisibleRect.minY, 500, accuracy: 2)
-        try await setExpanded(stage, false)
-        XCTAssertEqual(stage.card, small)
-        XCTAssertEqual(scroller.documentVisibleRect.minY, 0, accuracy: 2, "the card shows the top again")
-
-        // Escape and a click outside are the card's alone.
-        try await setExpanded(stage, true)
-        var count = terminalInput.count
-        try press(stage, "\u{1b}", keyCode: 53)
-        await settle(0.3)
-        XCTAssertNil(stage.model.presentation)
-        XCTAssertEqual(terminalInput.count, count, "Escape reached the terminal")
-
-        for (down, up): (NSEvent.EventType, NSEvent.EventType) in [
-            (.leftMouseDown, .leftMouseUp), (.rightMouseDown, .rightMouseUp), (.otherMouseDown, .otherMouseUp),
-        ] {
+        for key in [false, true] {
+            window.makeKeyAndOrderFront(nil)
+            window.makeFirstResponder(nil)
             try await raiseCard(stage)
-            try await setExpanded(stage, true)
-            count = terminalInput.count
-            try await click(stage, at: CGPoint(x: 990, y: 5), down, up)
+            let card = window.convertToScreen(stage.card)
             await settle(0.2)
-            XCTAssertNil(stage.model.presentation)
-            XCTAssertEqual(terminalInput.count, count, "the closing click reached the terminal")
+            let before = terminalInput.count
+            if key {
+                NSApp.sendEvent(try keyEvent(.flagsChanged, "", keyCode: 55, modifiers: .command, in: window))
+                try press(stage, "y", keyCode: 16, modifiers: .command)
+            } else {
+                try await click(stage, at: stage.expand)
+            }
+            let up = await waitUntil(3) { panel.isVisible && panel.currentController != nil }
+            XCTAssertTrue(up, "no panel, by key: \(key)")
+            XCTAssertTrue(panel.currentController as AnyObject? === view)
+            XCTAssertEqual(panel.currentPreviewItem?.previewItemURL, file)
+            let look = try XCTUnwrap(view.linkQuickLook)
+            if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                XCTAssertEqual(look.previewPanel(panel, sourceFrameOnScreenFor: nil), card)
+            }
+            XCTAssertNil(stage.model.presentation, "the card stayed under the panel")
+            XCTAssertTrue(window.firstResponder === view, "closing the panel wouldn't return to the terminal")
+
+            for (character, code, modifiers): (String, UInt16, NSEvent.ModifierFlags) in [
+                ("a", 0, []), ("v", 9, .command), ("c", 8, .control), ("w", 13, .command),
+            ] {
+                XCTAssertTrue(panel.isVisible, "closed before \(character)")
+                for type in [NSEvent.EventType.keyDown, .keyUp] {
+                    NSApp.sendEvent(try keyEvent(type, character, keyCode: code, modifiers: modifiers, in: panel))
+                }
+            }
+            let closed = await waitUntil(3) { !panel.isVisible && view.linkQuickLook == nil }
+            XCTAssertTrue(closed, "Command-W left the panel up")
+            await settle(0.3)
+            XCTAssertEqual(terminalInput.count, before, "the terminal was typed into, by key: \(key)")
         }
-
-        // Any other key closes it and is typed.
-        try await raiseCard(stage)
-        try await setExpanded(stage, true)
-        try press(stage, "a", keyCode: 0)
-        XCTAssertNil(stage.model.presentation)
-        let typed = await waitUntil(2) { self.terminalInput.last == UInt8(ascii: "a") }
-        XCTAssertTrue(typed, "the key never reached the terminal")
-
-        // With no expanded card, Escape is the terminal's again.
-        try press(stage, "\u{1b}", keyCode: 53)
-        let escaped = await waitUntil(2) { self.terminalInput.last == 0x1b }
-        XCTAssertTrue(escaped, "Escape never reached the terminal")
     }
 
     /// A panel over the terminal, as the overlay sidebar is.
@@ -891,14 +1046,13 @@ final class LinkHoverPreviewTests: XCTestCase {
 
     func testAClickOnSomethingFloatingOverTheTerminalIsNotSwallowed() async throws {
         let stage = try await makeStage()
-        // In the margin beside the expanded card.
+        // Beside the card.
         let panel = Panel(frame: NSRect(x: 0, y: 0, width: 20, height: 200))
         stage.window.contentView?.addSubview(panel)
         for (down, up): (NSEvent.EventType, NSEvent.EventType) in [
             (.leftMouseDown, .leftMouseUp), (.rightMouseDown, .rightMouseUp),
         ] {
             try await raiseCard(stage)
-            try await setExpanded(stage, true)
             panel.presses = 0
             let point = CGPoint(x: 10, y: 100)
             XCTAssertTrue(stage.window.contentView?.hitTest(point) === panel, "setup")
@@ -920,7 +1074,7 @@ final class LinkHoverPreviewTests: XCTestCase {
         window.orderFront(nil)
         await settle(0.4)
         let card = try XCTUnwrap(model.cardFrame())
-        let point = CGPoint(x: card.maxX - 34, y: card.minY + 24)
+        let point = CGPoint(x: card.maxX - 24, y: card.maxY - 20)
         window.sendEvent(try mouseEvent(.leftMouseDown, at: point, in: window))
         window.sendEvent(try mouseEvent(.leftMouseUp, at: point, in: window))
         await settle(0.1)

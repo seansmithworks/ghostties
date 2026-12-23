@@ -119,6 +119,7 @@ extension Ghostty {
                 LinkHoverPreviewOverlay(
                     model: surfaceView.linkPreview,
                     cellHeight: surfaceView.cellSize.height,
+                    expand: surfaceView.expandLinkPreview,
                     open: surfaceView.openLinkPreview)
 
                 // If we have secure input enabled and we're the focused surface and window

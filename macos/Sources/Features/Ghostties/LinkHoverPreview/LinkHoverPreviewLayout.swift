@@ -33,21 +33,18 @@ enum LinkHoverPreviewLayout {
     static let cornerRadius = Radius.r12
     static let imageRadius = Radius.r6
     static let contentPad = Space.s12
+    /// Above an image card's header, the same as below it.
+    static let headerPad = Space.s8
     static let rowGap = Space.s8
     static let lineGap = Space.s4
     /// Room between the link's line and the card.
     static let linkGap = Space.s4
     /// Keep the card this far inside the surface.
     static let edgeMargin = Space.s8
-    /// Expanded, the card fills the terminal but for this,
-    static let expandedMargin = Space.s24
-    /// or `edgeMargin` in a terminal smaller than this either way.
-    static let smallSurface: CGFloat = 400
 
-    /// Open: 150ms, strong ease-out cubic-bezier(0.23, 1, 0.32, 1).
+    /// Open, and a button's hover: 150ms, strong ease-out
+    /// cubic-bezier(0.23, 1, 0.32, 1).
     static let openAnimation = Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.15)
-    /// Expand and collapse: the same curve, longer for the longer distance.
-    static let expandAnimation = Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.22)
     /// Close: opacity only, 50ms.
     static let closeAnimation = Animation.linear(duration: 0.05)
     static let openScale: CGFloat = 0.98
@@ -72,7 +69,7 @@ struct LinkPreviewPlacement: Equatable {
 
     private typealias L = LinkHoverPreviewLayout
     /// An image card's height without its picture.
-    private static let chrome = L.contentPad * 2 + L.rowGap + L.buttonHeight
+    private static let chrome = L.headerPad + L.buttonHeight + L.rowGap + L.contentPad
     private static let bareHeight = L.contentPad * 2 + L.buttonHeight
 
     static func isTall(_ size: CGSize) -> Bool { size.height > size.width * L.tallRatio }
@@ -99,7 +96,7 @@ struct LinkPreviewPlacement: Equatable {
                 width: min(L.maxImageSize.width, max(surface.width * L.imageShare, L.minImageWidth), widest),
                 height: min(L.maxImageSize.height, surface.height * L.imageShare, room - chrome))
             if limit.height >= min(L.minImageHeight, image.height) {
-                place.fit(image, in: limit, tallWidth: L.tallImageWidth)
+                place.fit(image, in: limit)
                 place.viewport = CGSize(
                     width: place.imageSize.width, height: min(place.imageSize.height, limit.height))
             }
@@ -116,34 +113,14 @@ struct LinkPreviewPlacement: Equatable {
         return place
     }
 
-    /// Filling the surface. A tall picture takes the width and scrolls.
-    static func expanded(image: CGSize, surface: CGSize) -> Self {
-        let small = min(surface.width, surface.height) < L.smallSurface
-        let margin = small ? L.edgeMargin : L.expandedMargin
-        var place = Self(
-            origin: CGPoint(x: margin, y: margin),
-            width: max(0, surface.width - margin * 2),
-            height: max(0, surface.height - margin * 2))
-        place.viewport = CGSize(
-            width: max(0, surface.width - (margin + L.contentPad) * 2),
-            height: max(0, surface.height - margin * 2 - chrome))
-        place.fit(image, in: place.viewport, tallWidth: place.viewport.width)
-        return place
-    }
-
-    private mutating func fit(_ image: CGSize, in limit: CGSize, tallWidth: CGFloat) {
+    private mutating func fit(_ image: CGSize, in limit: CGSize) {
         guard image.width > 0, image.height > 0 else { return }
         var scale = min(1, limit.width / image.width)
         if Self.isTall(image) {
-            scale = min(scale, tallWidth / image.width)
+            scale = min(scale, L.tallImageWidth / image.width)
         } else {
             scale = min(scale, limit.height / image.height)
         }
         imageSize = CGSize(width: image.width * scale, height: image.height * scale)
-    }
-
-    /// Whether expanding has anything more to show.
-    func cutsDown(_ image: CGSize) -> Bool {
-        viewport.width < image.width || viewport.height < image.height
     }
 }

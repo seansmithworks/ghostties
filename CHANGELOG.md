@@ -8,6 +8,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Release
 
 ## [Unreleased]
 
+### Added
+
+- **Rest the pointer on an image path to see the image.** A card opens beside it with the picture, its name, Expand and Open. Expand (Cmd-Y) shows it large in macOS Quick Look; Open (Cmd-O) does what a click on the path does. The keys work only while a card is up. Other files show their icon and name, and web links show the page's title or image while you hold Cmd, since that contacts the site. A path Claude Code has wrapped over several lines works from any of them, for the card and for a click.
+
 ### Changed
 
 - **Links, files and images open in the thread's browser like a browser would.** In a thread terminal, a click on a web link, a file path or an image opens it in that thread's browser beside the terminal and puts you there; Cmd-click opens it in a background tab and keeps you in the terminal. Paths as Claude Code prints them work too (`docs/foo/index.html`, `build_sn.py:561`): they're found from the terminal's folder, the line number is dropped, and only files that exist open. This also works inside Claude Code's full-screen view, where the click used to open Claude's own file viewer; clicks anywhere else still go to Claude. Shift, Option and Control clicks, drags, split panes, and terminals outside a thread work as before.

@@ -39,6 +39,34 @@ enum LinkRouting {
         return Open(target: target, placement: placement)
     }
 
+    /// The link a click opens and the hover card previews, or nil when there
+    /// is none: what the engine found, else the word there, else a path the
+    /// program wrapped. What exists as printed wins, but for a folder whose
+    /// path carries on in the next row: `/a/b` over `/c.png` is `/a/b/c.png`.
+    static func find(_ query: LinkPreviewQuery) -> Found? {
+        var found: Found?
+        var folder: String?
+        for (text, isWord) in [(query.link, false), (query.word, true)] where found == nil {
+            guard let text = text?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  let target = target(for: text, pwd: query.pwd) else { continue }
+            found = Found(link: text, isWord: isWord)
+            if case let .path(path) = target, URL(fileURLWithPath: path).hasDirectoryPath { folder = path + "/" }
+        }
+        guard found == nil || folder != nil else { return found }
+        for wrapped in query.wrapped {
+            guard case let .path(whole) = target(for: wrapped.text, pwd: query.pwd) else { continue }
+            if let folder, !(wrapped.fillsRows && whole.hasPrefix(folder)) { continue }
+            return Found(link: wrapped.text, isWord: false)
+        }
+        return found
+    }
+
+    struct Found: Equatable {
+        let link: String
+        /// A bare word that names a file.
+        let isWord: Bool
+    }
+
     /// No modifier opens in front, Command alone behind. Shift, Option and
     /// Control keep their terminal meanings (extend selection, rectangle
     /// select, context menu).

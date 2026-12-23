@@ -5,6 +5,7 @@ import SwiftUI
 struct LinkHoverPreviewOverlay: View {
     @ObservedObject var model: LinkHoverPreviewModel
     let cellHeight: CGFloat
+    var expand: () -> Void = {}
     let open: (LinkHoverPreviewModel.Hit) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -13,7 +14,9 @@ struct LinkHoverPreviewOverlay: View {
             Color.clear
                 .allowsHitTesting(false)
                 .overlay(alignment: .topLeading) {
-                    if let shown = model.presentation, let place = placement(shown, in: geo.size) {
+                    if let shown = model.presentation, let place = LinkPreviewPlacement.card(
+                        image: shown.content.pixelSize, anchor: shown.anchor,
+                        surface: geo.size, cellHeight: cellHeight) {
                         card(shown, place)
                     }
                 }
@@ -21,34 +24,23 @@ struct LinkHoverPreviewOverlay: View {
         .onDisappear { model.dismiss() }
     }
 
-    private func placement(
-        _ shown: LinkHoverPreviewModel.Presentation, in size: CGSize
-    ) -> LinkPreviewPlacement? {
-        let image = shown.content.pixelSize
-        if shown.expanded, let image { return .expanded(image: image, surface: size) }
-        return .card(image: image, anchor: shown.anchor, surface: size, cellHeight: cellHeight)
-    }
-
     private func card(_ shown: LinkHoverPreviewModel.Presentation, _ place: LinkPreviewPlacement) -> some View {
         LinkHoverPreviewCard(
             name: shown.hit.target.url.lastPathComponent,
             content: shown.content,
             place: place,
-            expanded: shown.expanded,
             open: {
                 open(shown.hit)
                 model.dismiss()
             },
-            setExpanded: { model.setExpanded($0, animated: !reduceMotion) }
+            expand: expand
         )
         .background(LinkPreviewShield(model: model))
         .background(LinkHoverPreviewSurface())
         .id(shown.id)
         .transition(transition(anchor: place.growsUp ? .bottom : .top))
-        // A picture's card knows its height, so its top edge is what moves
-        // when it expands. A text card above the link hangs from its bottom.
-        .alignmentGuide(.top) { place.growsUp && place.height == nil ? $0[.bottom] : $0[.top] }
-        .offset(x: place.origin.x, y: place.origin.y - (place.growsUp ? place.height ?? 0 : 0))
+        .alignmentGuide(.top) { place.growsUp ? $0[.bottom] : $0[.top] }
+        .offset(x: place.origin.x, y: place.origin.y)
     }
 
     private func transition(anchor: UnitPoint) -> AnyTransition {
@@ -78,15 +70,15 @@ private struct LinkHoverPreviewSurface: View {
     }
 }
 
-/// What the card holds: a picture over its name and buttons, or a page's
-/// title and host, or a file's icon and name, beside Open.
+/// What the card holds: a picture under its name and buttons, as Quick Look
+/// has them, or a page's title and host, or a file's icon and name, beside
+/// Open.
 struct LinkHoverPreviewCard: View {
     let name: String
     let content: LinkPreviewContent
     let place: LinkPreviewPlacement
-    let expanded: Bool
     let open: () -> Void
-    let setExpanded: (Bool) -> Void
+    let expand: () -> Void
 
     @ChromeScheme private var colorScheme
 
@@ -96,7 +88,8 @@ struct LinkHoverPreviewCard: View {
 
     var body: some View {
         inner
-            .padding(L.contentPad)
+            .padding([.horizontal, .bottom], L.contentPad)
+            .padding(.top, place.viewport.height > 0 ? L.headerPad : L.contentPad)
             .frame(width: place.width, height: place.height)
             .fixedSize()
             .accessibilityElement(children: .contain)
@@ -106,57 +99,45 @@ struct LinkHoverPreviewCard: View {
     private var inner: some View {
         if case let .image(preview) = content {
             VStack(spacing: L.rowGap) {
-                if place.viewport.height > 0 { picture(preview) }
-                HStack(spacing: L.lineGap) {
-                    text(name, .label, primaryText)
-                    if expanded || place.cutsDown(preview.pixelSize) {
-                        button(expanded ? "Collapse" : "Expand", "preview") { setExpanded(!expanded) }
-                    }
-                    openButton
+                // The key hints go before the name is cut short.
+                ViewThatFits(in: .horizontal) {
+                    header(hints: true)
+                    header(hints: false)
                 }
+                if place.viewport.height > 0 { picture(preview) }
             }
         } else {
             HStack(spacing: L.rowGap) {
                 details
-                openButton
+                button("Open", name, .open)
             }
         }
     }
 
+    private func header(hints: Bool) -> some View {
+        HStack(spacing: L.lineGap) {
+            text(name, .label, primaryText)
+            button("Expand", "preview", .expand, hint: hints)
+            button("Open", name, .open, hint: hints)
+        }
+        // The last word, not its button's edge, lines up with the picture.
+        .padding(.trailing, -LinkPreviewButtonStyle.sidePad)
+    }
+
     // MARK: Picture
 
-    @ViewBuilder
     private func picture(_ preview: LinkPreviewImage) -> some View {
-        let drawn = Image(nsImage: preview.image)
+        let shape = RoundedRectangle(cornerRadius: L.imageRadius, style: .continuous)
+        return Image(nsImage: preview.image)
             .resizable()
             .interpolation(.high)
             .frame(width: place.imageSize.width, height: place.imageSize.height)
             .accessibilityLabel(name)
-        let shown = CGSize(
-            width: min(place.imageSize.width, place.viewport.width),
-            height: min(place.imageSize.height, place.viewport.height))
-        let shape = RoundedRectangle(cornerRadius: L.imageRadius, style: .continuous)
-        Group {
-            if LinkPreviewPlacement.isTall(preview.pixelSize) {
-                // One scroll view for both sizes, so expanding moves the
-                // picture instead of swapping it.
-                ScrollViewReader { scroller in
-                    ScrollView(.vertical, showsIndicators: expanded) {
-                        drawn.id(name)
-                    }
-                    .scrollDisabled(!expanded)
-                    .allowsHitTesting(expanded)
-                    .onChange(of: expanded) { if !$0 { scroller.scrollTo(name, anchor: .top) } }
-                }
-            } else {
-                drawn.allowsHitTesting(false)
-            }
-        }
-        .frame(width: shown.width, height: shown.height)
-        .clipShape(shape)
-        // A white screenshot on the light card has no edge of its own.
-        .overlay(shape.strokeBorder(ChromeTheme.active(colorScheme).ink(.composerRow)).allowsHitTesting(false))
-        .frame(width: place.viewport.width, height: place.viewport.height)
+            .allowsHitTesting(false)
+            .frame(width: place.viewport.width, height: place.viewport.height, alignment: .top)
+            .clipShape(shape)
+            // A white screenshot on the light card has no edge of its own.
+            .overlay(shape.strokeBorder(ChromeTheme.active(colorScheme).ink(.composerRow)).allowsHitTesting(false))
     }
 
     // MARK: Text
@@ -207,39 +188,48 @@ struct LinkHoverPreviewCard: View {
 
     // MARK: Buttons
 
-    private var openButton: some View { button("Open", name, action: open) }
-
-    private func button(_ title: String, _ what: String, action: @escaping () -> Void) -> some View {
-        Button(title, action: action)
-            .buttonStyle(LinkPreviewButtonStyle())
-            .accessibilityLabel(what.isEmpty ? title : "\(title) \(what)")
+    private func button(
+        _ title: String, _ what: String, _ shortcut: LinkHoverPreviewModel.Shortcut, hint: Bool = false
+    ) -> some View {
+        Button(action: shortcut == .open ? open : expand) {
+            HStack(spacing: L.lineGap) {
+                Text(title).typeRamp(.label, .medium)
+                if hint { Text(shortcut.keys).typeRamp(.monoCaption) }
+            }
+        }
+        .buttonStyle(LinkPreviewButtonStyle())
+        .help("\(title) (\(shortcut.keys))")
+        .accessibilityLabel(what.isEmpty ? title : "\(title) \(what)")
     }
 }
 
 /// Quiet text until the pointer is on it.
 private struct LinkPreviewButtonStyle: ButtonStyle {
     @ChromeScheme private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovered = false
+
+    static let sidePad = Space.s8
 
     func makeBody(configuration: Configuration) -> some View {
         let theme = ChromeTheme.active(colorScheme)
         let shape = RoundedRectangle(cornerRadius: Radius.r6, style: .continuous)
         return configuration.label
-            .typeRamp(.label, .medium)
             .foregroundStyle(hovered ? Color(nsColor: .labelColor) : theme.inkSecondaryColor)
             .lineLimit(1)
             .fixedSize()
-            .padding(.horizontal, Space.s8)
+            .padding(.horizontal, Self.sidePad)
             .frame(height: LinkHoverPreviewLayout.buttonHeight)
             .background(shape.fill(
                 configuration.isPressed ? theme.ink(.composerRow) : hovered ? theme.ink(.row) : .clear))
             .contentShape(shape)
+            .animation(reduceMotion ? nil : LinkHoverPreviewLayout.openAnimation, value: hovered)
             .onHover { hovered = $0 }
     }
 }
 
 /// Lies under everything in the card and takes the mouse events its buttons
-/// and scroller don't. They stop here: the terminal underneath is a sibling
+/// don't. They stop here: the terminal underneath is a sibling
 /// view, and nothing goes on to the views around them.
 private struct LinkPreviewShield: NSViewRepresentable {
     let model: LinkHoverPreviewModel

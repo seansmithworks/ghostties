@@ -10,6 +10,8 @@ struct LinkPreviewQuery: Equatable {
     var word: String?
     var pwd: String?
     var commandHeld: Bool
+    /// Paths the text there may be a piece of.
+    var wrapped: [WrappedPath] = []
 }
 
 /// A query checked against the filesystem.
@@ -20,21 +22,18 @@ struct LinkPreviewResolution {
 
     /// Blocks on the filesystem: run it through `LinkPreviewCheckQueue`.
     static func resolve(_ query: LinkPreviewQuery) -> LinkPreviewResolution? {
-        func found(_ link: String) -> LinkPreviewResolution? {
-            guard let target = LinkPreviewTarget.resolve(link, pwd: query.pwd, allowWeb: query.commandHeld)
-            else { return nil }
-            var content: LinkPreviewContent?
-            if target.url.isFileURL {
-                content = LinkPreviewLoader.local(target)
-                if content == nil { return nil }
-            }
-            return .init(hit: .init(link: link, target: target), content: content)
+        guard let found = LinkRouting.find(query),
+              let target = LinkPreviewTarget.resolve(found.link, pwd: query.pwd, allowWeb: query.commandHeld)
+        else { return nil }
+        if found.isWord {
+            guard case .image = target else { return nil }
         }
-        if let link = query.link, let resolution = found(link) { return resolution }
-        if let word = query.word, let resolution = found(word), case .image = resolution.hit.target {
-            return resolution
+        var content: LinkPreviewContent?
+        if target.url.isFileURL {
+            content = LinkPreviewLoader.local(target)
+            if content == nil { return nil }
         }
-        return nil
+        return .init(hit: .init(link: found.link, target: target), content: content)
     }
 }
 
@@ -82,7 +81,7 @@ final class LinkPreviewCheckQueue {
 /// is only read when a card is about to open, never on the main thread.
 ///
 /// Off the link the card stays for `grace`, so the pointer can reach it, and
-/// it stays while the pointer is in it. Expanded, only the user closes it.
+/// it stays while the pointer is in it.
 @MainActor
 final class LinkHoverPreviewModel: ObservableObject {
     /// A previewable link under the pointer.
@@ -130,16 +129,31 @@ final class LinkHoverPreviewModel: ObservableObject {
         /// coordinates (origin bottom left). The card stays put after that.
         let anchor: CGPoint
         var content: LinkPreviewContent
-        var expanded = false
 
         /// Whether the pointer is still on what this card shows.
         func stillShows(_ now: LinkPreviewQuery?) -> Bool {
-            guard let now,
-                  now.link == query.link, now.pwd == query.pwd,
-                  hit.link == query.link || now.word == query.word
-            else { return false }
+            guard let now, now.pwd == query.pwd else { return false }
+            func isPiece(_ query: LinkPreviewQuery) -> Bool { query.wrapped.contains { $0.text == hit.link } }
+            if isPiece(query) { return isPiece(now) }
+            guard now.link == query.link, hit.link == query.link || now.word == query.word else { return false }
             return hit.target.url.isFileURL || now.commandHeld
         }
+    }
+
+    /// Finder's keys for a selected file.
+    enum Shortcut {
+        case expand, open
+
+        init?(_ event: NSEvent) {
+            guard event.modifierFlags.intersection([.command, .shift, .control, .option]) == .command else { return nil }
+            switch event.charactersIgnoringModifiers?.lowercased() {
+            case "y": self = .expand
+            case "o": self = .open
+            default: return nil
+            }
+        }
+
+        var keys: String { self == .expand ? "\u{2318}Y" : "\u{2318}O" }
     }
 
     /// What has to change for the pointer to be somewhere new.
@@ -158,9 +172,6 @@ final class LinkHoverPreviewModel: ObservableObject {
     private let graceDelay: TimeInterval
     private let loader: LinkPreviewLoader
     private let checks: LinkPreviewCheckQueue
-    /// This surface's own, so another's hover can't replace a picture waiting
-    /// to be decoded for an expanded card.
-    private let decodes = LinkPreviewCheckQueue()
     private let resolve: (LinkPreviewQuery) -> LinkPreviewResolution?
     private let sleep: (TimeInterval) async -> Void
     /// The cell the pointer is in; nil when it isn't on the terminal.
@@ -171,9 +182,8 @@ final class LinkHoverPreviewModel: ObservableObject {
     private var watch: Task<Void, Never>?
     /// Running while the pointer is off both the link and the card.
     private var grace: Task<Void, Never>?
-    /// The rest of a press or an Escape the card has consumed.
-    private var consumedPress = false
-    private var consumedEscape = false
+    /// The key of a shortcut the card took, until it is let go.
+    private var shortcutKey: UInt16?
 
     init(
         dwell: TimeInterval = LinkHoverPreviewLayout.dwell,
@@ -201,7 +211,6 @@ final class LinkHoverPreviewModel: ObservableObject {
         commandHeld: Bool,
         lookup: @escaping (_ commandHeld: Bool) -> LinkPreviewQuery?
     ) {
-        if presentation?.expanded == true { return }
         self.point = point
         self.lookup = lookup
         let width = cellSize.width > 0 ? cellSize.width : LinkHoverPreviewLayout.fallbackLineHeight / 2
@@ -240,53 +249,31 @@ final class LinkHoverPreviewModel: ObservableObject {
 
     // MARK: Clicks and keys
 
-    /// Sees every press and key in the window before it is dispatched. A
-    /// press or a key outside the card closes it. True when that was all it
-    /// did: Escape, or a press on the terminal, with the card expanded.
-    func consumes(_ event: NSEvent, overSurface: () -> Bool) -> Bool {
-        let expanded = presentation?.expanded == true
+    /// Sees every press and key in the window before it is dispatched. One
+    /// outside the card closes it and goes on to the terminal, but for the
+    /// card's own shortcuts: true when `event` was part of one.
+    func consumes(_ event: NSEvent, perform: (Shortcut) -> Void) -> Bool {
         switch event.type {
         case .leftMouseDown, .rightMouseDown, .otherMouseDown:
-            consumedPress = false
-            if covers(event.locationInWindow) { return false }
-            consumedPress = expanded && overSurface()
-            dismiss()
-            return consumedPress
-        case .leftMouseDragged, .rightMouseDragged, .otherMouseDragged:
-            return consumedPress
-        case .leftMouseUp, .rightMouseUp, .otherMouseUp:
-            defer { consumedPress = false }
-            return consumedPress
+            if !covers(event.locationInWindow) { dismiss() }
+            return false
         case .keyDown:
-            let escape = event.keyCode == 53
-                && event.modifierFlags.isDisjoint(with: [.command, .control, .option, .shift])
-            consumedEscape = escape && (expanded || (consumedEscape && event.isARepeat))
+            if event.isARepeat, event.keyCode == shortcutKey { return true }
+            shortcutKey = nil
+            if let shown = presentation, let shortcut = Shortcut(event),
+               shortcut == .open || LinkQuickLook.canShow(shown) {
+                shortcutKey = event.keyCode
+                perform(shortcut)
+                return true
+            }
             dismiss()
-            return consumedEscape
+            return false
         case .keyUp:
-            guard consumedEscape, event.keyCode == 53 else { return false }
-            consumedEscape = false
+            guard event.keyCode == shortcutKey else { return false }
+            shortcutKey = nil
             return true
         default:
             return false
-        }
-    }
-
-    // MARK: Expanding
-
-    func setExpanded(_ expanded: Bool, animated: Bool) {
-        guard let shown = presentation, shown.expanded != expanded else { return }
-        forgetSpot()
-        cancelGrace()
-        withAnimation(animated ? LinkHoverPreviewLayout.expandAnimation : nil) {
-            presentation?.expanded = expanded
-        }
-        guard expanded, case let .image(preview) = shown.content else { return }
-        Task {
-            // Off the main thread; the card shows the smaller picture until then.
-            guard let full = await decodes.run({ LinkPreviewLoader.full(preview, at: shown.hit.target.url) }),
-                  presentation?.id == shown.id else { return }
-            presentation?.content = .image(full)
         }
     }
 
@@ -363,7 +350,7 @@ final class LinkHoverPreviewModel: ObservableObject {
     }
 
     private func startGrace() {
-        guard grace == nil, let shown = presentation, !shown.expanded else { return }
+        guard grace == nil, presentation != nil else { return }
         grace = Task { [weak self, sleep, graceDelay] in
             await sleep(graceDelay)
             guard !Task.isCancelled else { return }
@@ -387,14 +374,13 @@ final class LinkHoverPreviewModel: ObservableObject {
 extension Ghostty.SurfaceView {
     /// What the hover card needs to see before the app dispatches it.
     static let linkPreviewEvents: NSEvent.EventTypeMask = [
-        .flagsChanged, .keyDown, .keyUp,
-        .leftMouseDown, .rightMouseDown, .otherMouseDown,
-        .leftMouseDragged, .rightMouseDragged, .otherMouseDragged,
-        .leftMouseUp, .rightMouseUp, .otherMouseUp,
+        .flagsChanged, .keyDown, .keyUp, .leftMouseDown, .rightMouseDown, .otherMouseDown,
     ]
 
-    /// True when the hover card used up `event` and nothing else may see it.
+    /// True when the hover card, or the Quick Look panel it opened, used up
+    /// `event` and nothing else may see it.
     func linkPreviewConsumes(_ event: NSEvent) -> Bool {
+        if let linkQuickLook, linkQuickLook.consumes(event) { return true }
         // Command released over an unfocused split never reaches its
         // `flagsChanged`.
         if event.type == .flagsChanged {
@@ -402,21 +388,24 @@ extension Ghostty.SurfaceView {
             return false
         }
         guard let window, event.window === window else { return false }
-        // Something floating over the terminal keeps its own clicks.
-        return linkPreview.consumes(event, overSurface: {
-            guard let content = window.contentView else { return false }
-            return content.hitTest(content.convert(event.locationInWindow, from: nil)) === self
-        })
+        return linkPreview.consumes(event) { shortcut in
+            switch shortcut {
+            case .expand: expandLinkPreview()
+            case .open: openLinkPreview()
+            }
+        }
     }
 
     /// What the engine finds at the pointer position it last saw: its link,
-    /// and, where a click would open one, the bare word.
+    /// the bare word where a click would open one, and the paths wrapped by
+    /// the program it could be a piece of. A click and the card both ask this.
     func linkPreviewQuery(commandHeld: Bool) -> LinkPreviewQuery? {
         let link = terminalText(ghostty_surface_link_at_cursor)
         let opensWords = ghosttiesSessionId.map(BrowserAgentControl.canOpen) ?? false
         let word = opensWords ? terminalText(ghostty_surface_quicklook_word) : nil
-        guard link != nil || word != nil else { return nil }
-        return LinkPreviewQuery(link: link, word: word, pwd: pwd, commandHeld: commandHeld)
+        let wrapped = wrappedPaths()
+        guard link != nil || word != nil || !wrapped.isEmpty else { return nil }
+        return LinkPreviewQuery(link: link, word: word, pwd: pwd, commandHeld: commandHeld, wrapped: wrapped)
     }
 
     /// The pointer is at `point` (this view's coordinates) with no button down.
@@ -428,11 +417,21 @@ extension Ghostty.SurfaceView {
         }
     }
 
+    /// Command-O: what the card's Open button does without a key held.
+    private func openLinkPreview() {
+        guard let hit = linkPreview.presentation?.hit else { return }
+        linkPreview.dismiss()
+        openLinkPreview(hit, modifiers: [])
+    }
+
     /// The card's Open button.
     func openLinkPreview(_ hit: LinkHoverPreviewModel.Hit) {
+        openLinkPreview(hit, modifiers: NSApp.currentEvent?.modifierFlags ?? [])
+    }
+
+    private func openLinkPreview(_ hit: LinkHoverPreviewModel.Hit, modifiers: NSEvent.ModifierFlags) {
         let destination = hit.destination(
-            modifiers: NSApp.currentEvent?.modifierFlags ?? [],
-            sessionId: ghosttiesSessionId, canOpen: BrowserAgentControl.canOpen)
+            modifiers: modifiers, sessionId: ghosttiesSessionId, canOpen: BrowserAgentControl.canOpen)
         if case let .browser(open, sessionId) = destination,
            BrowserAgentControl.openClickedLink(open, sessionId: sessionId) {
             return

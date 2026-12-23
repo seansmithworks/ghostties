@@ -17,12 +17,11 @@ enum LinkPreviewContent: Equatable {
 }
 
 struct LinkPreviewImage: Equatable {
-    /// Decoded for the card, or for the whole terminal once expanded.
+    /// Decoded at the size the card draws it.
     let image: NSImage
     /// The file's own size, upright, whatever `image` was decoded at.
     let pixelSize: CGSize
-    /// A web image as it arrived, to decode again when expanded. Nil for a
-    /// local file, which is read again.
+    /// A web image as it arrived, for Quick Look. Nil for a local file.
     let data: Data?
 
     static func == (a: Self, b: Self) -> Bool { a.image === b.image }
@@ -60,10 +59,7 @@ final class LinkPreviewLoader {
         width: LinkHoverPreviewLayout.maxImageSize.width * 2,
         height: LinkHoverPreviewLayout.maxImageSize.height * 2)
     private nonisolated static let tallCardPixels = LinkHoverPreviewLayout.tallImageWidth * 2
-    /// Expanded: wide enough for any display,
-    private nonisolated static let fullWidth: CGFloat = 4096
-    /// and no more memory than this, the most any one picture takes. The
-    /// tallest one a layer can draw still gets 2x a 1200pt terminal's width.
+    /// No more memory than this, the most any one picture takes.
     nonisolated static let decodedByteCap: CGFloat = 96 * 1024 * 1024
     /// A layer can't draw an edge longer than this.
     private nonisolated static let longestEdge: CGFloat = 16384
@@ -103,16 +99,6 @@ final class LinkPreviewLoader {
         return fileCard(url)
     }
 
-    /// `preview` decoded for the whole terminal; nil when it already is, or
-    /// its file is gone.
-    nonisolated static func full(_ preview: LinkPreviewImage, at url: URL) -> LinkPreviewImage? {
-        let widest = preview.pixelSize.width * scale(for: preview.pixelSize, bytesPerPixel: 4, full: true)
-        guard preview.image.size.width < widest.rounded(.down) else { return nil }
-        let source = preview.data.map { CGImageSourceCreateWithData($0 as CFData, nil) }
-            ?? CGImageSourceCreateWithURL(url as CFURL, nil)
-        return source.flatMap { decode($0, data: preview.data, full: true) }
-    }
-
     // MARK: Fetching (off the main actor)
 
     /// Returns the content and whether it may be cached.
@@ -141,9 +127,7 @@ final class LinkPreviewLoader {
         return .file(name: url.lastPathComponent, icon: icon)
     }
 
-    private nonisolated static func decode(
-        _ source: CGImageSource, data: Data? = nil, full: Bool = false
-    ) -> LinkPreviewImage? {
+    private nonisolated static func decode(_ source: CGImageSource, data: Data? = nil) -> LinkPreviewImage? {
         guard let info = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
               var width = info[kCGImagePropertyPixelWidth] as? CGFloat,
               var height = info[kCGImagePropertyPixelHeight] as? CGFloat,
@@ -154,7 +138,7 @@ final class LinkPreviewLoader {
         let size = CGSize(width: width, height: height)
 
         let depth = info[kCGImagePropertyDepth] as? Int ?? 8
-        let scale = scale(for: size, bytesPerPixel: depth > 8 ? 8 : 4, full: full)
+        let scale = scale(for: size, bytesPerPixel: depth > 8 ? 8 : 4)
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
@@ -167,11 +151,10 @@ final class LinkPreviewLoader {
     }
 
     /// How much of its own size a picture is decoded at.
-    nonisolated static func scale(for size: CGSize, bytesPerPixel: CGFloat, full: Bool) -> CGFloat {
+    nonisolated static func scale(for size: CGSize, bytesPerPixel: CGFloat) -> CGFloat {
         let fits = min(
             1, longestEdge / max(size.width, size.height),
             (decodedByteCap / (size.width * size.height * bytesPerPixel)).squareRoot())
-        if full { return min(fits, fullWidth / size.width) }
         if LinkPreviewPlacement.isTall(size) { return min(fits, tallCardPixels / size.width) }
         return min(fits, cardPixels.width / size.width, cardPixels.height / size.height)
     }
