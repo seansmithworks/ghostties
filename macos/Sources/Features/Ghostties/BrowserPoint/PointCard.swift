@@ -3,8 +3,9 @@ import GhosttiesCore
 import SwiftUI
 
 /// The card over the page while pointing: what is picked, its dials, a note
-/// for the agent, a clip of what happens there, and Send. It is the app's own and not the page's, so a page
-/// can't type in it, press its buttons or hear its keys.
+/// for the agent, a clip of what happens there, and Send. It is the app's own
+/// and not the page's, so a page can't type in it, press its buttons or hear
+/// its keys.
 struct PointCard: View {
     static let width: CGFloat = 360
     /// Out of the page's way, which works as usual then.
@@ -36,7 +37,7 @@ struct PointCard: View {
                     foot(session)
                 } else {
                     HStack(spacing: Space.s8) {
-                        Text(session.picks.isEmpty ? "Click anything on the page" : "Click another, or a number to change it")
+                        Text(session.picks.isEmpty ? "Click anything on the page" : "Click another")
                             .typeRamp(.body)
                             .foregroundStyle(theme.inkSecondaryColor)
                             .lineLimit(1)
