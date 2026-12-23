@@ -2590,6 +2590,8 @@ class WorkspaceViewContainer: NSView {
             navBar.urlField.stringValue = manager.tabs.first(where: { $0.id == tabId })?.url ?? ""
             navBar.reflect(isLoading: cefView.isLoading, canGoBack: cefView.canGoBack, canGoForward: cefView.canGoForward)
         }
+        // Shown again on the same page, which is still being pointed at.
+        updatePointCard()
     }
 
     /// Opens a new tab in the shown browser, with the cursor in its URL field.
@@ -2824,23 +2826,67 @@ class WorkspaceViewContainer: NSView {
 
     private lazy var browserPointing: BrowserPointing = {
         let pointing = BrowserPointing()
-        pointing.onChange = { [weak self] isOn in
-            self?.browserPanelView.navigationBar.setPointing(isOn)
-        }
+        pointing.onChange = { [weak self] in self?.updatePointCard() }
         return pointing
     }()
+
+    private lazy var pointCard: NSView = {
+        let card = TransparentHostingView(rootView: PointCard(pointing: browserPointing))
+        card.translatesAutoresizingMaskIntoConstraints = false
+        return card
+    }()
+    private var pointCardWidth: NSLayoutConstraint?
+    private var pointCardAtTop: NSLayoutConstraint?
+    private var pointCardAtBottom: NSLayoutConstraint?
+
+    /// Shows the point card over the page, in the half that what is picked
+    /// isn't in, while there is something to point at.
+    private func updatePointCard() {
+        browserPanelView.navigationBar.setPointing(browserPointing.isOn)
+        let area = browserPanelView.contentArea
+        guard let session = browserPointing.session else {
+            guard pointCard.superview != nil else { return }
+            let browserHadKeys = browserHasKeyboardFocus
+            pointCard.removeFromSuperview()
+            if browserHadKeys { focusBrowserPage() }
+            return
+        }
+        // The note is about to go, and would take the keys with it.
+        if session.selected == nil, !session.isClipShown, (window?.firstResponder as? NSView)?.isDescendant(of: pointCard) == true {
+            focusBrowserPage()
+        }
+        if pointCard.superview !== area {
+            area.addSubview(pointCard)
+            let width = pointCard.widthAnchor.constraint(equalToConstant: PointCard.width)
+            width.priority = .defaultHigh
+            pointCardWidth = width
+            NSLayoutConstraint.activate([
+                width,
+                pointCard.centerXAnchor.constraint(equalTo: area.centerXAnchor),
+                pointCard.leadingAnchor.constraint(greaterThanOrEqualTo: area.leadingAnchor, constant: Space.s8),
+            ])
+            pointCardAtTop = pointCard.topAnchor.constraint(equalTo: area.topAnchor, constant: Space.s8)
+            pointCardAtBottom = pointCard.bottomAnchor.constraint(equalTo: area.bottomAnchor, constant: -Space.s8)
+        }
+        pointCardWidth?.constant = session.isRecording ? PointCard.recordingWidth : PointCard.width
+        let isAtTop = session.isLow && session.selected != nil
+        // Off before on: both at once would stretch it.
+        (isAtTop ? pointCardAtBottom : pointCardAtTop)?.isActive = false
+        (isAtTop ? pointCardAtTop : pointCardAtBottom)?.isActive = true
+    }
 
     /// The Point button: click things on the page, turn their dials, and
     /// send the agent what you want of them.
     @objc private func browserTogglePointing() {
         guard !browserPointing.isOn, let view = activeCEFView else {
             browserPointing.end()
-            browserPanelView.navigationBar.setPointing(false)
+            // The press alone lit the button.
+            updatePointCard()
             return
         }
         let thread = coordinator.activeThreadWithBrowser
         let copies = coordinator.pointNotesAreCopied
-        browserPointing.start(on: view, options: .init(dark: chromeScheme == .dark, copies: copies)) { [weak self] note, frames, done in
+        browserPointing.start(on: view, copies: copies) { [weak self] note, frames, done in
             self?.coordinator.deliver(note, frames: frames, toThread: thread, copies: copies, done: done)
         }
         focusBrowserPage()

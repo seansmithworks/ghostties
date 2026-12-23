@@ -1,36 +1,38 @@
 import AppKit
+import Combine
 import GhosttiesCore
 
 /// Pointing at the page in the browser panel: on or off, and on which page.
-/// The work is `PointSession`'s; this ties it to the page's view.
+/// The work is `PointSession`'s; this ties it to the page's view and the card.
 @MainActor
-final class BrowserPointing {
-    /// Told when pointing starts or stops, whoever stopped it.
-    var onChange: (Bool) -> Void = { _ in }
+final class BrowserPointing: ObservableObject {
+    /// Told when pointing starts, stops (whoever stopped it), or has
+    /// something new for the card to show.
+    var onChange: () -> Void = {}
 
-    private var session: PointSession?
+    private(set) var session: PointSession?
+    /// Whether a note goes on the clipboard, since no agent is listening.
+    private(set) var copies = false
     private weak var page: CEFBrowserView?
 
     var isOn: Bool { session != nil }
 
-    func start(
-        on page: CEFBrowserView,
-        options: PointSession.Options,
-        deliver: @escaping PointSession.Delivery
-    ) {
+    func start(on page: CEFBrowserView, copies: Bool, deliver: @escaping PointSession.Delivery) {
         end()
         guard let script = Self.script else {
             assertionFailure("browser-point.js is missing from the app")
-            onChange(false)
             return
         }
         self.page = page
-        let session = PointSession(page: page, script: script, options: options, deliver: deliver) { [weak self] in
+        self.copies = copies
+        let session = PointSession(page: page, script: script, deliver: deliver) { [weak self] in
+            self?.changed()
+        } onEnd: { [weak self] in
             self?.session = nil
-            self?.onChange(false)
+            self?.changed()
         }
         self.session = session
-        onChange(true)
+        changed()
         session.start()
     }
 
@@ -40,6 +42,11 @@ final class BrowserPointing {
     /// page the user can see.
     func end(unlessOn page: NSView?) {
         if page == nil || page !== self.page { end() }
+    }
+
+    private func changed() {
+        objectWillChange.send()
+        onChange()
     }
 
     static let script: String? = Bundle.main.url(forResource: "browser-point", withExtension: "js")

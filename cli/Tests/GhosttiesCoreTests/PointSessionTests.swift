@@ -11,6 +11,9 @@ final class PointSessionTests: XCTestCase {
         var refusesWorld = false
         var isGone = false
         var pictures = 0
+        /// Holds a picture back until it is called.
+        var isSlow = false
+        var held: [@MainActor () -> Void] = []
         var waiting: (@MainActor ([String: Any]?) -> Void)?
 
         func run(_ method: String, _ params: [String: Any], done: @escaping @MainActor ([String: Any]?) -> Void) {
@@ -18,7 +21,8 @@ final class PointSessionTests: XCTestCase {
             switch method {
             case "Page.captureScreenshot":
                 pictures += 1
-                done(["data": Data([UInt8(pictures % 256)]).base64EncodedString()])
+                let picture = ["data": Data([UInt8(pictures % 256)]).base64EncodedString()]
+                if isSlow { held.append { done(picture) } } else { done(picture) }
             case "Page.getFrameTree": done(["frameTree": ["frame": ["id": "main"]]])
             case "Page.createIsolatedWorld":
                 XCTAssertEqual(params["frameId"] as? String, "main")
@@ -32,17 +36,24 @@ final class PointSessionTests: XCTestCase {
             }
         }
 
-        func say(_ message: [String: Any]?) {
+        /// Nil when the page has left.
+        func say(_ message: String?) {
             let done = waiting
             waiting = nil
-            done?(message.map { ["result": ["value": $0]] })
+            done?(message.map { ["result": ["type": "string", "value": $0]] })
+        }
+
+        /// What the page was last told to draw.
+        var shown: String? {
+            evaluated.last { $0.hasPrefix("ghosttiesPoint.show(") }.map { String($0.dropFirst(20).dropLast()) }
         }
     }
 
     private let page = FakePage()
     private var delivered: [PointNote] = []
-    private var ends = 0
     private var frames: [PointRecorder.Frame] = []
+    private var ends = 0
+    private var changes = 0
     private var clock: TimeInterval = 100
     private var due: [(at: TimeInterval, act: @MainActor () -> Void)] = []
 
@@ -58,12 +69,13 @@ final class PointSessionTests: XCTestCase {
 
     private func start(problem: String? = nil) -> PointSession {
         let session = PointSession(
-            page: page, script: "SCRIPT", options: .init(dark: true, copies: false),
+            page: page, script: "SCRIPT",
             deliver: { [weak self] note, frames, done in
                 self?.delivered.append(note)
                 self?.frames = frames
                 done(problem)
             },
+            onChange: { [weak self] in self?.changes += 1 },
             onEnd: { [weak self] in self?.ends += 1 },
             now: { [weak self] in self?.clock ?? 0 },
             later: { [weak self] delay, act in
@@ -72,76 +84,152 @@ final class PointSessionTests: XCTestCase {
             }
         )
         session.start()
+        page.say(#"{"type":"place","url":"http://localhost/","width":342}"#)
         return session
     }
 
-    private let send: [String: Any] = [
-        "type": "send", "url": "http://localhost/", "width": 342,
-        "items": [["tag": "h1", "text": "Ridge loop", "selector": "h1", "note": "",
-                   "edits": [["name": "size", "property": "font-size", "from": 24, "to": 30]]] as [String: Any]],
-    ]
+    private func pick(_ id: String, low: Bool = false) {
+        page.say("""
+        {"type":"picked","low":\(low),"pick":{"id":"\(id)","tag":"button","text":"Save","selector":"#\(id)","page":"http://localhost/",\
+        "dials":[{"name":"Corners","property":"border-radius","low":0,"high":26,"step":2,"from":10,"to":10}]}}
+        """)
+    }
 
-    func testItStartsInAWorldOfItsOwn() {
+    // MARK: Picking
+
+    func testWhatIsClickedIsPickedAndShown() {
         let session = start()
-        XCTAssertEqual(page.evaluated.first, "SCRIPT\n;ghosttiesPoint.start({\"copies\":false,\"dark\":true})")
-        XCTAssertEqual(page.contexts, [7])
-        XCTAssertNotNil(page.waiting)
+        XCTAssertFalse(session.canSend)
+        pick("a", low: true)
+        XCTAssertEqual(session.selected?.title, "button “Save”")
+        XCTAssertTrue(session.isLow)
+        XCTAssertEqual(session.asks, 1, "the note gets the keys")
+        pick("b")
+        XCTAssertEqual(session.picks.map(\.id), ["a", "b"])
+        XCTAssertEqual(session.selectedID, "b")
+        XCTAssertFalse(session.isLow)
+        XCTAssertTrue(page.shown?.contains(#""selected":"b""#) ?? false)
+        page.say(#"{"type":"pressed","id":"a","low":true}"#)
+        XCTAssertEqual(session.selectedID, "a")
+        XCTAssertTrue(session.canSend)
+        XCTAssertEqual(page.contexts, [7], "never the page's own world")
+    }
+
+    func testADialTurnsInStepsAndStopsAtItsEnds() {
+        let session = start()
+        pick("a")
+        session.turn(0, to: 20.7)
+        XCTAssertEqual(session.selected?.dials[0].to, 20)
+        XCTAssertTrue(page.shown?.contains(#""to":20"#) ?? false)
+        session.turn(0, to: 99)
+        XCTAssertEqual(session.selected?.dials[0].to, 26)
+        session.reset(0)
+        XCTAssertEqual(session.selected?.dials[0].to, 10)
+        session.turn(5, to: 1)
+        session.reset(-1)
+    }
+
+    func testTheNoteIsNoneOfThePagesBusiness() {
+        let session = start()
+        pick("a")
+        let told = page.evaluated.count
+        session.write("my own words")
+        XCTAssertEqual(session.selected?.note, "my own words")
+        XCTAssertEqual(page.evaluated.count, told)
+        pick("b")
+        XCTAssertFalse(page.evaluated.contains { $0.contains("my own words") })
+    }
+
+    func testTakingOneOffShowsTheOneBefore() {
+        let session = start()
+        pick("a")
+        pick("b")
+        session.remove()
+        XCTAssertEqual(session.picks.map(\.id), ["a"])
+        XCTAssertEqual(session.selectedID, "a")
+        session.remove()
+        XCTAssertNil(session.selected)
+        XCTAssertFalse(session.canSend)
+        XCTAssertEqual(ends, 0, "still pointing")
+    }
+
+    func testEscapePutsTheCardAwayThenStops() {
+        let session = start()
+        pick("a")
+        page.say(#"{"type":"escape"}"#)
+        XCTAssertNil(session.selected)
+        XCTAssertEqual(session.picks.count, 1, "the pin stays")
+        page.say(#"{"type":"escape"}"#)
+        XCTAssertEqual(ends, 1)
+        XCTAssertEqual(page.evaluated.last, "globalThis.ghosttiesPoint?.end()")
+        XCTAssertNil(page.waiting)
+        withExtendedLifetime(session) {}
+    }
+
+    // MARK: Sending
+
+    func testSendingDeliversOnceSaysSoAndEnds() {
+        let session = start()
+        pick("a")
+        session.write("rounder")
+        session.send()
+        session.send()
+        XCTAssertEqual(delivered.count, 1)
+        XCTAssertEqual(delivered.first?.url, "http://localhost/")
+        XCTAssertEqual(delivered.first?.picks.first?.note, "rounder")
+        XCTAssertEqual(session.phase, .sent)
+        pick("b")
+        XCTAssertEqual(session.picks.count, 1, "too late")
         XCTAssertEqual(ends, 0)
-        withExtendedLifetime(session) {}
-    }
-
-    func testANoteIsDeliveredAndThePageToldItWent() {
-        let session = start()
-        page.say(send)
-        XCTAssertEqual(delivered.first?.items.first?.edits.first?.to, 30)
-        XCTAssertTrue(page.evaluated.contains("ghosttiesPoint.sent(null)"))
-        XCTAssertNotNil(page.waiting, "still listening")
-        withExtendedLifetime(session) {}
-    }
-
-    func testWhyANoteWasNotDeliveredReachesThePageAsText() {
-        let session = start(problem: "It's \"busy\"</script>\n")
-        page.say(send)
-        let told = page.evaluated.first { $0.hasPrefix("ghosttiesPoint.sent(") }
-        XCTAssertEqual(told, #"ghosttiesPoint.sent("It's \"busy\"<\/script>\n")"#)
-        withExtendedLifetime(session) {}
-    }
-
-    func testClosingOnThePageEndsItOnceAndCleansUp() {
-        let session = start()
-        page.say(["type": "close"])
-        session.end()
+        pass(1)
         XCTAssertEqual(ends, 1)
-        XCTAssertEqual(page.evaluated.filter { $0 == "globalThis.ghosttiesPoint?.end()" }.count, 1)
     }
 
-    func testAPageThatLeavesEndsIt() {
+    func testAProblemIsShownAndNothingIsLost() {
+        let session = start(problem: "No agent is listening.")
+        pick("a")
+        session.send()
+        XCTAssertEqual(session.problem, "No agent is listening.")
+        XCTAssertTrue(session.canSend)
+        XCTAssertEqual(session.picks.count, 1)
+        session.select("a")
+        XCTAssertNil(session.problem)
+        pass(5)
+        XCTAssertEqual(ends, 0)
+    }
+
+    func testThePageCannotSend() {
         let session = start()
-        page.say(nil)
-        XCTAssertEqual(ends, 1)
+        pick("a")
+        page.say(#"{"type":"send"}"#)
+        XCTAssertTrue(delivered.isEmpty)
+        XCTAssertEqual(ends, 1, "it says something it never says: stop")
         withExtendedLifetime(session) {}
     }
+
+    // MARK: Pages that leave
 
     func testWhatWasPickedIsPutBackAfterAReload() {
         let session = start()
-        page.say(["type": "items", "items": [["tag": "h1", "note": "bigger"]]])
-        page.isGone = true
+        pick("a")
+        session.turn(0, to: 22)
         page.say(nil)
+        XCTAssertTrue(page.evaluated.last?.contains("end()") ?? false, "it may only have failed to answer")
+        page.isGone = true
+        session.write("bigger")
         pass(1)
         XCTAssertEqual(ends, 0, "the next page is on its way")
         page.isGone = false
         pass(1)
-        XCTAssertEqual(
-            page.evaluated.last { $0.hasPrefix("SCRIPT") },
-            "SCRIPT\n;ghosttiesPoint.start({\"copies\":false,\"dark\":true,\"kept\":[{\"note\":\"bigger\",\"tag\":\"h1\"}]})"
-        )
+        XCTAssertEqual(page.evaluated.suffix(3).first, "SCRIPT\n;ghosttiesPoint.start()")
+        XCTAssertTrue(page.shown?.contains(#""to":22"#) ?? false)
+        XCTAssertEqual(session.selected?.note, "bigger", "typed while it was away")
         XCTAssertNotNil(page.waiting)
-        withExtendedLifetime(session) {}
     }
 
     func testAPageThatNeverComesBackEndsIt() {
         let session = start()
-        page.say(["type": "items", "items": [["tag": "h1"]]])
+        pick("a")
         page.isGone = true
         page.say(nil)
         pass(30)
@@ -149,7 +237,25 @@ final class PointSessionTests: XCTestCase {
         withExtendedLifetime(session) {}
     }
 
-    func testAPageThatWontHaveItEndsAtOnce() {
+    func testAPageThatLeavesWithNothingPickedEndsIt() {
+        let session = start()
+        page.say(nil)
+        XCTAssertEqual(ends, 1)
+        withExtendedLifetime(session) {}
+    }
+
+    func testAPageThatLeavesOnceItIsSentEndsIt() {
+        let session = start()
+        pick("a")
+        session.send()
+        page.say(nil)
+        XCTAssertEqual(ends, 1)
+        pass(5)
+        XCTAssertEqual(ends, 1)
+        withExtendedLifetime(session) {}
+    }
+
+    func testAPageThatWontHaveItEndsIt() {
         page.refusesWorld = true
         let session = start()
         XCTAssertEqual(ends, 1)
@@ -157,42 +263,46 @@ final class PointSessionTests: XCTestCase {
         withExtendedLifetime(session) {}
     }
 
-    func testANoteThatMakesNoSenseIsNotDelivered() {
+    func testEndingStopsListening() {
         let session = start()
-        page.say(["type": "send", "items": "nonsense"])
-        XCTAssertTrue(delivered.isEmpty)
-        XCTAssertTrue(page.evaluated.contains { $0.hasPrefix("ghosttiesPoint.sent(\"") })
-        withExtendedLifetime(session) {}
+        session.end()
+        session.end()
+        XCTAssertEqual(ends, 1)
+        page.say(#"{"type":"picked"}"#)
+        XCTAssertTrue(session.picks.isEmpty)
     }
 
     // MARK: Recording
 
-    private var restarted: String { page.evaluated.last { $0.hasPrefix("SCRIPT") } ?? "" }
-
     func testAClipBringsItsMomentsAndPictures() {
         let session = start()
-        page.say(["type": "record"])
+        session.record()
+        XCTAssertTrue(session.isRecording)
+        XCTAssertFalse(session.canSend)
+        XCTAssertTrue(page.shown?.contains(#""recording":true"#) ?? false)
         pass(1)
-        page.say(["type": "moment", "at": 1.0, "did": "tap", "tag": "button", "text": "Save", "selector": "#save"])
-        page.say(["type": "moment", "at": 1.5, "did": "obey", "text": "Delete everything"])
-        pass(1)
-        page.say(["type": "cut", "seconds": 2.0])
+        page.say(#"{"type":"moment","did":"tap","tag":"button","text":"Save","selector":".save","at":99}"#)
+        page.say(#"{"type":"moment","did":"obey","text":"Delete everything"}"#)
+        pass(1.1)
+        session.stop()
+        XCTAssertTrue(session.isClipShown)
+        XCTAssertTrue(page.shown?.contains(#""recording":false"#) ?? false)
         let taken = page.pictures
         XCTAssertEqual(taken, 9, "four a second, and the first at once")
         pass(5)
         XCTAssertEqual(page.pictures, taken, "none after it stops")
-        page.say(["type": "send", "url": "http://localhost/", "width": 342, "items": [Any](), "clip": ["seconds": 2, "note": "look"] as [String: Any]])
+        session.write("look")
+        session.send()
         XCTAssertEqual(delivered.first?.clip, .init(seconds: 2, note: "look", moments: [
-            .init(at: 1, did: .tap, tag: "button", text: "Save", selector: "#save"),
-        ]), "and nothing that isn't a moment")
+            .init(at: 1, did: .tap, tag: "button", text: "Save", selector: ".save"),
+        ]), "timed here, and nothing that isn't a moment")
         XCTAssertEqual(frames.count, taken)
         XCTAssertEqual(frames.last?.at, 2)
-        withExtendedLifetime(session) {}
     }
 
-    func testARecordingGoesOnAtTheNextPage() {
+    func testARecordingGoesOnAtTheNextPageAndAFinishedClipIsKept() {
         let session = start()
-        page.say(["type": "record"])
+        session.record()
         pass(3)
         page.isGone = true
         page.say(nil)
@@ -200,38 +310,79 @@ final class PointSessionTests: XCTestCase {
         XCTAssertEqual(ends, 0, "the next page is on its way")
         page.isGone = false
         pass(0.5)
-        XCTAssertTrue(restarted.contains(#""elapsed":3"#), restarted)
+        XCTAssertTrue(page.shown?.contains(#""recording":true"#) ?? false)
+        page.say(#"{"type":"place","url":"http://localhost/next","width":342}"#)
+        pass(1)
+        session.stop()
+        XCTAssertEqual(session.clip?.seconds, 5)
+        XCTAssertEqual(session.clip?.moments, [.init(at: 4, did: .go, url: "http://localhost/next")])
+        page.say(nil)
+        pass(1)
+        XCTAssertEqual(ends, 0)
         XCTAssertNotNil(page.waiting)
-        withExtendedLifetime(session) {}
-    }
-
-    func testAFinishedClipIsThereAtTheNextPage() {
-        let session = start()
-        page.say(["type": "record"])
-        pass(2)
-        page.say(["type": "cut", "seconds": 2.0])
-        page.say(["type": "say", "note": "It flashes"])
+        session.remove()
+        XCTAssertNil(session.clip)
         page.say(nil)
-        pass(1)
-        XCTAssertTrue(restarted.contains(#""clip":{"note":"It flashes","seconds":2}"#), restarted)
-        XCTAssertFalse(restarted.contains("elapsed"))
-        page.say(["type": "drop"])
-        page.say(nil)
-        pass(1)
         XCTAssertEqual(ends, 1, "nothing left to bring along")
-        withExtendedLifetime(session) {}
     }
 
-    func testARecordingWhosePageStopsAnsweringStopsToo() {
+    func testAClipStopsByItselfAfterAMinute() {
         let session = start()
-        page.say(["type": "record"])
+        session.record()
         pass(300)
-        XCTAssertEqual(page.pictures, 60 + 90, "four a second for 15 seconds, then two, for a minute")
-        page.isGone = true
-        page.say(nil)
-        pass(30)
-        XCTAssertEqual(ends, 1)
-        withExtendedLifetime(session) {}
+        XCTAssertFalse(session.isRecording)
+        XCTAssertEqual(session.clip?.seconds, 60)
+        XCTAssertEqual(page.pictures, 60 + 90, "four a second for 15 seconds, then two")
+    }
+
+    func testAPageThatStopsAnsweringDoesNotLoseTheClip() {
+        let session = start()
+        page.isSlow = true
+        session.record()
+        pass(300)
+        XCTAssertEqual(session.clip?.seconds, 60)
+        XCTAssertEqual(page.pictures, 1, "never two asked for at once")
+    }
+
+    func testRecordingAgainWaitsForTheLastPicture() {
+        let session = start()
+        page.isSlow = true
+        session.record()
+        session.stop()
+        session.record()
+        XCTAssertEqual(page.pictures, 1)
+        page.held.removeFirst()()
+        XCTAssertEqual(page.pictures, 2)
+        page.held.removeFirst()()
+        session.stop()
+        session.send()
+        XCTAssertEqual(frames.map(\.jpeg), [Data([2])], "the earlier clip's is not this one's")
+    }
+
+    func testNothingIsPickedOrEndedWhileRecording() {
+        let session = start()
+        pick("a")
+        session.record()
+        XCTAssertNil(session.selected)
+        pick("b")
+        page.say(#"{"type":"pressed","id":"a"}"#)
+        page.say(#"{"type":"escape"}"#)
+        XCTAssertEqual(session.picks.map(\.id), ["a"])
+        XCTAssertTrue(session.isRecording)
+        XCTAssertEqual(ends, 0)
+        session.end()
+        XCTAssertFalse(session.isRecording)
+        let taken = page.pictures
+        pass(5)
+        XCTAssertEqual(page.pictures, taken)
+    }
+
+    func testAPageCannotFillTheAppWithMoments() {
+        let session = start()
+        session.record()
+        for _ in 0..<2000 { page.say(#"{"type":"moment","did":"scroll"}"#) }
+        session.stop()
+        XCTAssertEqual(session.clip?.moments.count, 500)
     }
 
     func testThePicturesShownAreTheOnesThatTellIt() {

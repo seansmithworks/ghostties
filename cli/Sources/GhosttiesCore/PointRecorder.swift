@@ -14,30 +14,38 @@ public final class PointRecorder {
         public init(at: Double, jpeg: Data) { (self.at, self.jpeg) = (at, jpeg) }
     }
 
-    /// The page stops a clip at 0:59. If the page has stopped answering, this
-    /// does.
     private static let longest: TimeInterval = 60
 
-    public private(set) var frames: [Frame] = []
-    public private(set) var isRunning = false
+    private(set) var frames: [Frame] = []
+    private(set) var isRunning = false
     private let page: PageDevTools
     private let now: () -> TimeInterval
     private let later: PointSession.Later
+    /// Told when a clip has gone on for as long as one can.
+    private let onFull: () -> Void
     private var startedAt: TimeInterval = 0
+    private var isAsking = false
     /// Which clip a picture belongs to: one from an earlier clip is dropped.
     private var clip = 0
 
-    init(page: PageDevTools, now: @escaping () -> TimeInterval, later: @escaping PointSession.Later) {
-        (self.page, self.now, self.later) = (page, now, later)
+    init(
+        page: PageDevTools, now: @escaping () -> TimeInterval, later: @escaping PointSession.Later,
+        onFull: @escaping () -> Void
+    ) {
+        (self.page, self.now, self.later, self.onFull) = (page, now, later, onFull)
     }
 
-    public var elapsed: TimeInterval { now() - startedAt }
+    var elapsed: TimeInterval { now() - startedAt }
 
     /// Starts over.
     func start() {
         discard()
         startedAt = now()
         isRunning = true
+        let clip = self.clip
+        later(Self.longest) { [weak self] in
+            if let self, clip == self.clip, isRunning { onFull() }
+        }
         take(clip)
     }
 
@@ -53,11 +61,15 @@ public final class PointRecorder {
     }
 
     private func take(_ clip: Int) {
-        guard isRunning, clip == self.clip else { return }
+        // An earlier clip's last picture may still be on its way. This one
+        // starts once it is here.
+        guard isRunning, clip == self.clip, !isAsking else { return }
         let at = elapsed
-        guard at < Self.longest else { return stop() }
+        isAsking = true
         page.run("Page.captureScreenshot", ["format": "jpeg", "quality": 70]) { [weak self] result in
-            guard let self, clip == self.clip else { return }
+            guard let self else { return }
+            isAsking = false
+            guard clip == self.clip else { return take(self.clip) }
             // A page on its way to the next one has no picture to give.
             if let encoded = result?["data"] as? String, let jpeg = Data(base64Encoded: encoded) {
                 frames.append(Frame(at: at, jpeg: jpeg))

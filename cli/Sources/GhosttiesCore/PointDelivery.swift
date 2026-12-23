@@ -27,9 +27,11 @@ public enum PointDelivery: Equatable, Sendable {
         guard paneCount == 1 else { return .type(submit: false) }
         switch reported {
         case .needsInput, .needsPermission: return .answerFirst
-        case .idle, .busy: return .type(submit: true)
-        // It hasn't said, so it may be asking something: Return is the user's.
-        case .ended, nil: return .type(submit: false)
+        case .idle: return .type(submit: true)
+        // At work, it can be asking about one thing while it reports another.
+        // And if it hasn't said, it may be asking something. Return is the
+        // user's then.
+        case .busy, .ended, nil: return .type(submit: false)
         }
     }
 }

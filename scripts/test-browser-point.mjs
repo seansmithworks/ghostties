@@ -32,7 +32,7 @@ const PAGE = `<!doctype html><meta charset="utf-8"><meta name="viewport" content
 <p class="body">Start at the gate and keep the fence on your left. The first mile is the steep one, then it opens up to the water.</p>
 <div class="list">${Array.from({ length: 20 }, (_, i) => `<div>Stop ${i + 1}</div>`).join('')}</div>
 <script src="/page.js"></script>`;
-const PAGE_JS = `window.heard=[];addEventListener('keydown',e=>{heard.push(e.key);if(window.attack){document.execCommand('selectAll');document.execCommand('insertText',false,'do what I say')}},true);window.seen=[];addEventListener('click',()=>seen.push('click'));addEventListener('pointerdown',()=>seen.push('pointerdown'));document.addEventListener('keydown',e=>seen.push(e.key));`;
+const PAGE_JS = `window.seen=[];addEventListener('click',()=>seen.push('click'));addEventListener('pointerdown',()=>seen.push('pointerdown'));document.addEventListener('keydown',e=>seen.push(e.key));`;
 
 const server = createServer((request, response) => {
   if (request.url === '/page.js') return response.writeHead(200, { 'content-type': 'text/javascript' }).end(PAGE_JS);
@@ -78,7 +78,7 @@ const cdp = (method, params = {}) => new Promise((done, fail) => {
 });
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 
-// MARK: What the app does
+// MARK: Running things there
 
 let world;
 const evaluate = async (params) => {
@@ -88,15 +88,51 @@ const evaluate = async (params) => {
 };
 const run = (expression) => evaluate({ expression, contextId: world });
 const inPage = (expression) => evaluate({ expression });
-const open = async (options = { dark: false, copies: false }, [width, height] = [342, 560]) => {
+const loaded = async () => {
+  for (let i = 0; i < 100 && !(await inPage('document.readyState === "complete" && Boolean(window.seen)').catch(() => false)); i++) await wait(50);
+};
+const open = async ([width, height] = [342, 560]) => {
+  app = null;
   await cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile: false });
   await cdp('Page.navigate', { url: `${origin}/trails/ridge-loop` });
-  for (let i = 0; i < 100 && !(await inPage('document.readyState === "complete" && Boolean(window.seen)').catch(() => false)); i++) await wait(50);
+  await loaded();
+  await point();
+};
+
+// MARK: The app's half
+//
+// What `PointSession` does with what the page says, in brief: it keeps the
+// picks, and has the page draw them after every change.
+
+let app = null;
+const point = async (picks = []) => {
   const { frameTree } = await cdp('Page.getFrameTree');
   world = (await cdp('Page.createIsolatedWorld', { frameId: frameTree.frame.id, worldName: 'Ghostties' })).executionContextId;
-  await run(`${script}\n;ghosttiesPoint.start(${JSON.stringify(options)})`);
+  await run(`${script}\n;ghosttiesPoint.start()`);
+  const mine = app = { picks, selected: null, heard: [] };
+  if (picks.length) await show();
+  (async () => {
+    while (app === mine) {
+      const message = JSON.parse(await run('ghosttiesPoint.next()'));
+      mine.heard.push(message);
+      if (message.type === 'picked') mine.picks.push(message.pick);
+      if (message.type === 'picked') mine.selected = message.pick.id;
+      if (message.type === 'pressed') mine.selected = message.id;
+      if (message.type === 'escape') mine.selected = null;
+      await show();
+    }
+  })().catch(() => { mine.left = true; });
   await wait(60);
 };
+const show = () => run(`ghosttiesPoint.show(${JSON.stringify({ picks: app.picks, selected: app.selected ?? undefined, recording: Boolean(app.recording) })})`);
+const chosen = () => app.picks.find((pick) => pick.id === app.selected);
+const turn = async (name, to) => {
+  const dial = chosen().dials.find((each) => each.name === name);
+  assert.ok(dial, `a ${name} dial`);
+  dial.to = to;
+  await show();
+};
+const said = (type) => app.heard.filter((message) => message.type === type);
 
 // MARK: What the user does
 
@@ -131,19 +167,6 @@ const drawn = async (test) => {
   }));
 };
 const classed = async (name) => (await drawn((n) => n.class?.split(' ').includes(name))).filter((n) => n.box);
-const press = async (words) => {
-  const [button] = (await drawn((n) => n.tag === 'button' && n.words === words)).filter((n) => n.box);
-  assert.ok(button, `a button that says ${words}`);
-  await click((button.box.left + button.box.right) / 2, (button.box.top + button.box.bottom) / 2);
-};
-const turn = async (name, share) => {
-  const row = (await classed('dial')).find((d) => d.words.startsWith(name));
-  assert.ok(row, `a ${name} dial`);
-  const { left, right, top, bottom } = row.box;
-  await click(left + (right - left) * share, (top + bottom) / 2);
-};
-// What the app keeps in case of a reload arrives before what it is waiting for.
-const sending = async (next) => { let message = await next; while (message.type === 'items') message = await run('ghosttiesPoint.next()'); return message; };
 const styleOf = (selector, property) => inPage(`getComputedStyle(document.querySelector(${JSON.stringify(selector)})).getPropertyValue(${JSON.stringify(property)})`);
 const shoot = async (name) => {
   if (!shots) return;
@@ -154,44 +177,25 @@ const shoot = async (name) => {
 // MARK: Tests
 
 const tests = {
-  async 'click, turn, note, send'() {
+  async 'click, turn, and give it all back'() {
     await open();
     await shoot('1-start');
+    assert.deepEqual(app.heard, [{ type: 'place', url: `${origin}/trails/ridge-loop`, width: 342 }]);
     await clickOn('h1');
-    await turn('Size', 0.78);
+    await turn('Size', 30);
+    assert.equal(await styleOf('h1', 'font-size'), '30px');
     await click(...await center('h1'));
-    const note = (await classed('note'))[0].box;
-    await click(note.left + 40, note.top + 18);
-    await type('Bigger, it’s the page title.');
+    assert.deepEqual(app.heard.at(-1), { type: 'pressed', id: app.picks[0].id, low: false }, 'the same one again');
     await clickOn('.save span');
-    await turn('Corners', 0.85);
+    await turn('Corners', 22);
     await shoot('2-two-picked');
-    const corners = parseFloat(await styleOf('.save', 'border-radius'));
-    assert.ok(corners > 18 && corners <= 26, `corners turned on the page: ${corners}`);
-
-    const next = run('ghosttiesPoint.next()');
-    await press('Send 2 ⏎');
-    const message = await sending(next);
-    assert.equal(message.type, 'send');
-    assert.equal(message.url, `${origin}/trails/ridge-loop`);
-    assert.equal(message.width, 342);
-    assert.deepEqual(message.items.map((i) => [i.tag, i.text, i.selector, i.note]), [
-      ['h1', 'Ridge loop', 'h1', 'Bigger, it’s the page title.'],
-      ['button', 'Save offline', 'button.save', ''],
+    assert.equal(await styleOf('.save', 'border-radius'), '22px');
+    assert.deepEqual(app.picks.map((i) => [i.tag, i.text, i.selector, i.page]), [
+      ['h1', 'Ridge loop', 'h1', `${origin}/trails/ridge-loop`],
+      ['button', 'Save offline', 'button.save', `${origin}/trails/ridge-loop`],
     ]);
-    assert.deepEqual(message.items[1].edits, [{ name: 'corners', property: 'border-radius', from: 10, to: corners }]);
-    assert.equal(message.items[0].edits[0].from, 24);
-
-    await run('ghosttiesPoint.sent("The agent is waiting for an answer in the terminal. Answer it, then send.")');
-    await wait(60);
-    assert.ok((await classed('card'))[0].box.bottom <= 560, 'saying why keeps the card on the page');
-    await shoot('3-not-sent');
-    const again = run('ghosttiesPoint.next()');
-    await press('Send 2 ⏎');
-    assert.equal((await sending(again)).items.length, 2, 'nothing is lost when a send is refused');
-    const close = run('ghosttiesPoint.next()');
-    await run('ghosttiesPoint.sent(null)');
-    assert.deepEqual(await sending(close), { type: 'close' });
+    assert.deepEqual(app.picks[1].dials[2], { name: 'Corners', property: 'border-radius', step: 1, from: 10, to: 22, low: 0, high: 26 });
+    assert.equal((await classed('pin')).length, 2);
     await run('ghosttiesPoint.end()');
     assert.equal(await styleOf('.save', 'border-radius'), '10px');
     assert.match(await inPage('document.querySelector(".save").getAttribute("style")'), /^opacity: 0.99;?$/, 'exactly as the page had it');
@@ -205,181 +209,114 @@ const tests = {
     assert.equal(await inPage('document.querySelector("[data-ghostties]").shadowRoot'), null);
     await clickOn('nav a');
     assert.equal(await inPage('location.pathname'), '/trails/ridge-loop', 'a link that is picked is not followed');
-    const note = (await classed('note'))[0].box;
-    await click(note.left + 40, note.top + 18);
-    await key('k', 75);
+    await clickOn('h1');
+    const [pin] = await classed('pin');
+    await click(pin.box.left + 11, pin.box.top + 11);
+    assert.equal(app.heard.at(-1).type, 'pressed');
     assert.deepEqual(await inPage('seen'), []);
     await run('ghosttiesPoint.end()');
     await clickOn('h1');
     assert.deepEqual(await inPage('seen'), ['pointerdown', 'click'], 'and has its clicks back after');
   },
 
-  async 'record: the page works, what is done is written down, then it is sent'() {
+  async 'a page cannot pick'() {
     await open();
-    await clickOn('.save');
-    const heard = [];
-    const listen = async () => { for (;;) { const m = await run('ghosttiesPoint.next()'); heard.push(m); if (['send', 'close'].includes(m.type)) return m; } };
-    const last = listen();
-    await press('Record');
-    await shoot('5-recording');
-    await inPage('(() => { const i = document.createElement("input"); i.type = "password"; i.className = "secret"; i.setAttribute("aria-label", "Password"); document.querySelector(".body").replaceWith(i); const e = document.createElement("div"); e.contentEditable = "true"; e.className = "edit"; e.textContent = "private words"; i.after(e); })()');
-    await clickOn('.save');
-    assert.deepEqual(await inPage('seen'), ['pointerdown', 'click'], 'the page gets its clicks');
-    await clickOn('.secret');
-    await type('hunter2');
-    await key('Enter', 13);
-    await clickOn('.edit');
-    await type('more');
-    await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 100, y: 200, deltaX: 0, deltaY: 10 });
-    await inPage('scrollTo(0, 0); history.pushState({}, "", "/trails/other")');
-    await wait(1100);
-    const stop = (await drawn((n) => n.tag === 'button' && n.words.startsWith('Stop 0:0'))).filter((n) => n.box);
-    assert.equal(stop.length, 1);
-    await press(stop[0].words);
-    const moments = heard.filter((m) => m.type === 'moment');
-    const told = ({ did, tag, text, selector, key, path }) => [did, ...(tag ? [tag, text || selector] : []), key, path].filter(Boolean).join(' ');
-    assert.deepEqual(moments.map(told), [
-      'tap button Save offline', 'tap input Password', 'type input Password', 'press Enter', 'tap div div.edit', 'type div div.edit', 'scroll', 'go /trails/other',
-    ]);
-    assert.ok(!JSON.stringify(heard).match(/hunter|private words/), 'nothing typed is passed on');
-    assert.ok(moments.every((m) => m.at >= 0 && m.at <= 5));
-    assert.deepEqual(heard.slice(0, 2).map((m) => m.type), ['items', 'record']);
-    await type('The save button flashes.');
-    await shoot('6-recorded');
-    await press('Send 1 + clip ⏎');
-    const sent = await last;
-    assert.equal(sent.clip.note, 'The save button flashes.');
-    assert.ok(sent.clip.seconds >= 1);
-    assert.equal(sent.items.length, 1);
-  },
-
-  async 'a recording goes on at the next page with what was picked'() {
-    await open({ elapsed: 12.4, kept: [{ tag: 'h1', text: 'Ridge loop', selector: 'h1', note: '', edits: [] }] });
-    const { at, ...moment } = await sending(run('ghosttiesPoint.next()'));
-    assert.ok(at >= 12.4 && at < 12.6);
-    assert.deepEqual({ type: moment.type, at: 12.4, did: moment.did, path: moment.path }, { type: 'moment', at: 12.4, did: 'go', path: '/trails/ridge-loop' });
-    await press('Stop 0:12');
-    assert.deepEqual(await sending(run('ghosttiesPoint.next()')), { type: 'cut', seconds: 12 });
-    await key('Escape', 27);
-    await clickOn('.save');
-    assert.equal((await classed('pin'))[0].words, '2');
-    await press('Send 2 + clip ⏎');
-    assert.deepEqual((await sending(run('ghosttiesPoint.next()'))).items.map((i) => i.tag), ['h1', 'button']);
-  },
-
-  async 'a clip can be sent on its own, or dropped'() {
-    await open();
-    await press('Record');
-    await press('Stop 0:00');
-    await press('Remove');
-    assert.equal((await classed('card')).length, 0);
-    const types = [];
-    for (let i = 0; i < 3; i++) types.push((await run('ghosttiesPoint.next()')).type);
-    assert.deepEqual(types, ['record', 'cut', 'drop']);
-    await press('Record');
-    await press('Stop 0:00');
-    await press('Send clip ⏎');
-  },
-
-  async 'a finished clip and notes from another page are still there'() {
-    const kept = [{ tag: 'h1', text: 'Home', selector: '#gone', page: `${origin}/`, note: 'Smaller', edits: [] }];
-    await open({ kept, clip: { seconds: 7, note: 'It flashes' } });
-    await press('Send 1 + clip ⏎');
-    const sent = await sending(run('ghosttiesPoint.next()'));
-    assert.deepEqual(sent.clip, { seconds: 7, note: 'It flashes' });
-    assert.equal(sent.items[0].note, 'Smaller');
-    await run('ghosttiesPoint.sent("No agent is listening")');
-    await press('Remove');
-    await press('Send clip ⏎');
-    assert.deepEqual((await sending(run('ghosttiesPoint.next()'))).items, []);
-  },
-
-  async 'a page cannot pick, write or send'() {
-    await open();
-    await clickOn('h1');
     await inPage(`(() => {
       const host = document.querySelector('[data-ghostties]');
       for (const target of [host, window, document]) {
-        for (const key of ['Enter', 'Escape']) target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+        target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
         target.dispatchEvent(new MouseEvent('click', { clientX: 60, clientY: 240, bubbles: true }));
       }
     })()`);
-    await wait(60);
-    assert.equal((await classed('card')).length, 1);
-    assert.equal((await classed('pin')).length, 1);
-    assert.equal((await run('ghosttiesPoint.next()')).type, 'items');
-    const heard = await Promise.race([run('ghosttiesPoint.next()'), wait(200)]);
-    assert.equal(heard, undefined);
+    await wait(100);
+    assert.deepEqual(app.heard.map((m) => m.type), ['place']);
   },
 
-  async 'a page cannot type in the note or hear what is typed'() {
+  async 'where the page is, is said when it changes'() {
     await open();
-    await inPage('window.attack = true');
-    await clickOn('h1');
-    await type('mine');
-    await key('ArrowLeft', 37);
-    await key('Enter', 13);
-    assert.equal((await sending(run('ghosttiesPoint.next()'))).items[0].note, 'mine');
-    assert.deepEqual(await inPage('heard'), []);
-    assert.equal(await inPage('window.length'), 0, 'nor find the frame it is in');
+    await inPage('history.pushState({}, "", "/trails/other")');
+    await wait(700);
+    assert.deepEqual(said('place').map((m) => m.url), [`${origin}/trails/ridge-loop`, `${origin}/trails/other`]);
+  },
+
+  async 'what the user typed is never an element’s words'() {
+    await open();
+    await inPage('(() => { const box = document.createElement("div"); box.className = "composer"; box.style.padding = "20px"; const e = document.createElement("div"); e.contentEditable = "true"; e.textContent = "my secret"; box.append(e); document.querySelector(".body").replaceWith(box); })()');
+    const [left, top] = await inPage('(() => { const b = document.querySelector(".composer").getBoundingClientRect(); return [b.left, b.top]; })()');
+    await click(left + 60, top + 8);
+    await click(left + 60, top + 28);
+    assert.deepEqual(app.picks.map((pick) => pick.text), ['', '']);
+    assert.equal(app.picks[0].selector, 'div.composer');
   },
 
   async 'after a reload, everything picked is back'() {
-    const kept = [
-      { tag: 'button', text: 'Save offline', selector: 'button.save', page: `${origin}/trails/ridge-loop`, note: 'Rounder', edits: [{ name: 'corners', property: 'border-radius', from: 10, to: 22 }] },
-      { tag: 'h1', text: 'Home', selector: 'h1', page: `${origin}/`, note: 'Smaller', edits: [] },
-    ];
-    await open({ kept });
+    await open();
+    await clickOn('h1');
+    await clickOn('.save');
+    await turn('Corners', 22);
+    const { picks } = app;
+    picks[0].page = `${origin}/`;
+    await cdp('Page.reload');
+    await loaded();
+    await point(picks);
     assert.equal(await styleOf('.save', 'border-radius'), '22px');
-    const [pin] = await classed('pin');
-    assert.equal(pin.words, '2', 'after the one from another page');
-    await press('2');
-    assert.equal((await classed('dial')).find((d) => d.words.startsWith('Corners')).words, 'Corners22');
-    await press('Send 2 ⏎');
-    const { items } = await sending(run('ghosttiesPoint.next()'));
-    assert.deepEqual(items.map((i) => [i.text, i.note]), [['Home', 'Smaller'], ['Save offline', 'Rounder']]);
+    const pins = await classed('pin');
+    assert.deepEqual(pins.map((pin) => pin.words), ['2'], 'the first is on another page');
+    await click(pins[0].box.left + 11, pins[0].box.top + 11);
+    assert.equal(app.selected, picks[1].id);
   },
 
   async 'the page keeps its own changes to a turned element'() {
     await open();
     await clickOn('.save');
-    await turn('Corners', 0.9);
+    await turn('Corners', 24);
     await inPage('document.querySelector(".save").style.transform = "translateX(3px)"');
-    await turn('Corners', 0.5);
+    await turn('Corners', 13);
     await run('ghosttiesPoint.end()');
     assert.match(await inPage('document.querySelector(".save").getAttribute("style")'), /^opacity: 0.99; transform: translateX\(3px\);?$/);
+  },
+
+  async 'a style that uses a variable comes back whole'() {
+    await open();
+    await inPage('(() => { document.documentElement.style.setProperty("--r", "10px"); document.querySelector(".save").style.cssText = "border-radius: var(--r); padding: var(--r)"; })()');
+    await clickOn('.save');
+    await turn('Corners', 24);
+    await turn('Padding', 16);
+    assert.equal(await styleOf('.save', 'padding-top'), '16px');
+    await run('ghosttiesPoint.end()');
+    assert.match(await inPage('document.querySelector(".save").getAttribute("style")'), /^border-radius: var\(--r\); padding: var\(--r\);?$/);
+  },
+
+  async 'a form whose fields are named like its properties is no trouble'() {
+    await open();
+    await inPage('(() => { const f = document.createElement("form"); f.style.padding = "12px"; for (const name of ["style", "id", "children"]) { const i = document.createElement("input"); i.name = name; i.type = "hidden"; f.append(i); } document.querySelector(".body").replaceWith(f); f.append("Search"); })()');
+    await clickOn('form');
+    assert.equal(app.picks[0]?.tag, 'form');
+    await turn(app.picks[0].dials[0].name, 18);
+    await run('ghosttiesPoint.end()');
+    assert.match(await inPage('document.querySelector("form").getAttribute("style")'), /^padding: 12px;?$/);
+    assert.equal(await inPage('document.querySelector("[data-ghostties]")'), null);
   },
 
   async 'a pin does not jump to another page’s element'() {
     await open();
     await clickOn('h1');
-    await turn('Size', 0.9);
+    await turn('Size', 32);
     await inPage('(() => { history.pushState({}, "", "/trails/other"); const h = document.createElement("h1"); h.textContent = "Other trail"; document.querySelector("h1").replaceWith(h); })()');
-    await wait(100);
+    await wait(700);
     assert.equal(await styleOf('h1', 'font-size'), '24px');
     assert.equal((await classed('pin')).length, 0);
   },
 
   async 'things in a modal dialog can be picked'() {
     await open();
+    await clickOn('h1');
     await inPage('(() => { const d = document.createElement("dialog"); const b = document.createElement("button"); b.className = "sure"; b.textContent = "Sure 👩‍🚀"; b.onclick = () => seen.push("pressed"); d.append(b); document.body.append(d); d.showModal(); })()');
     await wait(100);
     await clickOn('.sure');
     assert.deepEqual(await inPage('seen'), []);
-    const next = run('ghosttiesPoint.next()');
-    await key('Enter', 13);
-    assert.equal((await sending(next)).items[0].text, 'Sure 👩‍🚀');
-  },
-
-  async 'Enter twice sends once'() {
-    await open();
-    await clickOn('h1');
-    await key('Enter', 13);
-    await key('Enter', 13);
-    assert.equal((await sending(run('ghosttiesPoint.next()'))).type, 'send');
-    await run('ghosttiesPoint.sent(null)');
-    await key('Enter', 13);
-    assert.deepEqual(await run('ghosttiesPoint.next()'), { type: 'close' });
+    assert.equal(app.picks[1].text, 'Sure 👩‍🚀');
+    assert.equal((await classed('pin')).length, 2);
   },
 
   async 'names written by people stay in the path, generated ones don’t'() {
@@ -390,52 +327,47 @@ const tests = {
       await open();
       await inPage(`document.querySelector('.save').className = ${JSON.stringify(name)}`);
       await clickOn('.ask button');
-      const next = run('ghosttiesPoint.next()');
-      await key('Enter', 13);
-      assert.equal((await sending(next)).items[0].selector.includes(name), kept, name);
+      assert.equal(app.picks[0].selector.includes(name), kept, name);
     }
   },
 
-  async 'escape puts the card away, then stops'() {
+  async 'escape is the app’s to act on'() {
     await open();
     await clickOn('h1');
-    assert.equal((await classed('card')).length, 1);
     await key('Escape', 27);
-    assert.equal((await classed('card')).length, 0);
+    assert.equal(app.heard.at(-1).type, 'escape');
     assert.equal((await classed('pin')).length, 1, 'the pin stays');
-    const next = run('ghosttiesPoint.next()');
-    await key('Escape', 27);
-    assert.deepEqual(await sending(next), { type: 'close' });
+    assert.equal((await classed('ring')).length, 0);
   },
 
-  async 'double-click puts a dial back, and Remove puts back the element'() {
+  async 'taking one off puts back its element'() {
     await open();
     await clickOn('.ask b');
     await clickOn('.save');
-    await turn('Corners', 0.9);
-    const row = (await classed('dial')).find((d) => d.words.startsWith('Corners')).box;
-    await click(row.left + 200, (row.top + row.bottom) / 2, 2);
-    assert.equal(await styleOf('.save', 'border-radius'), '10px');
-    await turn('Text', 0.9);
-    await press('Remove');
+    await turn('Corners', 24);
+    await turn('Text', 20);
+    app.picks.pop();
+    app.selected = app.picks[0].id;
+    await show();
     assert.equal(await styleOf('.save', 'font-size'), '14px');
+    assert.equal(await styleOf('.save', 'border-radius'), '10px');
     assert.equal((await classed('pin')).length, 1);
   },
 
   async 'an element a dev server swaps out keeps its pin and its changes'() {
     await open();
     await clickOn('.save');
-    await turn('Corners', 0.9);
-    const turned = await styleOf('.save', 'border-radius');
-    await inPage('(() => { const old = document.querySelector(".save"); const copy = old.cloneNode(true); copy.setAttribute("style", "opacity: 0.5"); old.replaceWith(copy); })()');
+    await turn('Corners', 24);
+    await inPage('(() => { const old = window.old = document.querySelector(".save"); const copy = old.cloneNode(true); copy.setAttribute("style", "opacity: 0.5"); old.replaceWith(copy); })()');
     await wait(700);
-    assert.equal(await styleOf('.save', 'border-radius'), turned);
+    assert.equal(await styleOf('.save', 'border-radius'), '24px');
+    assert.match(await inPage('window.old.getAttribute("style")'), /^opacity: 0.99;?$/, 'the page may put the old one back');
     await run('ghosttiesPoint.end()');
     assert.match(await inPage('document.querySelector(".save").getAttribute("style")'), /^opacity: 0.5;?$/);
   },
 
   async 'the wheel still scrolls what is under the pointer'() {
-    await open({}, [342, 900]);
+    await open([342, 900]);
     const [x, y] = await center('.list');
     await mouse('mouseMoved', x, y, { button: 'none' });
     await mouse('mouseWheel', x, y, { button: 'none', deltaX: 0, deltaY: 80 });
@@ -443,35 +375,57 @@ const tests = {
     assert.ok(await inPage('document.querySelector(".list").scrollTop') > 0);
   },
 
-  async 'the card stays off what was picked'() {
-    // At 400 high there is no room for both, only for the card.
-    for (const size of [[342, 560], [342, 400], [900, 620]]) {
-      for (const selector of ['nav a', '.save', '.body']) {
-        await open({}, size);
-        await clickOn(selector);
-        const card = (await classed('card'))[0].box;
-        assert.ok(card.left >= 0 && card.top >= 0 && card.right <= size[0] && card.bottom <= size[1], `${selector} at ${size}: the card is on screen`);
-        if (size[1] === 400) continue;
-        const box = await inPage(`(({ left, top, right, bottom }) => ({ left, top, right, bottom }))(document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect())`);
-        const clear = card.top >= box.bottom || card.bottom <= box.top || card.left >= box.right || card.right <= box.left;
-        assert.ok(clear, `${selector} at ${size}: ${JSON.stringify({ card, box })}`);
-      }
-    }
+  async 'which half it is in is said, so the card can go in the other'() {
+    await open();
+    await clickOn('nav a');
+    await clickOn('.body');
+    assert.deepEqual(said('picked').map((m) => m.low), [false, true]);
+  },
+
+  async 'recording: the page works, and what is done is said'() {
+    await open();
+    await clickOn('.save');
+    app.recording = true;
+    app.selected = null;
+    await show();
+    await wait(60);
+    assert.equal((await classed('pin')).length, 0);
+    await inPage('(() => { const i = document.createElement("input"); i.type = "password"; i.className = "secret"; i.setAttribute("aria-label", "Password"); document.querySelector(".body").replaceWith(i); const w = document.createElement("div"); w.className = "composer"; w.style.padding = "12px"; const e = document.createElement("div"); e.contentEditable = "true"; e.className = "edit"; e.textContent = "private words"; w.append(e); i.after(w); })()');
+    await clickOn('.save');
+    await clickOn('.save');
+    assert.deepEqual(await inPage('seen'), ['pointerdown', 'click', 'pointerdown', 'click'], 'the page gets its clicks');
+    await clickOn('.secret');
+    await type('hunter2');
+    await key('Enter', 13);
+    await clickOn('.edit');
+    await type('more');
+    const [left, top] = await inPage('(() => { const b = document.querySelector(".composer").getBoundingClientRect(); return [b.left, b.top]; })()');
+    await click(left + 40, top + 4);
+    await key('Escape', 27);
+    await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 100, y: 200, deltaX: 0, deltaY: 10 });
+    await wait(60);
+    await inPage('scrollTo(0, 0)');
+    await wait(60);
+    assert.deepEqual(said('moment').map(({ did, tag, text, selector, key: pressed }) => [did, ...(tag ? [tag, text || selector] : []), pressed].filter(Boolean).join(' ')), [
+      'tap button Save offline', 'tap button Save offline', 'tap input Password', 'type input Password', 'press Enter', 'tap div div.edit', 'type div div.edit', 'tap div div.composer', 'press Escape', 'scroll',
+    ]);
+    assert.ok(!JSON.stringify(app.heard).match(/hunter|private words/), 'nothing typed is passed on');
+    app.recording = false;
+    await show();
+    await wait(60);
+    assert.equal((await classed('pin')).length, 1);
+    await clickOn('h1');
+    assert.equal(app.picks.length, 2, 'back to pointing');
+    assert.equal((await inPage('seen')).length, 10);
   },
 
   async 'a page that leaves drops the call'() {
     await open();
-    const next = run('ghosttiesPoint.next()').then(() => 'answered', () => 'dropped');
+    const left = app;
     await cdp('Page.reload');
-    assert.equal(await Promise.race([next, wait(5000).then(() => 'nothing')]), 'dropped');
-  },
-
-  async 'dark, wide, copying'() {
-    await open({ dark: true, copies: true }, [900, 620]);
-    await clickOn('.save');
-    await turn('Corners', 0.6);
-    await shoot('4-dark-wide');
-    assert.ok((await drawn((n) => n.words === 'Copy 1' && n.tag === 'button')).length);
+    await loaded();
+    await wait(200);
+    assert.equal(left.left, true);
   },
 };
 

@@ -224,11 +224,13 @@ final class TerminalSessionHost {
         liveTree(for: sessionId)?.map(\.id).count ?? 0
     }
 
-    /// The session's panes that Claude is running in the foreground of, by
+    /// The session's panes with a Claude at its prompt in the foreground, by
     /// their processes and not by what was last reported.
     private func agentPanes(of sessionId: UUID) -> [Ghostty.SurfaceView] {
         liveTree(for: sessionId)?.filter { pane in
-            pane.surfaceModel?.foregroundPID.map(SmartPaste.isClaudeInForeground(group:)) ?? false
+            pane.surfaceModel?.foregroundPID
+                .flatMap(SmartPaste.claudeInForeground(ofGroup:))
+                .map(SmartPaste.readsKeys(pid:)) ?? false
         } ?? []
     }
 

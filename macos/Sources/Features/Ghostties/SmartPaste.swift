@@ -71,16 +71,32 @@ enum SmartPaste {
         return isClaudeProcess(executablePath: path, arguments: arguments(of: pid))
     }
 
-    /// Whether Claude is running in the foreground of a terminal whose
-    /// foreground process group is `group` (`Ghostty.Surface.foregroundPID`).
+    /// The Claude running in the foreground of a terminal whose foreground
+    /// process group is `group` (`Ghostty.Surface.foregroundPID`), if one is.
     /// The group's leader is not always Claude: a thread Ghostties launched
     /// is led by `login`, with Claude further down in the same group. A shell
     /// left behind by a Claude that ended makes a group of its own.
-    static func isClaudeInForeground(group: Int) -> Bool {
-        if isClaudeProcess(pid: group) { return true }
+    static func claudeInForeground(ofGroup group: Int) -> Int? {
+        if isClaudeProcess(pid: group) { return group }
         var pids = [pid_t](repeating: 0, count: 256)
         let count = proc_listpgrppids(pid_t(group), &pids, Int32(pids.count * MemoryLayout<pid_t>.stride))
-        return pids.prefix(max(0, min(Int(count), pids.count))).contains { $0 > 0 && isClaudeProcess(pid: Int($0)) }
+        return pids.prefix(max(0, min(Int(count), pids.count))).map(Int.init).first { $0 > 0 && isClaudeProcess(pid: $0) }
+    }
+
+    /// Whether `pid`'s terminal gives it each key as it is pressed, as an
+    /// agent with a prompt has it do. One that only prints (`claude -p`,
+    /// `claude update`) leaves whole lines waiting there, and the shell runs
+    /// them once it is done.
+    static func readsKeys(pid: Int) -> Bool {
+        var info = proc_bsdinfo()
+        let size = Int32(MemoryLayout<proc_bsdinfo>.stride)
+        guard proc_pidinfo(pid_t(pid), PROC_PIDTBSDINFO, 0, &info, size) == size,
+              let name = devname(dev_t(bitPattern: info.e_tdev), S_IFCHR) else { return false }
+        let terminal = open("/dev/" + String(cString: name), O_RDONLY | O_NOCTTY | O_NONBLOCK)
+        guard terminal >= 0 else { return false }
+        defer { close(terminal) }
+        var modes = termios()
+        return tcgetattr(terminal, &modes) == 0 && modes.c_lflag & tcflag_t(ICANON) == 0
     }
 
     static func isClaudeProcess(executablePath: String, arguments: [String]) -> Bool {
