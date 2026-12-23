@@ -28,7 +28,7 @@ struct PointCard: View {
                     }
                 } else {
                     HStack(spacing: Space.s8) {
-                        Text(session.picks.isEmpty ? "Click anything on the page" : "Click another, or a number to change it")
+                        Text(session.picks.isEmpty ? "Click anything on the page" : "Click another")
                             .typeRamp(.body)
                             .foregroundStyle(theme.inkSecondaryColor)
                             .lineLimit(1)
@@ -43,7 +43,12 @@ struct PointCard: View {
             .frame(width: Self.width)
             .background(Color(theme.canvas), in: shape)
             .overlay { shape.stroke(theme.ink(.composerRow), lineWidth: 1) }
-            .shadow(color: Color(theme.shadow).opacity(WorkspaceLayout.canvasShadowOpacity), radius: WorkspaceLayout.canvasShadowRadius)
+            // DESIGN.md section 4: a card that floats free. The page under it can be any colour.
+            .shadow(
+                color: Color.black.opacity(WorkspaceLayout.composerModalShadowOpacity),
+                radius: WorkspaceLayout.composerModalShadowRadius,
+                y: WorkspaceLayout.composerModalShadowYOffset
+            )
             .onExitCommand { session.escape() }
             .accessibilityElement(children: .contain)
             .accessibilityLabel("What to change on the page")
@@ -67,6 +72,7 @@ struct PointCard: View {
             Spacer(minLength: 0)
             Button("Remove") { session.remove() }
                 .buttonStyle(PointButtonStyle(theme: theme))
+                .disabled(session.phase != .open)
         }
     }
 
@@ -77,11 +83,13 @@ struct PointCard: View {
             }
         }
         .clipShape(RoundedRectangle(cornerRadius: Radius.r8, style: .continuous))
+        .disabled(session.phase != .open)
+        .opacity(session.phase == .open ? 1 : 0.5)
     }
 
     private func note(_ pick: PointPick, _ session: PointSession) -> some View {
         PointNoteField(
-            text: pick.note, asks: session.asks,
+            text: pick.note, isOpen: session.phase == .open, asks: session.asks, hint: theme.inkSecondary,
             onChange: { session.write($0) }, onReturn: { session.send() }, onEscape: { session.escape() }
         )
         .frame(height: 20)
@@ -190,8 +198,12 @@ private struct PointNoteField: NSViewRepresentable {
     static let longest = 280
 
     let text: String
+    /// Whether it can still be changed.
+    let isOpen: Bool
     /// Takes the keys whenever this has gone up.
     let asks: Int
+    /// The colour of "Add a note": the system's own is too faint here.
+    let hint: NSColor
     let onChange: (String) -> Void
     let onReturn: () -> Void
     let onEscape: () -> Void
@@ -200,7 +212,6 @@ private struct PointNoteField: NSViewRepresentable {
 
     func makeNSView(context: Context) -> NSTextField {
         let field = NSTextField(string: text)
-        field.placeholderString = "Add a note"
         field.setAccessibilityLabel("Note for the agent")
         field.font = TypeRole.body.nsFont()
         field.isBordered = false
@@ -218,6 +229,9 @@ private struct PointNoteField: NSViewRepresentable {
         let coordinator = context.coordinator
         coordinator.parent = self
         if field.stringValue != text { field.stringValue = text }
+        field.placeholderAttributedString = NSAttributedString(
+            string: "Add a note", attributes: [.font: TypeRole.body.nsFont(), .foregroundColor: hint]
+        )
         guard coordinator.asks != asks else { return }
         coordinator.asks = asks
         // Not in the middle of an update, and only once it is in the window.
@@ -237,6 +251,8 @@ private struct PointNoteField: NSViewRepresentable {
 
         func controlTextDidChange(_ notification: Notification) {
             guard let field = notification.object as? NSTextField else { return }
+            // It has gone, though the field keeps the keys: Return puts the card away.
+            guard parent.isOpen else { return field.stringValue = parent.text }
             if field.stringValue.count > PointNoteField.longest {
                 field.stringValue = String(field.stringValue.prefix(PointNoteField.longest))
             }
