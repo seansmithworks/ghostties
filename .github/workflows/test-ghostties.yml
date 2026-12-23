@@ -10,10 +10,11 @@
 #     (`build-for-testing`). App-hosted test *execution* is deferred: the
 #     XCTest host hangs on headless runners (see the macos-app job).
 #
-# Runs on GitHub's Intel Macs and compiles for Apple silicon. From 2026-12-02
-# to 2026-12-23, 83 of these runs failed only because GitHub had no Apple
-# silicon Mac free: a job that waits about 15 minutes is dropped, and the run
-# reads as failed with no code run. macos-26-intel got one 17 times of 17.
+# Both run in one job, so a run needs one Mac. It is an Intel one compiling for
+# Apple silicon. From 2026-12-02 to 2026-12-23, 83 runs failed only because
+# GitHub had no Mac for them: a job nobody picks up is dropped after 15 minutes
+# and the run reads as failed, with no code run. On 2026-12-23 macos-26-intel
+# picked up 19 jobs of 22, the Apple silicon labels about one in five.
 #
 # GhosttyKit.xcframework comes from source via Zig (gitignored — not committed
 # to the repo), and is reused until something Zig builds from changes. Signing /
@@ -22,9 +23,10 @@
 
 name: Test (Ghostties fork)
 
-# Every pull request runs this, drafts and stacked ones too. A push to a branch
-# does not run it as well: that was the same commit twice. Check a branch with
-# no pull request by hand: Actions, this workflow, Run workflow.
+# Every pull request runs this, drafts and stacked ones too, except one with a
+# merge conflict: GitHub starts nothing until that is resolved. A push to a
+# branch does not run it as well; that took two Macs for each commit. Check a
+# branch by hand with Actions, this workflow, Run workflow.
 on:
   push:
     branches:
@@ -39,33 +41,50 @@ on:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # On main a run finishes, so what it built is kept for the pull requests.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+permissions:
+  contents: read
 
 jobs:
   # ---------------------------------------------------------------------------
-  # Swift Package — GhosttiesCore + gt + ghostties-mcp
+  # No Mac free: end the run as cancelled, just before GitHub would drop the job
+  # and call it failed. Cancelled is not a pass, so run it again later. This job
+  # never runs the repo's code, since it can cancel runs. A pull request from a
+  # fork has no such right and keeps GitHub's own behavior.
   # ---------------------------------------------------------------------------
-  swift-package:
-    name: Swift Package (cli/)
-    # Skip on the upstream repo; upstream test.yml covers upstream code.
-    if: github.repository != 'ghostty-org/ghostty'
-    runs-on: macos-26-intel
+  no-mac:
+    name: Cancel if no Mac is free
+    # Compared by name: this repo is itself a fork, so `head.repo.fork` is always true.
+    if: >-
+      github.repository != 'ghostty-org/ghostty' &&
+      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
     timeout-minutes: 20
+    permissions:
+      actions: write
     steps:
-      - uses: actions/checkout@v4
-
-      # The same Xcode as the release build.
-      - uses: maxim-lobanov/setup-xcode@v1
-        with:
-          xcode-version: "26.3"
-
-      - name: swift --version
-        run: swift --version
-
-      - name: swift test
-        working-directory: cli
-        # Not --parallel: that hung on an Intel Mac (run 51248829228).
-        run: swift test
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: repos/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          while :; do
+            if (( SECONDS > 1080 )); then echo "No answer from GitHub; leaving the run alone."; exit 0; fi
+            # The job's state, and how many seconds ago it was created. Nothing
+            # is cancelled on a failed lookup.
+            read -r state age < <(gh api "$RUN/attempts/$ATTEMPT/jobs" --jq '
+              .jobs[] | select(.name | startswith("macOS App"))
+              | "\(.status) \(now - (.created_at | fromdate) | floor)"') || state=unknown
+            case "$state" in
+              in_progress | completed) echo "A Mac picked it up."; exit 0 ;;
+              queued) if (( age >= 860 )); then break; fi ;;
+            esac
+            sleep 15
+          done
+          echo "::notice::GitHub had no Mac free, so no code ran. Run this again later."
+          gh api -X POST "$RUN/cancel"
 
   # ---------------------------------------------------------------------------
   # macOS App — Ghostties Xcode project tests
@@ -75,11 +94,12 @@ jobs:
     if: github.repository != 'ghostty-org/ghostty'
     # The visual pass opens the app, which an Intel Mac can't do.
     runs-on: ${{ inputs.visual_pass && 'macos-15' || 'macos-26-intel' }}
-    # About 15 minutes with GhosttyKit from the cache, 45 without.
-    timeout-minutes: 75
+    # About half an hour with GhosttyKit from the cache, over an hour without.
+    timeout-minutes: 110
     env:
       ZIG_VERSION: 0.17.1 # build.zig.zon requires 0.17
       XCODE_VERSION: "26.3" # the same Xcode as the release build
+      KIT_FLAGS: -Demit-macos-app=false # part of the cache key below
     steps:
       - uses: actions/checkout@v4
 
@@ -90,11 +110,18 @@ jobs:
       - name: Xcode version
         run: xcodebuild -version
 
+      # GhosttiesCore, gt and ghostties-mcp: the logic tests, first because they
+      # take minutes. Not --parallel: that hung on macos-15-intel (run
+      # 51248829228), cause unknown.
+      - name: swift test (cli/)
+        working-directory: cli
+        run: swift test
+
       # GhosttyKit.xcframework is gitignored, so it is built here, which takes
       # an Intel Mac about 27 minutes. Everything tracked goes into the key
       # except the folders `zig build` does not read, so a new folder means a
-      # rebuild, never a stale kit. A reused kit reports the commit it was
-      # built from as its version.
+      # rebuild. A reused kit reports the commit it was built from as its
+      # version.
       - name: What GhosttyKit is built from
         id: kit-key
         run: |
@@ -103,7 +130,7 @@ jobs:
             ':(exclude)macos' ':(exclude)cli' ':(exclude)docs' ':(exclude)web' \
             ':(exclude)scripts' ':(exclude).github' ':(exclude).ghostties' \
             ':(exclude,glob)*.md' | shasum -a 256 | cut -d' ' -f1)
-          echo "key=ghosttykit-$RUNNER_OS-$RUNNER_ARCH-zig$ZIG_VERSION-xcode$XCODE_VERSION-$hash" >> "$GITHUB_OUTPUT"
+          echo "key=ghosttykit-$RUNNER_OS-$RUNNER_ARCH-zig$ZIG_VERSION-xcode$XCODE_VERSION$KIT_FLAGS-$hash" >> "$GITHUB_OUTPUT"
 
       - name: GhosttyKit from the cache
         id: kit
@@ -124,7 +151,7 @@ jobs:
       # links against.
       - name: Build GhosttyKit.xcframework
         if: steps.kit.outputs.cache-hit != 'true'
-        run: zig build -Demit-macos-app=false
+        run: zig build $KIT_FLAGS
 
       # Saved here, not at the end, so a compile error below keeps the kit.
       - name: Keep GhosttyKit for the next run
@@ -175,7 +202,7 @@ jobs:
       # resolve the headless-runner connection hang. Rather than burn CI on a
       # GUI-launch hang, we build the app AND every test bundle here — which
       # catches compile-level regressions in both app and test code — while the
-      # `swift-package` job above runs the real pure-Swift logic suites
+      # `swift test` step above runs the real pure-Swift logic suites
       # (GhosttiesCore + ghostties-mcp) that don't need an app host. Local
       # Cmd+U remains the gate for app-hosted test *execution*. Re-enabling
       # `xcodebuild test` here is deferred until the headless host-launch hang

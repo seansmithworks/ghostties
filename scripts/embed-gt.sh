@@ -33,8 +33,9 @@ fi
 
 echo "=== embed-gt.sh: building gt ==="
 cd "${CLI_DIR}"
-env -i "${SWIFT_ENV[@]}" /usr/bin/swift build -c release --product gt >&2
-BIN_DIR="$(env -i "${SWIFT_ENV[@]}" /usr/bin/swift build -c release --show-bin-path)"
+# arm64 like the app, also when an Intel Mac builds it (CI).
+env -i "${SWIFT_ENV[@]}" /usr/bin/swift build -c release --arch arm64 --product gt >&2
+BIN_DIR="$(env -i "${SWIFT_ENV[@]}" /usr/bin/swift build -c release --arch arm64 --show-bin-path)"
 
 if [[ ! -x "${BIN_DIR}/gt" ]]; then
     echo "error: gt was not built at ${BIN_DIR}/gt"

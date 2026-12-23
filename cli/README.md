@@ -117,7 +117,7 @@ swift test --filter GhosttiesMCPTests    # JSON-RPC protocol + the MCP tool hand
 
 `GhosttiesCoreTests/CrossSurfaceCoherenceTests.swift` asserts that task files written by this CLI (and the MCP server) match the exact frontmatter schema the macOS sidebar's `TaskFixtureParser` reads. If that test fails, do not commit. The three-surface architecture has drifted.
 
-CI runs both test targets and compiles the macOS app on every pull request and every push to `main`. See `.github/workflows/test-ghostties.yml`.
+CI runs both test targets and compiles the macOS app on pull requests and on pushes to `main`. See `.github/workflows/test-ghostties.yml`.
 
 ## File format
 
