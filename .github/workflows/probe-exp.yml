@@ -1,0 +1,16 @@
+# PROBE ONLY, never for merge
+name: Probe (text field)
+on:
+  push:
+    branches: ["claude/ci-probe-exp"]
+permissions:
+  contents: read
+jobs:
+  t:
+    strategy: { fail-fast: false, matrix: { mac: [macos-26-intel, macos-15-intel] } }
+    runs-on: ${{ matrix.mac }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with: { sparse-checkout: extra }
+      - run: swiftc -swift-version 5 -o /tmp/e extra/exp/main.swift 2>&1 | grep -v warning | head -30; /tmp/e
