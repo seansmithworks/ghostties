@@ -378,17 +378,17 @@ struct LocalContentServerLifetimeTests {
         let coordinator = SessionCoordinator()
         let id = UUID()
         let server = runningServer()
-        coordinator.localContentServers[id] = [server]
+        coordinator.browsers.contentServers[id] = [server]
         #expect(server.isRunning)
         coordinator.clearRuntime(id: id)
         #expect(!server.isRunning)
-        #expect(coordinator.localContentServers[id] == nil)
+        #expect(coordinator.browsers.contentServers[id] == nil)
     }
 
     @Test func aDeallocatedCoordinatorStopsItsServers() {
         let server = runningServer()
         var coordinator: SessionCoordinator? = SessionCoordinator()
-        coordinator?.localContentServers[UUID()] = [server]
+        coordinator?.browsers.contentServers[UUID()] = [server]
         coordinator = nil
         #expect(!server.isRunning)
     }

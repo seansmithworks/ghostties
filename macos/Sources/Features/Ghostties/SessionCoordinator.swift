@@ -10,8 +10,7 @@ import OSLog
 /// A session is the agent's work, not a terminal. The work is described by
 /// `SessionActivity`; what the user sees of it is a view. The terminal view is
 /// `TerminalSessionHost`, which owns every Ghostty surface, so no terminal
-/// type appears in this file. A browser is the other view a session can have
-/// (`browserManagers`).
+/// type appears in this file. The browser view is `BrowserSessionHost`, its twin.
 ///
 /// Sessions work like **vertical tabs**: only one is visible at a time, and
 /// selecting another in the sidebar switches the canvas to it. Background
@@ -138,13 +137,16 @@ final class SessionCoordinator: ObservableObject {
         session.resume != nil ? .resume : .fresh
     }
 
-    /// Browser tab managers for browser-kind sessions. A session has either a
-    /// terminal (`terminals`) OR a browser here, never both.
-    private(set) var browserManagers: [UUID: BrowserTabManager] = [:]
+    /// The browser view of this window's sessions. A session has either a
+    /// terminal OR a browser of its own; a terminal's browser belongs to a
+    /// session paired with it (`pairedBrowserByTerminal`).
+    let browsers = BrowserSessionHost()
+
+    var browserManagers: [UUID: BrowserTabManager] { browsers.managers }
 
     /// Every session ID that has ever had a live surface (terminal tree or
     /// browser manager) during this process's lifetime. Inserted into wherever
-    /// a terminal or a `browserManagers` entry is first established; never
+    /// a terminal or a browser is first established; never
     /// removed — not on close, not on `clearRuntime`, not on surface teardown.
     /// In-memory only, never persisted to `workspace.json`: it resets naturally
     /// on relaunch, which is the desired semantics. Distinguishes a
@@ -158,9 +160,6 @@ final class SessionCoordinator: ObservableObject {
     /// `CodexHookConfirmation` for why in-memory is sufficient (the hint is
     /// only meaningful for a session actively launching this run).
     private var codexSessionLaunchTimes: [UUID: Date] = [:]
-
-    /// Bridges CEF callbacks to the browser UI. Keyed by session ID.
-    private var browserBridges: [UUID: BrowserSessionBridge] = [:]
 
     /// Per-window runtime status. Views should prefer `WorkspaceStore.shared.globalStatuses`
     /// for cross-window visibility; this local copy is kept for backward compatibility.
@@ -639,32 +638,18 @@ final class SessionCoordinator: ObservableObject {
         activate: Bool = true,
         route: BrowserEntryRoute
     ) -> Bool {
-        CEFBridgeManager.initializeIfNeeded()
-        guard CEFBridgeManager.isInitialized else { return false }
+        guard browsers.startIfNeeded() else { return false }
 
-        let manager = BrowserTabManager()
-        let tab = manager.createTab(url: startURL)
-
-        let browserView = CEFBrowserView(frame: NSRect(x: 0, y: 0, width: 800, height: 600),
-                                         url: tab.url)
-        manager.registerBrowserView(browserView, for: tab.id)
-
-        let bridge = BrowserSessionBridge(
-            sessionId: session.id,
-            tabManager: manager
-        )
-        browserView.delegate = bridge
-        bridge.onCloseRequested = { [weak self] tabId in
+        let manager = browsers.make(url: startURL, for: session.id) { [weak self] tabId in
             self?.closeBrowserTab(sessionId: session.id, tabId: tabId)
         }
-        browserBridges[session.id] = bridge
 
         if activate {
             terminals.snapshotActiveTree()
             noteTerminalBehindBrowser()
         }
 
-        browserManagers[session.id] = manager
+        browsers.adopt(manager, for: session.id)
         sessionIdsStartedThisLaunch.insert(session.id)
         setStatus(.running, for: session.id)
         if activate {
@@ -731,7 +716,7 @@ final class SessionCoordinator: ObservableObject {
             server?.stop()
             return false
         }
-        if let server { localContentServers[session.id] = [server] }
+        if let server { browsers.contentServers[session.id] = [server] }
         return true
     }
 
@@ -751,19 +736,10 @@ final class SessionCoordinator: ObservableObject {
         #endif
     }
 
-    /// Opens a new tab in `manager`'s browser and makes it the active one
-    /// (unless `select` is false: a Cmd-clicked link's background tab).
-    /// Every new-tab entry point (Cmd+T in the browser, the tab bar's +) goes
-    /// through here, so a tab always has a page view behind it.
+    /// Opens a new tab in `manager`'s browser (`BrowserSessionHost.addTab`).
     @discardableResult
     func addBrowserTab(to manager: BrowserTabManager, url: String = "about:blank", select: Bool = true) -> BrowserTabManager.Tab? {
-        guard let bridge = bridge(for: manager) else { return nil }
-        let tab = manager.createTab(url: url)
-        let view = CEFBrowserView(frame: NSRect(x: 0, y: 0, width: 800, height: 600), url: url)
-        view.delegate = bridge
-        manager.registerBrowserView(view, for: tab.id)
-        if select { manager.switchTab(id: tab.id) }
-        return tab
+        browsers.addTab(to: manager, url: url, select: select)
     }
 
     /// A browser tab closed from outside the app (an agent, or the page
@@ -789,12 +765,6 @@ final class SessionCoordinator: ObservableObject {
     func ownsTerminalSession(_ id: UUID) -> Bool {
         terminals.trees[id] != nil
     }
-
-    /// Folders being served to agent-opened browsers (`gt browser open
-    /// <path>`, a clicked file), by browser session. Runtime only. Each lives
-    /// as long as its browser, since any of its tabs (or their history) may
-    /// still show it, and is stopped when the browser session closes.
-    var localContentServers: [UUID: [LocalContentServer]] = [:]
 
     /// The browser `gt browser open` just opened or navigated.
     struct AgentBrowserOpened {
@@ -843,7 +813,7 @@ final class SessionCoordinator: ObservableObject {
             case .failure(let refusal): return .failed(.json(403, ["error": refusal.message]))
             }
             let root = plan.root.resolvingSymlinksInPath().standardizedFileURL
-            if let running = pairedBrowserByTerminal[sessionId].flatMap({ localContentServers[$0] })?.first(where: { $0.root == root }) {
+            if let running = pairedBrowserByTerminal[sessionId].flatMap({ browsers.contentServers[$0] })?.first(where: { $0.root == root }) {
                 url = running.url(for: plan.entry)
             } else {
                 let candidate = LocalContentServer(root: plan.root)
@@ -899,7 +869,7 @@ final class SessionCoordinator: ObservableObject {
             NSLog("[BrowserAgent] opened browser session %@ for terminal %@", session.id.uuidString, sessionId.uuidString)
         }
         syncBrowserPanelToActiveSession()
-        if let server { localContentServers[browserId, default: []].append(server) }
+        if let server { browsers.contentServers[browserId, default: []].append(server) }
         let shownName = sessionStore.sessions.first(where: { $0.id == browserId })?.name ?? AgentTemplate.browser.name
         return .opened(AgentBrowserOpened(
             manager: manager, browserId: browserId, name: shownName,
@@ -1004,8 +974,8 @@ final class SessionCoordinator: ObservableObject {
         else {
             return .json(504, ["error": "the browser did not report its DevTools target"])
         }
-        if let browserId = browserManagers.first(where: { $0.value === manager })?.key {
-            devToolsTargetByBrowser[browserId] = targetId
+        if let browserId = browsers.sessionId(of: manager) {
+            browsers.devToolsTargets[browserId] = targetId
         }
         return .json(200, [
             "endpoint": endpoint,
@@ -1022,7 +992,7 @@ final class SessionCoordinator: ObservableObject {
 
     /// Returns the bridge for a given browser tab manager, if one exists.
     func bridge(for manager: BrowserTabManager) -> BrowserSessionBridge? {
-        browserBridges.values.first { $0.tabManager === manager }
+        browsers.bridge(for: manager)
     }
 
     /// Show the given browser manager's content in the workspace container,
@@ -1032,12 +1002,12 @@ final class SessionCoordinator: ObservableObject {
     }
 
     private func showBrowserInContainer(_ manager: BrowserTabManager, presentation: BrowserPresentation) {
-        shownBrowserSessionId = browserManagers.first { $0.value === manager }?.key
+        shownBrowserSessionId = browsers.sessionId(of: manager)
         shownBrowserPresentation = presentation
         guard let container = containerView as? WorkspaceViewContainer else { return }
         container.showBrowserContent(
             manager,
-            bridge: browserBridges.values.first { $0.tabManager === manager },
+            bridge: browsers.bridge(for: manager),
             presentation: presentation
         )
     }
@@ -1084,10 +1054,6 @@ final class SessionCoordinator: ObservableObject {
     @Published private(set) var pairedBrowserByTerminal: [UUID: UUID] = [:]
 
     #if DEBUG
-    /// Browser session -> its page's DevTools target id, as `gt browser
-    /// open` reported it. Runtime only, like the pairing.
-    private var devToolsTargetByBrowser: [UUID: String] = [:]
-
     /// DevTools targets an agent is attached to through the gateway right
     /// now (`BrowserAgentAttachments.drivenTargets`).
     @Published private(set) var agentAttachedTargets: Set<String> = []
@@ -1102,7 +1068,7 @@ final class SessionCoordinator: ObservableObject {
     /// while a gateway client is attached to the browser's page. Nil when no
     /// client is attached, or the browser has no paired terminal to name.
     func agentDriver(ofBrowser browserId: UUID) -> AgentSession? {
-        guard let target = devToolsTargetByBrowser[browserId], agentAttachedTargets.contains(target),
+        guard let target = browsers.devToolsTargets[browserId], agentAttachedTargets.contains(target),
               let terminal = pairedBrowserByTerminal.first(where: { $0.value == browserId })?.key
         else { return nil }
         return sessionStore.sessions.first { $0.id == terminal }
@@ -1415,17 +1381,13 @@ final class SessionCoordinator: ObservableObject {
     /// Close a session's surface tree. All processes in the tree are terminated.
     func closeSession(id: UUID) {
         // Browser session path.
-        if let manager = browserManagers[id] {
+        if isSessionBrowser(id) {
             let closingProjectId = sessionRecordStore.sessions.first { $0.id == id }?.projectId
-            manager.closeAllTabs()
-            browserManagers.removeValue(forKey: id)
-            browserBridges.removeValue(forKey: id)
+            browsers.close(id)
             let pairedTerminal = PairedBrowserRows.rowId(for: id, pairedBrowsers: pairedBrowserByTerminal)
             pairedBrowserByTerminal = pairedBrowserByTerminal.filter { $0.value != id }
-            localContentServers.removeValue(forKey: id)?.forEach { $0.stop() }
             setStatus(.killed, for: id)
             #if DEBUG
-            devToolsTargetByBrowser.removeValue(forKey: id)
             NSLog("[BrowserAgent] closed browser session %@", id.uuidString)
             #endif
             if activeSessionId == id {
@@ -1555,9 +1517,7 @@ final class SessionCoordinator: ObservableObject {
     func clearRuntime(id: UUID) {
         sessionPopover.model.forget(id)
         terminals.remove(id)
-        browserManagers.removeValue(forKey: id)
-        browserBridges.removeValue(forKey: id)
-        localContentServers.removeValue(forKey: id)?.forEach { $0.stop() }
+        browsers.forget(id)
         statuses.removeValue(forKey: id)
         outputSubscriptions.removeValue(forKey: id)
         activities.removeValue(forKey: id)
@@ -2389,7 +2349,7 @@ final class SessionCoordinator: ObservableObject {
         // SessionCoordinator is always deallocated on the main thread (UI object),
         // so assumeIsolated is safe here.
         MainActor.assumeIsolated {
-            for server in localContentServers.values.joined() { server.stop() }
+            browsers.stopContentServers()
             for id in statuses.keys {
                 sessionStore.removeSessionStatus(id: id)
                 sessionStore.removeIndicatorState(id: id)
@@ -2535,7 +2495,7 @@ final class SessionCoordinator: ObservableObject {
     func seedBrowserSessionForTesting(id: UUID) {
         let manager = BrowserTabManager()
         manager.createTab(url: "about:blank")
-        browserManagers[id] = manager
+        browsers.adopt(manager, for: id)
         sessionIdsStartedThisLaunch.insert(id)
         statuses[id] = .running
     }
@@ -2549,7 +2509,7 @@ final class SessionCoordinator: ObservableObject {
     /// Test-only: records `target` as `browser`'s DevTools target id, as
     /// `gt browser open` would. Never used in production.
     func seedDevToolsTargetForTesting(browser: UUID, target: String) {
-        devToolsTargetByBrowser[browser] = target
+        browsers.devToolsTargets[browser] = target
     }
 
     /// Test-only: seed a "live" session (running + producing recent output)
