@@ -42,9 +42,9 @@ public final class PointSession {
     /// Whether what was picked is in the lower half of the page, where the
     /// card would be.
     public private(set) var isLow = false
-    /// Goes up each time the note should get the keys: straight after
-    /// pointing at something, you say what about it.
-    public private(set) var asks = 0
+    /// Whether the note should get the keys, until it has them: straight
+    /// after pointing at something, you say what about it.
+    public private(set) var wantsKeys = false
 
     public var selected: PointPick? { picks.first { $0.id == selectedID } }
     public var canSend: Bool { phase == .open && !picks.isEmpty && place != nil }
@@ -95,9 +95,12 @@ public final class PointSession {
     public func select(_ id: PointPick.ID?) {
         guard phase == .open else { return }
         selectedID = id
-        if selected != nil { asks += 1 }
+        wantsKeys = selected != nil
         changed()
     }
+
+    /// The note has the keys. Whoever takes them from it keeps them.
+    public func tookKeys() { wantsKeys = false }
 
     public func write(_ note: String) {
         change { $0.note = note }
