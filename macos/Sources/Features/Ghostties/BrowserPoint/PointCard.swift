@@ -246,7 +246,10 @@ private struct PointNoteField: NSViewRepresentable {
         func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
             switch selector {
             // Held down, it would also press what comes after Send.
-            case #selector(NSResponder.insertNewline(_:)): if NSApp.currentEvent?.isARepeat != true { parent.onReturn() }
+            case #selector(NSResponder.insertNewline(_:)):
+                // Only a key event can be asked, and VoiceOver sends Return without one.
+                let key = NSApp.currentEvent.flatMap { $0.type == .keyDown ? $0 : nil }
+                if key?.isARepeat != true { parent.onReturn() }
             case #selector(NSResponder.cancelOperation(_:)): parent.onEscape()
             default: return false
             }
