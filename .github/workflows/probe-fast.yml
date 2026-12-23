@@ -1,0 +1,96 @@
+# PROBE ONLY, never for merge: the app on the Macs GitHub has free (Intel).
+name: Probe (compile only)
+on:
+  push:
+    branches: ["claude/ci-probe-fast"]
+permissions:
+  contents: read
+jobs:
+  fast:
+    name: Compile only
+    if: github.repository != 'ghostty-org/ghostty'
+    # Pinned to macos-15 (not macos-latest): the macos-latest image moved to
+    # macOS 26 / Xcode 26.6, whose SDK Zig 0.15.2 cannot link against —
+    # `zig build` fails with undefined libSystem symbols (compiler_rt + the
+    # Zig build runner) when producing GhosttyKit.xcframework. macos-15's
+    # Xcode/SDK is within Zig 0.15.2's supported range. Revisit when the
+    # pinned Zig version gains macOS 26 SDK support.
+    runs-on: macos-26-intel
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: "26.3"
+
+      - name: Xcode version
+        run: xcodebuild -version
+
+      # The app's Swift and Objective-C++ need the library's header, and
+      # only linking needs the library itself.
+      - name: A kit with only headers
+        run: |
+          mkdir -p /tmp/kit/h && cp include/ghostty.h include/module.modulemap /tmp/kit/h/
+          echo 'void ghostties_no_kit(void) {}' > /tmp/kit/n.c
+          for a in arm64 x86_64; do clang -arch $a -mmacosx-version-min=13.0 -c /tmp/kit/n.c -o /tmp/kit/$a.o; ar rcs /tmp/kit/$a.a /tmp/kit/$a.o; done
+          lipo -create /tmp/kit/arm64.a /tmp/kit/x86_64.a -output /tmp/kit/libghostty.a
+          xcodebuild -create-xcframework -library /tmp/kit/libghostty.a -headers /tmp/kit/h -output macos/GhosttyKit.xcframework
+          mkdir -p zig-out/share/{ghostty,terminfo,man,locale,bash-completion,fish,zsh,vim,nvim,bat}
+      # CEF (Chromium Embedded Framework) for the embedded browser feature.
+      # ~700MB unpacked. Cache aggressively — the version doesn't change often.
+      # Bump the cache key suffix when scripts/download-cef.sh changes (its
+      # version-resolution logic).
+      - name: Cache CEF
+        id: cache-cef
+        uses: actions/cache@v4
+        with:
+          path: |
+            vendor/cef
+            vendor/cef-build
+          key: cef-${{ runner.os }}-${{ hashFiles('scripts/download-cef.sh', 'scripts/build-cef-wrapper.sh') }}-v1
+
+      - name: Download CEF
+        if: steps.cache-cef.outputs.cache-hit != 'true'
+        run: bash scripts/download-cef.sh
+
+      - name: Build CEF wrapper
+        if: steps.cache-cef.outputs.cache-hit != 'true'
+        run: bash scripts/build-cef-wrapper.sh
+
+      - name: Clear stale SwiftPM artifact cache (runner image ships a conflicting Sparkle artifact)
+        run: rm -rf ~/Library/Caches/org.swift.swiftpm/artifacts
+
+      # Pin arm64 — GhosttyKit.xcframework is arm64-only. Without this the
+      # Xcode CLI will try to build universal and fail on linker misses.
+      # (Xcode GUI masks this by defaulting ONLY_ACTIVE_ARCH=NO for Debug.)
+      #
+      # We compile-verify with `build-for-testing`, not `test`. Running the
+      # app-hosted `GhosttyTests` requires launching `Ghostties Dev.app` as the
+      # XCTest host, and that host reliably hangs ~6 min on headless GitHub
+      # runners — "test runner hung before establishing connection" — then
+      # times out (exit 65). The three-layer XCTest short-circuit
+      # (main.swift skips `ghostty_cli_try_action`, AppDelegate's
+      # `ghostty` / `updateController` are `lazy`, and both launch hooks return
+      # early when `XCTestConfigurationFilePath` is set) makes the host launch
+      # fast *locally* (Cmd+U / `xcodebuild test` runs in seconds) but does not
+      # resolve the headless-runner connection hang. Rather than burn CI on a
+      # GUI-launch hang, we build the app AND every test bundle here — which
+      # catches compile-level regressions in both app and test code — while the
+      # `swift-package` job above runs the real pure-Swift logic suites
+      # (GhosttiesCore + ghostties-mcp) that don't need an app host. Local
+      # Cmd+U remains the gate for app-hosted test *execution*. Re-enabling
+      # `xcodebuild test` here is deferred until the headless host-launch hang
+      # is solved (e.g. a non-app-hosted logic test bundle).
+      - name: Compile
+        working-directory: macos
+        run: |
+          xcodebuild build-for-testing -scheme Ghostties -configuration Debug \
+            -destination 'generic/platform=macOS' -derivedDataPath build \
+            -IDEBuildingContinueBuildingAfterErrors=YES \
+            ONLY_ACTIVE_ARCH=NO ARCHS=arm64 GHOSTTIES_DEV_BUNDLE_SUFFIX=.capture \
+            -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO > /tmp/build.log 2>&1
+          echo "exit $?"
+          grep -E "(error|fatal error):" /tmp/build.log | sort -u | head -60
+          echo "--- warnings here"; grep -E "warning:" /tmp/build.log | grep -E "Point|CEFBrowserView|SessionCanvas|SmartPaste|SessionHost" | sort -u | head -30
+          echo "--- last"; tail -30 /tmp/build.log
