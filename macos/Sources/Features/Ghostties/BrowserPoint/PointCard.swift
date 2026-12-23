@@ -148,7 +148,7 @@ struct PointCard: View {
     private func send(_ session: PointSession) -> some View {
         Button(sendLabel(session)) { session.send() }
             .buttonStyle(PointButtonStyle(theme: theme, isMain: true))
-            .disabled(!session.canSend && session.phase != .sent)
+            .disabled(!session.canSend && session.notice == nil)
     }
 
     private func sendLabel(_ session: PointSession) -> String {

@@ -198,7 +198,7 @@ public final class PointSession {
     /// Sends it all, once. If it went somewhere else, that stays up until
     /// the user has read it, and then this puts it away.
     public func send() {
-        if phase == .sent { return end() }
+        if notice != nil { return end() }
         guard canSend, let place else { return }
         phase = .sending
         changed(onPage: false)
