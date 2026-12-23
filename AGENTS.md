@@ -35,7 +35,7 @@ shipped, or tested here.
   Ghostties terminal, prefix `env -u GHOSTTIES_SESSION_ID -u GHOSTTIES_LAUNCHER`.
   Agents build and launch it for Sean; never hand him steps.
 - **Try a draft without building it**: CI keeps the app each branch build makes for
-  three days. `d=$(mktemp -d) && gh run download <run id> -n ghostties-draft-app -D "$d" && ditto -xk "$d/Ghostties Draft.zip" "$d" && rm "$d/Ghostties Draft.zip" && env -u GHOSTTIES_SESSION_ID -u GHOSTTIES_LAUNCHER open "$d/Ghostties Draft.app"`.
+  three days. `scripts/open-draft-app.sh <run id>` downloads it and opens it.
   It has its own bundle ID, threads and settings (`Ghostties (com.seansmithdesign.ghostties.draft)`),
   so it runs beside the installed app and Dev. Like Dev, it shares the Ghostty config,
   `~/.ghostties` and the Claude hooks. All drafts share its one ID, so quit one before
