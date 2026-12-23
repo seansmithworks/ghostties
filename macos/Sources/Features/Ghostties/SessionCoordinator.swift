@@ -1060,20 +1060,23 @@ final class SessionCoordinator: ObservableObject {
     }
 
     /// Puts `canvas` up for the thread `id`, now if it is selected and when
-    /// it next is otherwise. A browser that takes the whole canvas takes the
-    /// keys; the container hands them back when it leaves.
+    /// it next is otherwise. A browser that takes the whole canvas takes it
+    /// from History too, and takes the keys; the container hands them back
+    /// when it leaves.
     func setCanvas(_ canvas: SessionCanvas, for id: UUID) {
         guard hasPairedBrowser(id) else { return }
         canvases[id] = canvas
         guard id == activeSessionId else { return }
+        if canvas == .browser, isHistoryPresented { isHistoryPresented = false }
         syncBrowserPanelToActiveSession()
         if canvas == .browser {
             (containerView as? WorkspaceViewContainer)?.focusBrowserPage()
         }
     }
 
-    /// Selects the thread `id` with its terminal on the canvas, for "Answer
-    /// in terminal": a browser filling the canvas moves beside it.
+    /// Selects the thread `id` with its terminal on the canvas ("Answer in
+    /// terminal", Cmd+B on a browser of its own): a browser filling the
+    /// thread's canvas moves beside it.
     func focusTerminal(id: UUID) {
         if canvas(for: id) == .browser { canvases[id] = .both }
         focusSession(id: id)
@@ -1222,7 +1225,7 @@ final class SessionCoordinator: ObservableObject {
                 .max { lastActive($0) < lastActive($1) }
             ?? running.max { lastActive($0) < lastActive($1) }
         guard let next else { return false }
-        focusSession(id: next)
+        focusTerminal(id: next)
         return true
     }
 
@@ -1512,6 +1515,13 @@ final class SessionCoordinator: ObservableObject {
         // terminal session stay, even when it was the last session.
         if browserManagers[id] != nil {
             stopSessionWithConfirmation(id: id)
+            return
+        }
+
+        // So does a thread's browser that fills the canvas: Cmd+W never ends
+        // an agent the user can't see.
+        if canvas(for: id) == .browser, !isHistoryPresented, let browserId = pairedBrowserByTerminal[id] {
+            stopSessionWithConfirmation(id: browserId)
             return
         }
 

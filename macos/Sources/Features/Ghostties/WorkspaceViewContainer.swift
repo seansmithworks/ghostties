@@ -1120,7 +1120,10 @@ class WorkspaceViewContainer: NSView {
         guard let window = window else { return }
         // The canvas focus ring follows the keys between the cards.
         firstResponderObservation = window.observe(\.firstResponder, options: [.new]) { [weak self] _, _ in
-            MainActor.assumeIsolated { self?.updateCanvasFocus() }
+            MainActor.assumeIsolated {
+                self?.updateCanvasFocus()
+                self?.keepKeysOutOfCoveredTerminal()
+            }
         }
         // Give the coordinator a reference to this view so it can discover
         // the window controller through the responder chain.
@@ -2111,9 +2114,7 @@ class WorkspaceViewContainer: NSView {
     /// If no browser session exists yet, creates one via the coordinator.
     @objc func toggleBrowser() {
         if let thread = coordinator.activeThreadWithBrowser {
-            // From what is on screen, not what the thread remembers: the
-            // sidebar overlay puts a split away without asking.
-            coordinator.setCanvas(SessionCanvas(browserPresentation).togglingBrowser, for: thread)
+            coordinator.setCanvas(canvasOnScreen.togglingBrowser, for: thread)
         } else if browserPresentation == .fullCanvas {
             // A full-canvas browser is the selected session, so hiding it
             // selects the terminal that takes the canvas: the sidebar row
@@ -2220,7 +2221,26 @@ class WorkspaceViewContainer: NSView {
 
     @objc private func browserToggleFullCanvas() {
         guard let thread = coordinator.activeThreadWithBrowser else { return }
-        coordinator.setCanvas(SessionCanvas(browserPresentation).togglingFullCanvas, for: thread)
+        coordinator.setCanvas(canvasOnScreen.togglingFullCanvas, for: thread)
+    }
+
+    /// What the user can see of the selected thread, which can differ from
+    /// what it remembers: the sidebar overlay puts a split browser away, and
+    /// History covers one that fills the canvas.
+    private var canvasOnScreen: SessionCanvas {
+        browserPresentation == .fullCanvas && !isTerminalCardConcealed ? .terminal : SessionCanvas(browserPresentation)
+    }
+
+    /// A terminal under a full-canvas browser can still ask for the keys: a
+    /// pane that ends or splits moves them to a neighbor. They go back to the
+    /// page, so nobody types into a shell they can't see.
+    private func keepKeysOutOfCoveredTerminal() {
+        guard isTerminalCardConcealed, keyHolder == .terminalCard else { return }
+        // Next turn: this one is still inside the first-responder change.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.isTerminalCardConcealed, self.keyHolder == .terminalCard else { return }
+            self.window?.makeFirstResponder(self._activeBrowserManager?.activeBrowserView)
+        }
     }
 
     /// Gives the keys to the page on the canvas.
@@ -2711,7 +2731,12 @@ class WorkspaceViewContainer: NSView {
         bridge: BrowserSessionBridge?,
         presentation: BrowserPresentation
     ) {
-        embedBrowserInPanel(manager)
+        // Already there: moving it on the canvas must not rebuild the page's
+        // place in the panel, or drop an address being typed.
+        let page = manager.activeBrowserView
+        if _activeBrowserManager !== manager || page == nil || page?.superview !== browserPanelView.contentArea {
+            embedBrowserInPanel(manager)
+        }
         #if DEBUG
         refreshBrowserDrivenBy()
         #endif

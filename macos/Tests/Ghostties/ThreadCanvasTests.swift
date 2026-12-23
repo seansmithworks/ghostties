@@ -251,4 +251,84 @@ final class ThreadCanvasTests: XCTestCase {
         coordinator.setCanvas(.terminal, for: race.id)
         XCTAssertTrue(window.firstResponder === surface)
     }
+
+    func testATerminalUnderItsBrowserNeverKeepsTheKeys() async {
+        let race = terminal("reconnect race"), page = browser("Browser 1")
+        let (container, coordinator, window) = host([race, page], pairs: [(race, page)])
+        let surface = KeyView(frame: NSRect(x: 0, y: 0, width: 50, height: 50))
+        container.terminalCardForTesting.addSubview(surface)
+        coordinator.focusSession(id: race.id)
+        coordinator.setCanvas(.browser, for: race.id)
+
+        // What a split pane that exits does.
+        window.makeFirstResponder(surface)
+        await Task.yield()
+        await withCheckedContinuation { done in DispatchQueue.main.async { done.resume() } }
+
+        XCTAssertFalse(window.firstResponder === surface)
+    }
+
+    // MARK: History has the canvas
+
+    func testFillingTheCanvasTakesItFromHistory() {
+        let race = terminal("reconnect race"), page = browser("Browser 1")
+        let (container, coordinator, _) = host([race, page], pairs: [(race, page)])
+        coordinator.focusSession(id: race.id)
+        coordinator.presentHistory()
+
+        coordinator.setCanvas(.browser, for: race.id)
+
+        XCTAssertFalse(coordinator.isHistoryPresented)
+        XCTAssertEqual(container.browserPresentation, .fullCanvas)
+    }
+
+    func testToggleBrowserUnderHistoryBringsTheBrowserUpBesideIt() async {
+        let race = terminal("reconnect race"), page = browser("Browser 1")
+        let (container, coordinator, _) = host([race, page], pairs: [(race, page)])
+        coordinator.focusSession(id: race.id)
+        coordinator.setCanvas(.browser, for: race.id)
+        coordinator.presentHistory()
+        await withCheckedContinuation { done in DispatchQueue.main.async { done.resume() } }
+
+        container.toggleBrowser()
+
+        XCTAssertTrue(coordinator.isHistoryPresented)
+        XCTAssertEqual(container.browserPresentation, .split, "nobody could see it, so Cmd+B shows it")
+    }
+
+    // MARK: Cmd+W
+
+    func testClosingACanvasFillingBrowserLeavesItsAgentRunning() {
+        let race = terminal("reconnect race"), page = browser("Browser 1")
+        let coordinator = makeCoordinator([race, page], pairs: [(race, page)])
+        var asked: [String] = []
+        coordinator.confirmCloseOverrideForTesting = { message, _, proceed in
+            asked.append(message)
+            proceed()
+        }
+        coordinator.focusSession(id: race.id)
+        coordinator.setCanvas(.browser, for: race.id)
+
+        coordinator.closeCurrentSessionWithConfirmation()
+
+        XCTAssertEqual(asked, ["Close browser?"])
+        XCTAssertFalse(coordinator.isSessionBrowser(page.id))
+        XCTAssertTrue(coordinator.ownsTerminalSession(race.id))
+        XCTAssertEqual(coordinator.activeSessionId, race.id)
+        XCTAssertNil(coordinator.shownBrowserPresentation, "the terminal has the canvas")
+    }
+
+    func testCmdBOnABrowserOfItsOwnShowsATerminal() {
+        let race = terminal("reconnect race"), page = browser("Browser 1")
+        let alone = browser("Browser 2", made: .fullCanvas)
+        let coordinator = makeCoordinator([race, page, alone], pairs: [(race, page)])
+        coordinator.focusSession(id: race.id)
+        coordinator.setCanvas(.browser, for: race.id)
+        coordinator.focusSession(id: alone.id)
+
+        XCTAssertTrue(coordinator.selectTerminalBehindActiveBrowser())
+
+        XCTAssertEqual(coordinator.activeSessionId, race.id)
+        XCTAssertEqual(coordinator.shownBrowserPresentation, .split, "not one browser for another")
+    }
 }
