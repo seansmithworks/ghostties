@@ -177,8 +177,10 @@ jobs:
 
       # The app this job just built, to try a draft without building it on the
       # Mac. Anyone signed in to GitHub can download it (the repo is public).
+      # Never from a fork: it would be a stranger's app under this name.
       - name: Package the app to try
-        if: github.ref != 'refs/heads/main'
+        id: draft-app
+        if: github.ref != 'refs/heads/main' && !github.event.pull_request.head.repo.fork
         env:
           LABEL: ${{ github.head_ref || github.ref_name }}
         run: >-
@@ -187,7 +189,7 @@ jobs:
           "$RUNNER_TEMP/Ghostties Draft.zip" "$LABEL"
 
       - name: Keep it for three days
-        if: github.ref != 'refs/heads/main'
+        if: steps.draft-app.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: ghostties-draft-app

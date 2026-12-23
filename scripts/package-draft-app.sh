@@ -7,6 +7,8 @@
 # Build it with GHOSTTIES_DEV_BUNDLE_SUFFIX=.draft: its own bundle ID, so it
 # runs beside the installed app and Dev, and WorkspacePersistence gives it its
 # own folder. (Never a suffix ending in `.dev`; see scripts/build-capture.sh.)
+# What Dev shares with the installed app it shares too: the Ghostty config,
+# ~/.ghostties (tasks, the Claude hook script) and Claude's own settings.
 #
 # Signed ad hoc, with no certificate and no secret, so it is NOT notarized:
 # downloaded in a browser, macOS stops it until System Settings > Privacy &
@@ -52,6 +54,8 @@ find "$APP/Contents/MacOS" -type f -perm +111 -exec strip -S {} \; 2>/dev/null
 
 # Inside out. embed-cef.sh signed the browser engine and its helpers.
 find "$APP/Contents/MacOS" -type f -perm +111 ! -name ghostty -exec codesign --force --sign - {} \;
+# Xcode leaves Sparkle's headers out, which breaks the signature it came with.
+codesign --force --sign - "$APP/Contents/Frameworks/Sparkle.framework"
 codesign --force --sign - "$APP/Contents/PlugIns/DockTilePlugin.plugin"
 codesign --force --sign - --entitlements "$REPO_ROOT/macos/GhosttyDebug.entitlements" "$APP"
 codesign --verify --deep --strict "$APP"
