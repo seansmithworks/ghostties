@@ -13,7 +13,7 @@
 # Both run in one job, so a run needs one Mac. It is an Intel one compiling for
 # Apple silicon. From 2026-12-02 to 2026-12-23, 83 runs failed only because
 # GitHub had no Mac for them: a job nobody picks up is dropped after 15 minutes
-# and the run reads as failed, with no code run. On 2026-12-23 macos-26-intel
+# or more, and the run reads as failed with no code run. On 2026-12-23 macos-26-intel
 # picked up 19 jobs of 22, the Apple silicon labels about one in five.
 #
 # GhosttyKit.xcframework comes from source via Zig (gitignored — not committed
@@ -41,7 +41,8 @@ on:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  # On main a run finishes, so what it built is kept for the pull requests.
+  # On main the next merge waits, so the kit a run builds is kept for the pull
+  # requests. Of several waiting merges GitHub runs only the last.
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
@@ -49,19 +50,20 @@ permissions:
 
 jobs:
   # ---------------------------------------------------------------------------
-  # No Mac free: end the run as cancelled, just before GitHub would drop the job
-  # and call it failed. Cancelled is not a pass, so run it again later. This job
+  # GitHub drops a job no Mac picks up, and calls the run failed. This waits for
+  # that and cancels what is left, so the run ends as cancelled. Cancelled is not
+  # a pass: use Re-run all jobs later ("failed jobs" leaves this one out). It
   # never runs the repo's code, since it can cancel runs. A pull request from a
   # fork has no such right and keeps GitHub's own behavior.
   # ---------------------------------------------------------------------------
   no-mac:
-    name: Cancel if no Mac is free
+    name: Cancel if GitHub has no Mac
     # Compared by name: this repo is itself a fork, so `head.repo.fork` is always true.
     if: >-
       github.repository != 'ghostty-org/ghostty' &&
       (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 70
     permissions:
       actions: write
     steps:
@@ -71,20 +73,22 @@ jobs:
           ATTEMPT: ${{ github.run_attempt }}
         run: |
           while :; do
-            if (( SECONDS > 1080 )); then echo "No answer from GitHub; leaving the run alone."; exit 0; fi
-            # The job's state, and how many seconds ago it was created. Nothing
-            # is cancelled on a failed lookup.
-            read -r state age < <(gh api "$RUN/attempts/$ATTEMPT/jobs" --jq '
+            if (( SECONDS > 3600 )); then echo "Still no news; leaving the run alone."; exit 0; fi
+            # Dropped: ended as cancelled, with no Mac. A failed lookup only waits.
+            read -r state < <(gh api "$RUN/attempts/$ATTEMPT/jobs" --jq '
               .jobs[] | select(.name | startswith("macOS App"))
-              | "\(.status) \(now - (.created_at | fromdate) | floor)"') || state=unknown
+              | if .status != "completed" then .status
+                elif .conclusion == "cancelled" and (.runner_name // "") == "" then "dropped"
+                else "completed" end') || state=unknown
             case "$state" in
-              in_progress | completed) echo "A Mac picked it up."; exit 0 ;;
-              queued) if (( age >= 860 )); then break; fi ;;
+              in_progress | completed) echo "The Mac job ran, or is running."; exit 0 ;;
+              dropped) break ;;
             esac
             sleep 15
           done
-          echo "::notice::GitHub had no Mac free, so no code ran. Run this again later."
+          echo "::notice::GitHub had no Mac, so no code ran. Use Re-run all jobs later."
           gh api -X POST "$RUN/cancel"
+          sleep 120 # so this job ends as cancelled too, and a re-run includes it
 
   # ---------------------------------------------------------------------------
   # macOS App — Ghostties Xcode project tests
