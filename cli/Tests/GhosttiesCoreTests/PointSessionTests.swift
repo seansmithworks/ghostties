@@ -103,7 +103,9 @@ final class PointSessionTests: XCTestCase {
         pick("a", low: true)
         XCTAssertEqual(session.selected?.title, "button “Save”")
         XCTAssertTrue(session.isLow)
-        XCTAssertEqual(session.asks, 1, "the note gets the keys")
+        XCTAssertTrue(session.wantsKeys, "the note gets the keys")
+        session.tookKeys()
+        XCTAssertFalse(session.wantsKeys, "once")
         pick("b")
         XCTAssertEqual(session.picks.map(\.id), ["a", "b"])
         XCTAssertEqual(session.selectedID, "b")
@@ -294,7 +296,7 @@ final class PointSessionTests: XCTestCase {
         pass(1.1)
         session.stop()
         XCTAssertTrue(session.isClipShown)
-        XCTAssertEqual(session.asks, 1)
+        XCTAssertTrue(session.wantsKeys)
         XCTAssertTrue(page.shown?.contains(#""recording":false"#) ?? false)
         let taken = page.pictures
         XCTAssertEqual(taken, 9, "four a second, and the first at once")
@@ -341,7 +343,7 @@ final class PointSessionTests: XCTestCase {
         pass(300)
         XCTAssertFalse(session.isRecording)
         XCTAssertTrue(session.isClipShown)
-        XCTAssertEqual(session.asks, 0, "the user may be typing somewhere")
+        XCTAssertFalse(session.wantsKeys, "the user may be typing somewhere")
         XCTAssertEqual(session.clip?.seconds, 60)
         XCTAssertEqual(page.pictures, 60 + 90, "four a second for 15 seconds, then two")
     }

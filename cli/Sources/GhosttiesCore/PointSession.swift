@@ -45,9 +45,9 @@ public final class PointSession {
     /// Whether what was picked is in the lower half of the page, where the
     /// card would be.
     public private(set) var isLow = false
-    /// Goes up each time the note should get the keys: straight after
-    /// pointing at something, you say what about it.
-    public private(set) var asks = 0
+    /// Whether the note should get the keys, until it has them: straight
+    /// after pointing at something, you say what about it.
+    public private(set) var wantsKeys = false
 
     public var selected: PointPick? { picks.first { $0.id == selectedID } }
     public var isRecording: Bool { recorder.isRunning }
@@ -88,18 +88,18 @@ public final class PointSession {
         deliver: @escaping Delivery,
         onChange: @escaping () -> Void,
         onEnd: @escaping () -> Void,
-        now: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
-        later: @escaping Later = { delay, act in
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { MainActor.assumeIsolated { act() } }
-        }
+        now: (() -> TimeInterval)? = nil,
+        later: Later? = nil
     ) {
         self.page = page
         self.script = script
         self.deliver = deliver
         self.onChange = onChange
         self.onEnd = onEnd
-        self.later = later
-        self.now = now
+        self.later = later ?? { delay, act in
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { MainActor.assumeIsolated { act() } }
+        }
+        self.now = now ?? { ProcessInfo.processInfo.systemUptime }
     }
 
     // MARK: What the user does
@@ -109,9 +109,12 @@ public final class PointSession {
         guard phase == .open, !isRecording else { return }
         selectedID = id
         isClipShown = false
-        if selected != nil { asks += 1 }
+        wantsKeys = selected != nil
         changed()
     }
+
+    /// The note has the keys. Whoever takes them from it keeps them.
+    public func tookKeys() { wantsKeys = false }
 
     public func write(_ note: String) {
         guard isClipShown else { return change { $0.note = note } }
@@ -152,7 +155,7 @@ public final class PointSession {
         guard phase == .open, !isRecording, clip != nil else { return }
         select(nil)
         isClipShown = true
-        asks += 1
+        wantsKeys = true
         onChange()
     }
 

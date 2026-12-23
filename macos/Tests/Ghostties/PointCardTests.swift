@@ -153,6 +153,29 @@ final class PointCardTests: XCTestCase {
         XCTAssertNotNil(editor, "to say what about it")
     }
 
+    /// Its minute is up while the user types somewhere else.
+    func testAClipThatEndsByItselfLeavesTheKeysAlone() {
+        var time = 0.0
+        var waits: [(TimeInterval, @MainActor () -> Void)] = []
+        let elsewhere = NSTextView(frame: NSRect(x: 0, y: 500, width: 100, height: 20))
+        page.addSubview(elsewhere)
+        pointing.start(on: page, copies: false, now: { time }, later: { waits.append((time + $0, $1)) }) { _, _, done in done(nil) }
+        page.say(#"{"type":"place","url":"http://localhost/","width":342}"#)
+        settle()
+        pointing.session?.record()
+        settle()
+        window.makeFirstResponder(elsewhere)
+        while time < 70, !waits.isEmpty {
+            waits.sort { $0.0 < $1.0 }
+            let next = waits.removeFirst()
+            time = max(time, next.0)
+            next.1()
+        }
+        settle()
+        XCTAssertEqual(pointing.session?.isClipShown, true)
+        XCTAssertTrue(window.firstResponder === elsewhere)
+    }
+
     func testAClipIsOnePictureWithEveryFrameInIt() throws {
         let frames = try (0..<6).map { index in
             let picture = try XCTUnwrap(NSBitmapImageRep(

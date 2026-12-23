@@ -106,8 +106,9 @@ struct PointCard: View {
 
     private func note(_ text: String, _ session: PointSession) -> some View {
         PointNoteField(
-            text: text, isOpen: session.phase == .open, asks: session.asks, hint: theme.inkSecondary,
-            onChange: { session.write($0) }, onReturn: { session.send() }, onEscape: { session.escape() }
+            text: text, isOpen: session.phase == .open, wantsKeys: session.wantsKeys, hint: theme.inkSecondary,
+            onChange: { session.write($0) }, onReturn: { session.send() }, onEscape: { session.escape() },
+            onKeys: { session.tookKeys() }
         )
         .frame(height: 20)
         .padding(.horizontal, Space.s12)
@@ -261,13 +262,14 @@ private struct PointNoteField: NSViewRepresentable {
     let text: String
     /// Whether it can still be changed.
     let isOpen: Bool
-    /// Takes the keys whenever this has gone up.
-    let asks: Int
+    /// Whether it should take the keys. It says when it has.
+    let wantsKeys: Bool
     /// The colour of "Add a note": the system's own is too faint here.
     let hint: NSColor
     let onChange: (String) -> Void
     let onReturn: () -> Void
     let onEscape: () -> Void
+    let onKeys: () -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -293,15 +295,15 @@ private struct PointNoteField: NSViewRepresentable {
         field.placeholderAttributedString = NSAttributedString(
             string: "Add a note", attributes: [.font: TypeRole.body.nsFont(), .foregroundColor: hint]
         )
-        guard coordinator.asks != asks else { return }
-        coordinator.asks = asks
-        field.wantsKeys = true
+        field.onKeys = onKeys
+        field.wantsKeys = wantsKeys
     }
 
     /// Takes the keys once they are asked for and it is in the window, which
     /// can be some turns later.
     final class NoteField: NSTextField {
         var wantsKeys = false { didSet { takeKeys() } }
+        var onKeys: () -> Void = {}
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
@@ -314,6 +316,7 @@ private struct PointNoteField: NSViewRepresentable {
             DispatchQueue.main.async { [weak self] in
                 guard let self, wantsKeys, let window else { return }
                 wantsKeys = false
+                onKeys()
                 window.makeFirstResponder(self)
                 currentEditor()?.selectedRange = NSRange(location: (stringValue as NSString).length, length: 0)
             }
@@ -323,7 +326,6 @@ private struct PointNoteField: NSViewRepresentable {
     @MainActor
     final class Coordinator: NSObject, NSTextFieldDelegate {
         var parent: PointNoteField
-        var asks: Int?
 
         init(_ parent: PointNoteField) { self.parent = parent }
 
