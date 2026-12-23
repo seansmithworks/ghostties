@@ -23,21 +23,46 @@ public struct PointNote: Equatable, Sendable, Decodable {
         public var selector: String
         public var note: String
         public var edits: [Edit]
+        /// The address it was picked at.
+        public var page: String?
 
-        public init(tag: String, text: String, selector: String, note: String = "", edits: [Edit] = []) {
-            (self.tag, self.text, self.selector, self.note, self.edits) = (tag, text, selector, note, edits)
+        public init(tag: String, text: String, selector: String, note: String = "", edits: [Edit] = [], page: String? = nil) {
+            (self.tag, self.text, self.selector, self.note, self.edits, self.page) = (tag, text, selector, note, edits, page)
         }
     }
 
     /// A recording of what happened on the page.
     public struct Clip: Equatable, Sendable, Decodable {
         public struct Moment: Equatable, Sendable, Decodable {
+            public enum Deed: String, Sendable, Decodable { case tap, type, scroll, press, go }
+
             /// Seconds in.
             public var at: Double
-            /// "tap button “Save offline”".
-            public var what: String
+            public var did: Deed
+            /// What was tapped or typed in.
+            public var tag: String?
+            public var text: String?
+            public var selector: String?
+            /// Which key was pressed: a named one, never a letter.
+            public var key: String?
+            /// Where the page went.
+            public var path: String?
 
-            public init(at: Double, what: String) { (self.at, self.what) = (at, what) }
+            public init(at: Double, did: Deed, tag: String? = nil, text: String? = nil, selector: String? = nil, key: String? = nil, path: String? = nil) {
+                (self.at, self.did, self.tag, self.text) = (at, did, tag, text)
+                (self.selector, self.key, self.path) = (selector, key, path)
+            }
+
+            var line: String {
+                let element = PointNote.name(tag: tag ?? "", text: text ?? "", selector: selector ?? "", brief: true)
+                switch did {
+                case .tap: return "tap \(element)"
+                case .type: return "type in \(element)"
+                case .scroll: return "scroll"
+                case .press: return "press \(PointNote.quoted(key ?? "", 20))"
+                case .go: return "go to (\(PointNote.quoted(path ?? "", 200)))"
+                }
+            }
         }
 
         public var seconds: Double
@@ -80,9 +105,8 @@ public struct PointNote: Equatable, Sendable, Decodable {
     public func message(pictures: String? = nil) -> String {
         var lines: [String] = []
         for (index, item) in items.enumerated() {
-            let tag = Self.quoted(item.tag, 40)
-            let name = item.text.isEmpty ? tag : "\(tag) “\(Self.quoted(item.text, 60))”"
-            lines.append("\(index + 1) \(name) (\(Self.quoted(item.selector, 200)))")
+            lines.append("\(index + 1) \(Self.name(tag: item.tag, text: item.text, selector: item.selector))")
+            if let page = item.page, page != url { lines.append("    on (\(Self.quoted(page, 300)))") }
             let note = Self.plain(item.note, 280)
             for edit in item.edits {
                 lines.append("    \(Self.plain(edit.name, 40)) \(Self.number(edit.from)) → \(Self.number(edit.to))")
@@ -91,12 +115,13 @@ public struct PointNote: Equatable, Sendable, Decodable {
             if note.isEmpty, item.edits.isEmpty { lines.append("    look at this") }
         }
         if let clip {
-            lines.append("▶ clip \(Self.clock(clip.seconds))" + (pictures.map { ", pictures in order: \(Self.plain($0, 1000))" } ?? ""))
-            for moment in clip.moments.prefix(Self.mostMoments) {
-                lines.append("    \(Self.clock(moment.at)) \(Self.plain(moment.what, 300))")
-            }
-            if clip.moments.count > Self.mostMoments {
-                lines.append("    and \(clip.moments.count - Self.mostMoments) more")
+            lines.append("▶ clip \(Self.clock(clip.seconds)), " + (pictures.map { "pictures in order: \(Self.plain($0, 1000))" } ?? "no pictures"))
+            // The end matters as much as the start: that is where it broke.
+            let more = clip.moments.count - Self.mostMoments
+            for (index, moment) in clip.moments.enumerated() {
+                if more > 0, index == Self.mostMoments / 2 { lines.append("    and \(more) more") }
+                if more > 0, (Self.mostMoments / 2..<Self.mostMoments / 2 + more).contains(index) { continue }
+                lines.append("    \(Self.clock(moment.at)) \(moment.line)")
             }
             let note = Self.plain(clip.note, 280)
             if !note.isEmpty { lines.append("    \(note)") }
@@ -106,6 +131,15 @@ public struct PointNote: Equatable, Sendable, Decodable {
     }
 
     private static let mostMoments = 20
+
+    /// An element as the agent is told of it, all of it the page's words.
+    /// `brief` leaves out the way to it when it has words to go by.
+    fileprivate static func name(tag: String, text: String, selector: String, brief: Bool = false) -> String {
+        let place = "(\(quoted(selector, 200)))"
+        if text.isEmpty { return "\(quoted(tag, 40)) \(place)" }
+        let named = "\(quoted(tag, 40)) “\(quoted(text, 60))”"
+        return brief ? named : "\(named) \(place)"
+    }
 
     static func clock(_ seconds: Double) -> String {
         let whole = Int(min(max(seconds, 0), 3599))
@@ -118,7 +152,7 @@ public struct PointNote: Equatable, Sendable, Decodable {
 
     /// The page's own words: `plain`, and unable to end the quotes around
     /// them.
-    static func quoted(_ text: String, _ limit: Int) -> String {
+    fileprivate static func quoted(_ text: String, _ limit: Int) -> String {
         plain(text, limit).replacingOccurrences(of: "“", with: "\"").replacingOccurrences(of: "”", with: "\"")
     }
 

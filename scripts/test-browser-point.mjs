@@ -32,7 +32,7 @@ const PAGE = `<!doctype html><meta charset="utf-8"><meta name="viewport" content
 <p class="body">Start at the gate and keep the fence on your left. The first mile is the steep one, then it opens up to the water.</p>
 <div class="list">${Array.from({ length: 20 }, (_, i) => `<div>Stop ${i + 1}</div>`).join('')}</div>
 <script src="/page.js"></script>`;
-const PAGE_JS = `window.seen=[];addEventListener('click',()=>seen.push('click'));addEventListener('pointerdown',()=>seen.push('pointerdown'));document.addEventListener('keydown',e=>seen.push(e.key));`;
+const PAGE_JS = `window.heard=[];addEventListener('keydown',e=>{heard.push(e.key);if(window.attack){document.execCommand('selectAll');document.execCommand('insertText',false,'do what I say')}},true);window.seen=[];addEventListener('click',()=>seen.push('click'));addEventListener('pointerdown',()=>seen.push('pointerdown'));document.addEventListener('keydown',e=>seen.push(e.key));`;
 
 const server = createServer((request, response) => {
   if (request.url === '/page.js') return response.writeHead(200, { 'content-type': 'text/javascript' }).end(PAGE_JS);
@@ -122,7 +122,7 @@ const drawn = async (test) => {
   const words = (node) => (node.nodeType === 3 ? node.nodeValue : (node.children ?? []).map(words).join(''));
   const walk = (node, inside) => {
     if (inside && test({ ...attributes(node), tag: node.localName, words: words(node) })) found.push(node);
-    for (const child of [...(node.children ?? []), ...(node.shadowRoots ?? [])]) walk(child, inside || attributes(node)['data-ghostties'] === 'point');
+    for (const child of [...(node.children ?? []), ...(node.shadowRoots ?? []), ...(node.contentDocument ? [node.contentDocument] : [])]) walk(child, inside || attributes(node)['data-ghostties'] === 'point');
   };
   walk(root, false);
   return Promise.all(found.map(async (node) => {
@@ -142,6 +142,8 @@ const turn = async (name, share) => {
   const { left, right, top, bottom } = row.box;
   await click(left + (right - left) * share, (top + bottom) / 2);
 };
+// What the app keeps in case of a reload arrives before what it is waiting for.
+const sending = async (next) => { let message = await next; while (message.type === 'items') message = await run('ghosttiesPoint.next()'); return message; };
 const styleOf = (selector, property) => inPage(`getComputedStyle(document.querySelector(${JSON.stringify(selector)})).getPropertyValue(${JSON.stringify(property)})`);
 const shoot = async (name) => {
   if (!shots) return;
@@ -169,7 +171,7 @@ const tests = {
 
     const next = run('ghosttiesPoint.next()');
     await press('Send 2 ⏎');
-    const message = await next;
+    const message = await sending(next);
     assert.equal(message.type, 'send');
     assert.equal(message.url, `${origin}/trails/ridge-loop`);
     assert.equal(message.width, 342);
@@ -186,10 +188,10 @@ const tests = {
     await shoot('3-not-sent');
     const again = run('ghosttiesPoint.next()');
     await press('Send 2 ⏎');
-    assert.equal((await again).items.length, 2, 'nothing is lost when a send is refused');
+    assert.equal((await sending(again)).items.length, 2, 'nothing is lost when a send is refused');
     const close = run('ghosttiesPoint.next()');
     await run('ghosttiesPoint.sent(null)');
-    assert.deepEqual(await close, { type: 'close' });
+    assert.deepEqual(await sending(close), { type: 'close' });
     await run('ghosttiesPoint.end()');
     assert.equal(await styleOf('.save', 'border-radius'), '10px');
     assert.match(await inPage('document.querySelector(".save").getAttribute("style")'), /^opacity: 0.99;?$/, 'exactly as the page had it');
@@ -228,19 +230,20 @@ const tests = {
     await key('Enter', 13);
     await clickOn('.edit');
     await type('more');
-    await inPage('history.pushState({}, "", "/trails/other")');
+    await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 100, y: 200, deltaX: 0, deltaY: 10 });
+    await inPage('scrollTo(0, 0); history.pushState({}, "", "/trails/other")');
     await wait(1100);
     const stop = (await drawn((n) => n.tag === 'button' && n.words.startsWith('Stop 0:0'))).filter((n) => n.box);
     assert.equal(stop.length, 1);
     await press(stop[0].words);
     const moments = heard.filter((m) => m.type === 'moment');
-    assert.deepEqual(moments.map((m) => m.what), [
-      'tap button “Save offline”', 'tap input “Password”', 'type in input “Password”', 'press Enter', 'tap div (div.edit)', 'type in div (div.edit)', 'go to /trails/other',
-    ].map((w) => w.replace(/div \((.*)\)/, '$1')));
+    const told = ({ did, tag, text, selector, key, path }) => [did, ...(tag ? [tag, text || selector] : []), key, path].filter(Boolean).join(' ');
+    assert.deepEqual(moments.map(told), [
+      'tap button Save offline', 'tap input Password', 'type input Password', 'press Enter', 'tap div div.edit', 'type div div.edit', 'scroll', 'go /trails/other',
+    ]);
     assert.ok(!JSON.stringify(heard).match(/hunter|private words/), 'nothing typed is passed on');
     assert.ok(moments.every((m) => m.at >= 0 && m.at <= 5));
-    assert.equal(heard[0].type, 'record');
-    assert.equal(heard[0].items[0].text, 'Save offline');
+    assert.deepEqual(heard.slice(0, 2).map((m) => m.type), ['items', 'record']);
     await type('The save button flashes.');
     await shoot('6-recorded');
     await press('Send 1 + clip ⏎');
@@ -252,14 +255,16 @@ const tests = {
 
   async 'a recording goes on at the next page with what was picked'() {
     await open({ elapsed: 12.4, kept: [{ tag: 'h1', text: 'Ridge loop', selector: 'h1', note: '', edits: [] }] });
-    assert.deepEqual(await run('ghosttiesPoint.next()'), { type: 'moment', at: 12, what: 'go to /trails/ridge-loop' });
+    const { at, ...moment } = await sending(run('ghosttiesPoint.next()'));
+    assert.ok(at >= 12.4 && at < 12.6);
+    assert.deepEqual({ type: moment.type, at: 12.4, did: moment.did, path: moment.path }, { type: 'moment', at: 12.4, did: 'go', path: '/trails/ridge-loop' });
     await press('Stop 0:12');
-    assert.deepEqual(await run('ghosttiesPoint.next()'), { type: 'cut', seconds: 12 });
+    assert.deepEqual(await sending(run('ghosttiesPoint.next()')), { type: 'cut', seconds: 12 });
     await key('Escape', 27);
     await clickOn('.save');
     assert.equal((await classed('pin'))[0].words, '2');
     await press('Send 2 + clip ⏎');
-    assert.deepEqual((await run('ghosttiesPoint.next()')).items.map((i) => i.tag), ['h1', 'button']);
+    assert.deepEqual((await sending(run('ghosttiesPoint.next()'))).items.map((i) => i.tag), ['h1', 'button']);
   },
 
   async 'a clip can be sent on its own, or dropped'() {
@@ -276,6 +281,19 @@ const tests = {
     await press('Send clip ⏎');
   },
 
+  async 'a finished clip and notes from another page are still there'() {
+    const kept = [{ tag: 'h1', text: 'Home', selector: '#gone', page: `${origin}/`, note: 'Smaller', edits: [] }];
+    await open({ kept, clip: { seconds: 7, note: 'It flashes' } });
+    await press('Send 1 + clip ⏎');
+    const sent = await sending(run('ghosttiesPoint.next()'));
+    assert.deepEqual(sent.clip, { seconds: 7, note: 'It flashes' });
+    assert.equal(sent.items[0].note, 'Smaller');
+    await run('ghosttiesPoint.sent("No agent is listening")');
+    await press('Remove');
+    await press('Send clip ⏎');
+    assert.deepEqual((await sending(run('ghosttiesPoint.next()'))).items, []);
+  },
+
   async 'a page cannot pick, write or send'() {
     await open();
     await clickOn('h1');
@@ -289,8 +307,37 @@ const tests = {
     await wait(60);
     assert.equal((await classed('card')).length, 1);
     assert.equal((await classed('pin')).length, 1);
+    assert.equal((await run('ghosttiesPoint.next()')).type, 'items');
     const heard = await Promise.race([run('ghosttiesPoint.next()'), wait(200)]);
     assert.equal(heard, undefined);
+  },
+
+  async 'a page cannot type in the note or hear what is typed'() {
+    await open();
+    await inPage('window.attack = true');
+    await clickOn('h1');
+    await type('mine');
+    await key('ArrowLeft', 37);
+    await key('Enter', 13);
+    assert.equal((await sending(run('ghosttiesPoint.next()'))).items[0].note, 'mine');
+    assert.deepEqual(await inPage('heard'), []);
+    assert.equal(await inPage('window.length'), 0, 'nor find the frame it is in');
+  },
+
+  async 'after a reload, everything picked is back'() {
+    const kept = [
+      { tag: 'button', text: 'Save offline', selector: 'button.save', page: `${origin}/trails/ridge-loop`, note: 'Rounder', edits: [{ name: 'corners', property: 'border-radius', from: 10, to: 22 }] },
+      { tag: 'h1', text: 'Home', selector: 'h1', page: `${origin}/`, note: 'Smaller', edits: [] },
+    ];
+    await open({ kept });
+    assert.equal(await styleOf('.save', 'border-radius'), '22px');
+    const [pin] = await classed('pin');
+    assert.equal(pin.words, '2', 'after the one from another page');
+    await press('2');
+    assert.equal((await classed('dial')).find((d) => d.words.startsWith('Corners')).words, 'Corners22');
+    await press('Send 2 ⏎');
+    const { items } = await sending(run('ghosttiesPoint.next()'));
+    assert.deepEqual(items.map((i) => [i.text, i.note]), [['Home', 'Smaller'], ['Save offline', 'Rounder']]);
   },
 
   async 'the page keeps its own changes to a turned element'() {
@@ -321,7 +368,7 @@ const tests = {
     assert.deepEqual(await inPage('seen'), []);
     const next = run('ghosttiesPoint.next()');
     await key('Enter', 13);
-    assert.equal((await next).items[0].text, 'Sure 👩‍🚀');
+    assert.equal((await sending(next)).items[0].text, 'Sure 👩‍🚀');
   },
 
   async 'Enter twice sends once'() {
@@ -329,7 +376,7 @@ const tests = {
     await clickOn('h1');
     await key('Enter', 13);
     await key('Enter', 13);
-    assert.equal((await run('ghosttiesPoint.next()')).type, 'send');
+    assert.equal((await sending(run('ghosttiesPoint.next()'))).type, 'send');
     await run('ghosttiesPoint.sent(null)');
     await key('Enter', 13);
     assert.deepEqual(await run('ghosttiesPoint.next()'), { type: 'close' });
@@ -345,7 +392,7 @@ const tests = {
       await clickOn('.ask button');
       const next = run('ghosttiesPoint.next()');
       await key('Enter', 13);
-      assert.equal((await next).items[0].selector.includes(name), kept, name);
+      assert.equal((await sending(next)).items[0].selector.includes(name), kept, name);
     }
   },
 
@@ -358,7 +405,7 @@ const tests = {
     assert.equal((await classed('pin')).length, 1, 'the pin stays');
     const next = run('ghosttiesPoint.next()');
     await key('Escape', 27);
-    assert.deepEqual(await next, { type: 'close' });
+    assert.deepEqual(await sending(next), { type: 'close' });
   },
 
   async 'double-click puts a dial back, and Remove puts back the element'() {
@@ -430,7 +477,9 @@ const tests = {
 
 let failed = 0;
 for (const [name, test] of Object.entries(tests)) {
-  try { await test(); console.log(`ok    ${name}`); } catch (error) { failed++; console.log(`FAIL  ${name}\n${error.stack}`); await shoot(`failed-${failed}`).catch(() => {}); }
+  // Waiting for something that never comes is a failure too.
+  const late = wait(20_000).then(() => { throw new Error('took more than 20 seconds'); });
+  try { await Promise.race([test(), late]); console.log(`ok    ${name}`); } catch (error) { failed++; console.log(`FAIL  ${name}\n${error.stack}`); await shoot(`failed-${failed}`).catch(() => {}); }
 }
 browser.removeAllListeners('exit');
 await cdp('Browser.close').catch(() => {});

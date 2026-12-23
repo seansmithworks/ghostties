@@ -14,8 +14,9 @@ public protocol PageDevTools: AnyObject {
 /// The script runs in an isolated world, so the page's own scripts can't call
 /// it or answer in its place. It is asked for one message at a time, with a
 /// call that settles when there is one; a page that navigates drops that
-/// call, which is how the end of the page is known. Only a recording goes on
-/// from there: on the next page, with what it had.
+/// call, which is how the end of the page is known. If something was picked
+/// or recorded by then, it is put back on the page that comes next (a dev server reloads
+/// whenever a file is saved).
 @MainActor
 public final class PointSession {
     public struct Options: Equatable, Sendable {
@@ -32,24 +33,29 @@ public final class PointSession {
         case starting, running(context: Int), ended
     }
 
-    /// What a note comes with, besides itself.
-    public typealias Delivery = (PointNote, [PointRecorder.Frame], @escaping (String?) -> Void) -> Void
-
     private let page: PageDevTools
     private let script: String
     private let options: Options
-    /// Takes a note, and says when it's done why it couldn't be delivered, to
-    /// show the user, or nil when it was.
+    /// Takes a note and its clip's pictures, and says when it's done why it
+    /// couldn't be delivered, to show the user, or nil when it was.
+    public typealias Delivery = (PointNote, [PointRecorder.Frame], @escaping (String?) -> Void) -> Void
+
     private let deliver: Delivery
     private let onEnd: () -> Void
     private var state: State = .starting
-    private let later: PointRecorder.Later
+    private let later: Later
+    /// What is picked so far, as the script reported it.
+    private var kept: [Any] = []
     private let recorder: PointRecorder
     private var moments: [PointNote.Clip.Moment] = []
-    /// What was picked before the recording started, to take to the next page.
-    private var kept: [Any] = []
-    /// Tries left at finding the page a recording goes on at.
+    /// A finished clip: how long, and what the user said of it.
+    private var clip: (seconds: Double, note: String)?
+    /// Tries left at finding the next page.
     private var tries = 0
+    private static let mostTries = 20
+
+    /// Runs its closure later, on the main actor.
+    public typealias Later = (TimeInterval, @escaping @MainActor () -> Void) -> Void
 
     public init(
         page: PageDevTools,
@@ -58,7 +64,7 @@ public final class PointSession {
         deliver: @escaping Delivery,
         onEnd: @escaping () -> Void,
         now: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
-        later: @escaping PointRecorder.Later = { delay, act in
+        later: @escaping Later = { delay, act in
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { MainActor.assumeIsolated { act() } }
         }
     ) {
@@ -82,7 +88,10 @@ public final class PointSession {
                 guard let context = result?["executionContextId"] as? Int else { return lost() }
                 state = .running(context: context)
                 evaluate("\(script)\n;ghosttiesPoint.start(\(startOptions))") { [weak self] answered, _ in
-                    if answered { self?.listen() } else { self?.lost() }
+                    guard let self, state != .ended else { return }
+                    guard answered else { return lost() }
+                    tries = Self.mostTries
+                    listen()
                 }
             }
         }
@@ -90,19 +99,18 @@ public final class PointSession {
 
     private var startOptions: String {
         var fields: [String: Any] = ["dark": options.dark, "copies": options.copies]
-        if recorder.isRunning {
-            fields["elapsed"] = recorder.elapsed
-            fields["kept"] = kept
-        }
+        if !kept.isEmpty { fields["kept"] = kept }
+        if let clip { fields["clip"] = ["seconds": clip.seconds, "note": clip.note] as [String: Any] }
+        if recorder.isRunning { fields["elapsed"] = recorder.elapsed }
         let json = try? JSONSerialization.data(withJSONObject: fields, options: .sortedKeys)
         return json.map { String(decoding: $0, as: UTF8.self) } ?? "{}"
     }
 
-    /// The page left, or wasn't there. A recording goes on at the next one,
-    /// which may take a moment to arrive; anything else is over.
+    /// The page left, or wasn't there. With nothing to bring along, that is
+    /// the end; otherwise the next one may take a moment to arrive.
     private func lost() {
         guard state != .ended else { return }
-        guard recorder.isRunning, tries > 0 else { return finish() }
+        guard !kept.isEmpty || clip != nil || recorder.isRunning, tries > 0 else { return finish() }
         tries -= 1
         state = .starting
         later(0.25) { [weak self] in
@@ -120,7 +128,7 @@ public final class PointSession {
     private func finish() {
         guard state != .ended else { return }
         state = .ended
-        recorder.stop()
+        recorder.discard()
         onEnd()
     }
 
@@ -136,23 +144,30 @@ public final class PointSession {
     /// Whether to keep listening.
     private func hear(_ message: [String: Any]) -> Bool {
         switch message["type"] as? String {
+        case "items":
+            kept = message["items"] as? [Any] ?? []
         case "send":
             guard var note = Self.note(from: message) else {
                 tell("That couldn't be read. Try again.")
-                return true
+                break
             }
             note.clip?.moments = moments
             deliver(note, note.clip == nil ? [] : recorder.frames) { [weak self] in self?.tell($0) }
         case "record":
-            kept = message["items"] as? [Any] ?? []
+            clip = nil
             moments = []
-            tries = 40
             recorder.start()
         case "moment":
-            guard recorder.isRunning, let at = message["at"] as? Double, let what = message["what"] as? String else { break }
-            moments.append(.init(at: at, what: what))
-        case "cut", "drop":
+            if recorder.isRunning, let moment: PointNote.Clip.Moment = Self.decode(message) { moments.append(moment) }
+        case "cut":
             recorder.stop()
+            clip = (message["seconds"] as? Double ?? recorder.elapsed, "")
+        case "say":
+            clip?.note = message["note"] as? String ?? ""
+        case "drop":
+            clip = nil
+            moments = []
+            recorder.discard()
         default:
             return false
         }
@@ -165,9 +180,11 @@ public final class PointSession {
         evaluate("ghosttiesPoint.sent(\(argument))") { _, _ in }
     }
 
-    static func note(from message: [String: Any]) -> PointNote? {
+    static func note(from message: [String: Any]) -> PointNote? { decode(message) }
+
+    private static func decode<T: Decodable>(_ message: [String: Any]) -> T? {
         guard let data = try? JSONSerialization.data(withJSONObject: message) else { return nil }
-        return try? JSONDecoder().decode(PointNote.self, from: data)
+        return try? JSONDecoder().decode(T.self, from: data)
     }
 
     /// Runs `expression` in the script's world. `done` gets whether it ran,

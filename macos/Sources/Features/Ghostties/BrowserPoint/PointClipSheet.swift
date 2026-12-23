@@ -10,22 +10,35 @@ enum PointClipSheet {
     private static let captionHeight: CGFloat = 28
 
     /// Where clips are kept: a cache, so macOS clears it when space runs low.
+    /// Until then they go after a week.
     static let folder = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
         .appendingPathComponent(Bundle.main.bundleIdentifier ?? "Ghostties", isDirectory: true)
         .appendingPathComponent("Clips", isDirectory: true)
 
     /// Draws and saves the sheet. Its path, or nil when there is nothing to
     /// draw or nowhere to put it.
+    ///
+    /// Not for the main thread: a long clip takes a while to draw.
     static func write(_ frames: [PointRecorder.Frame], for clip: PointNote.Clip, to folder: URL = folder) -> String? {
         guard let jpeg = draw(PointRecorder.telling(frames, moments: clip.moments.map(\.at))) else { return nil }
         let file = folder.appendingPathComponent("clip-\(UUID().uuidString.prefix(8).lowercased()).jpg")
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            prune(folder)
             try jpeg.write(to: file, options: .atomic)
             return file.path
         } catch {
             NSLog("[BrowserPoint] could not save a clip: %@", error.localizedDescription)
             return nil
+        }
+    }
+
+    static func prune(_ folder: URL, now: Date = Date()) {
+        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+        for file in files where file.lastPathComponent.hasPrefix("clip-") && file.pathExtension == "jpg" {
+            guard let made = try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
+                  now.timeIntervalSince(made) > 7 * 24 * 60 * 60 else { continue }
+            try? FileManager.default.removeItem(at: file)
         }
     }
 

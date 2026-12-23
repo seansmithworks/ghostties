@@ -3,9 +3,12 @@
 // page: it shares the page's elements but none of its scripts, so a page can
 // neither read what is written here nor send anything in the user's name.
 //
-// Everything drawn lives in one closed shadow root on top of the page. The
-// page itself is only touched by a dial, and gets every value back when
-// pointing ends. No innerHTML and no <style>: pages may forbid both.
+// Everything drawn lives in one closed shadow root on top of the page, and
+// what is typed in goes in a frame inside it: a page hears every key in its
+// own window and can type into its own document, but neither in a frame it
+// can't reach. The page itself is only touched by a dial, and gets every
+// value back when pointing ends. No innerHTML and no <style>: pages may
+// forbid both.
 (() => {
   if (globalThis.ghosttiesPoint) return;
 
@@ -89,7 +92,9 @@
     || /^[a-z]*\d+[a-z]+\d\w*$/i.test(name);
   const segment = (el) => {
     const tag = el.localName;
-    if (el.id && !generated(el.id)) return `#${CSS.escape(el.id)}`;
+    // Not `el.id`: in a form, that can be a field named "id".
+    const id = el.getAttribute('id');
+    if (id && !generated(id)) return `#${CSS.escape(id)}`;
     const names = [...el.classList].filter((c) => !generated(c)).slice(0, 2).map((c) => `.${CSS.escape(c)}`).join('');
     return tag + names;
   };
@@ -122,9 +127,9 @@
   };
 
   const CSS_TEXT = `
-    :host { color-scheme: light; --lift: #fff; --hair: rgba(0,0,0,.10); --wash: rgba(0,0,0,.06); --fill: rgba(0,0,0,.10);
+    :host, :root { color-scheme: light; --lift: #fff; --hair: rgba(0,0,0,.10); --wash: rgba(0,0,0,.06); --fill: rgba(0,0,0,.10);
       --ink: #1a1a1a; --mute: #5e5e5e; --solid: #000; --solid-ink: #fff; --pick: #5b8def; --pick-ink: #071a3d; --alert: #b3261e; }
-    :host([data-dark]) { color-scheme: dark; --lift: #292929; --hair: rgba(255,255,255,.12); --wash: rgba(255,255,255,.08);
+    :host([data-dark]), :root[data-dark] { color-scheme: dark; --lift: #292929; --hair: rgba(255,255,255,.12); --wash: rgba(255,255,255,.08);
       --fill: rgba(255,255,255,.12); --ink: #f0efed; --mute: #a6a6a6; --solid: #fff; --solid-ink: #000; --alert: #ff9a8f; }
     * { box-sizing: border-box; }
     [hidden] { display: none !important; }
@@ -135,13 +140,15 @@
     .pin { position: fixed; width: 22px; height: 22px; margin: 0; padding: 0; border: 0; border-radius: 11px; background: #000; color: #fff;
       box-shadow: 0 0 0 2px #fff; font: 600 12px/22px -apple-system, system-ui, sans-serif; text-align: center; pointer-events: auto; cursor: pointer; }
     .pin[aria-current=true] { background: var(--pick); color: var(--pick-ink); }
-    .bar, .card { position: fixed; pointer-events: auto; background: var(--lift); color: var(--ink);
-      box-shadow: 0 0 0 1px var(--hair), 0 2px 5px rgba(0,0,0,.08), 0 14px 30px rgba(0,0,0,.18);
-      font: 14px/20px -apple-system, system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
-    .bar { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px;
-      padding: 6px 6px 6px 14px; border-radius: 12px; white-space: nowrap; }
+    .bar, .card { position: fixed; pointer-events: auto; background: var(--lift);
+      box-shadow: 0 0 0 1px var(--hair), 0 2px 5px rgba(0,0,0,.08), 0 14px 30px rgba(0,0,0,.18); }
+    .bar, .inside { color: var(--ink); font: 14px/20px -apple-system, system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+    .bar { left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+      width: max-content; max-width: calc(100vw - 16px); padding: 6px 6px 6px 14px; border-radius: 12px; }
     .bar.live { padding: 6px; }
-    .card { width: min(360px, calc(100vw - 16px)); max-height: calc(100vh - 16px); overflow: auto; border-radius: 12px; padding: 12px; display: grid; gap: 8px; }
+    .card { width: min(360px, calc(100vw - 16px)); max-height: calc(100vh - 16px); border: 0; border-radius: 12px; }
+    body:has(> .inside) { margin: 0; background: var(--lift); }
+    .inside { display: grid; gap: 8px; padding: 12px; }
     .head { display: flex; align-items: center; gap: 8px; min-height: 24px; font-weight: 600; }
     .number { flex: none; width: 22px; height: 22px; border-radius: 11px; background: var(--pick); color: var(--pick-ink); font: 600 12px/22px -apple-system, system-ui, sans-serif; text-align: center; }
     .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -155,12 +162,14 @@
     .note { width: 100%; height: 36px; margin: 0; border: 0; border-radius: 8px; padding: 0 12px; background: var(--wash); color: var(--ink); font: 14px/20px -apple-system, system-ui, sans-serif; }
     .note::placeholder { color: var(--mute); opacity: 1; }
     .foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .said, .about { font-size: 12px; line-height: 16px; }
+    .said { color: var(--alert); }
+    .said:empty { display: none; }
+    .about { color: var(--mute); }
     .record { display: inline-flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
     .record::before { content: ""; width: 8px; height: 8px; border-radius: 4px; background: #e5484d; }
     .live .record { background: #c62a2f; color: #fff; }
     .live .record::before { background: #fff; border-radius: 2px; }
-    .said:empty { display: none; }
-    .said { font-size: 12px; line-height: 16px; color: var(--alert); }
     .chip { flex: none; height: 24px; margin: 0; padding: 0 8px; border: 0; border-radius: 6px; background: var(--wash); color: var(--ink);
       font: 500 12px/24px -apple-system, system-ui, sans-serif; white-space: nowrap; cursor: pointer; }
     .chip.main { background: var(--solid); color: var(--solid-ink); }
@@ -169,7 +178,7 @@
   `;
 
   const LONGEST = 59;
-  const clock = (seconds) => `0:${String(seconds).padStart(2, '0')}`;
+  const clock = (seconds) => `0:${String(Math.floor(seconds)).padStart(2, '0')}`;
   // Keys worth telling the agent about. What is typed stays the user's.
   const KEYS = new Set(['Enter', 'Escape', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
 
@@ -182,12 +191,13 @@
     messages = [];
     sending = false;
 
-    // `kept` and `elapsed`: a recording outlives the page it started on, and
-    // brings along what was already picked there.
-    constructor({ dark = false, copies = false, kept = [], elapsed = null } = {}) {
+    // `kept`, `clip`: what was picked and recorded before the page reloaded.
+    // `elapsed`: how long a recording has been running, if one is.
+    constructor({ dark = false, copies = false, kept = [], clip = null, elapsed = null } = {}) {
       this.copies = copies;
+      this.dark = dark;
       this.kept = kept;
-      this.clip = null;
+      this.clip = clip && { ...clip, dials: [] };
       // A plain div: a page can define an element of any other name, and
       // would be handed the closed root of one it made.
       this.host = document.createElement('div');
@@ -196,33 +206,34 @@
       for (const [name, value] of Object.entries(place)) this.host.style.setProperty(name, value, 'important');
       this.host.toggleAttribute('data-dark', dark);
       this.root = this.host.attachShadow({ mode: 'closed' });
-      const sheet = new CSSStyleSheet();
-      sheet.replaceSync(CSS_TEXT);
-      this.root.adoptedStyleSheets = [sheet];
-
       this.shield = el('div', { class: 'shield' });
       this.hover = el('div', { class: 'hover', hidden: '' });
       this.ring = el('div', { class: 'ring', hidden: '' });
       this.pins = el('div');
       this.hint = el('span', { role: 'status' });
+      this.forget = el('button', { class: 'chip', type: 'button' }, 'Remove');
       this.recordHere = el('button', { class: 'chip record', type: 'button' });
       this.sendHere = el('button', { class: 'chip main', type: 'button' });
-      this.bar = el('div', { class: 'bar' }, this.hint, this.recordHere, this.sendHere);
+      this.bar = el('div', { class: 'bar' }, this.hint, this.forget, this.recordHere, this.sendHere);
       this.number = el('span', { class: 'number' });
       this.name = el('span', { class: 'name' });
       this.remove = el('button', { class: 'chip', type: 'button' }, 'Remove');
       this.dials = el('div', { class: 'dials' });
       this.note = el('input', { class: 'note', maxlength: '280', autocomplete: 'off', placeholder: 'Add a note', 'aria-label': 'Note for the agent' });
       this.said = el('span', { class: 'said', role: 'status' });
+      this.about = el('span', { class: 'about' }, 'Its pictures show whatever was on the page.');
       this.record = el('button', { class: 'chip record', type: 'button' });
       this.send = el('button', { class: 'chip main', type: 'button' });
-      this.card = el('div', { class: 'card', role: 'dialog', 'aria-label': 'What to change', hidden: '' },
+      this.inside = el('div', { class: 'inside' },
         el('div', { class: 'head' }, this.number, this.name, this.remove),
-        this.dials, this.note, this.said, el('div', { class: 'foot' }, this.record, this.send));
+        this.dials, this.note, this.about, this.said, el('div', { class: 'foot' }, this.record, this.send));
+      this.card = el('iframe', { class: 'card', title: 'What to change', hidden: '' });
       this.root.append(this.shield, this.hover, this.ring, this.pins, this.bar, this.card);
 
-      this.listen();
+      this.dress(this.root, window);
       this.attach();
+      this.listen();
+      this.settle();
       this.label();
       this.follow();
       if (elapsed !== null) this.film(elapsed);
@@ -236,6 +247,20 @@
       this.home().append(this.host);
       this.host.popover = 'manual';
       this.host.showPopover();
+      // A frame starts over whenever it is moved. What was in it is ours to
+      // put back.
+      const { contentWindow: frame, contentDocument: page } = this.card;
+      this.dress(page, frame);
+      page.documentElement.toggleAttribute('data-dark', this.dark);
+      page.body.append(this.inside);
+      this.on(frame, 'keydown', (e) => this.escape(e));
+    }
+
+    // A stylesheet belongs to the document it was made in.
+    dress(root, { CSSStyleSheet: Sheet }) {
+      const sheet = new Sheet();
+      sheet.replaceSync(CSS_TEXT);
+      root.adoptedStyleSheets = [sheet];
     }
 
     // Only what the user really did counts: a page can make up events, on
@@ -267,7 +292,15 @@
       }, { passive: false });
 
       this.on(this.remove, 'click', () => this.drop(this.selected));
-      this.on(this.note, 'input', () => { this.selected.note = this.note.value; });
+      this.on(this.note, 'input', () => {
+        this.selected.note = this.note.value;
+        if (this.selected === this.clip) this.post({ type: 'say', note: this.clip.note.toWellFormed() }); else this.save();
+      });
+      this.on(this.note, 'keydown', (e) => {
+        if (e.key !== 'Enter' || e.isComposing || e.repeat) return;
+        e.preventDefault();
+        this.submit();
+      });
       this.on(this.dials, 'input', (e) => this.turn(+e.target.dataset.index, +e.target.value));
       this.on(this.dials, 'dblclick', (e) => {
         const index = e.target.dataset.index;
@@ -275,31 +308,31 @@
       });
       this.on(this.send, 'click', () => this.submit());
       this.on(this.sendHere, 'click', () => this.submit());
+      this.on(this.forget, 'click', () => {
+        this.kept = [];
+        this.save();
+        this.select(null);
+      });
       this.on(this.recordHere, 'click', () => (this.filming ? this.cut() : this.startClip()));
       this.on(this.record, 'click', () => {
         if (this.clip && this.selected !== this.clip) this.select(this.clip); else this.startClip();
       });
 
-      // Typing here is not the page's business: no shortcut of its own runs.
-      for (const type of ['keydown', 'keyup', 'keypress', 'input', 'click', 'pointerdown', 'pointerup', 'mousedown', 'mouseup', 'paste', 'copy', 'cut']) {
+      // A click on a pin is not the page's business.
+      for (const type of ['keydown', 'keyup', 'click', 'pointerdown', 'pointerup', 'mousedown', 'mouseup']) {
         this.host.addEventListener(type, (e) => e.stopPropagation());
       }
-      this.onKey = (e) => {
-        if (!e.isTrusted || e.isComposing || e.repeat) return;
-        // The page has its keys back while it is being recorded.
-        if (this.filming) return;
-        if (e.key === 'Escape') {
-          e.preventDefault();
-          e.stopImmediatePropagation();
-          // First puts the card away (its pins stay), then stops pointing.
-          if (this.selected) this.select(null); else this.post({ type: 'close' });
-        } else if (e.key === 'Enter' && this.root.activeElement === this.note) {
-          e.preventDefault();
-          e.stopImmediatePropagation();
-          this.submit();
-        }
-      };
+      this.onKey = (e) => { if (e.isTrusted) this.escape(e); };
       addEventListener('keydown', this.onKey, true);
+    }
+
+    // First puts the card away (its pins stay), then stops pointing.
+    escape(e) {
+      // The page has its keys back while it is being recorded.
+      if (e.key !== 'Escape' || e.isComposing || e.repeat || this.filming) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (this.selected) this.select(null); else this.post({ type: 'close' });
     }
 
     // The element a click at a point means: the one drawn there, through any
@@ -328,6 +361,7 @@
       if (!item) {
         item = { el: target, tag: target.localName, text: textOf(target), selector: selectorFor(target), dials: dialsFor(target), note: '', at: location.href, was: new Map() };
         this.items.push(item);
+        this.save();
       }
       this.select(item);
     }
@@ -353,11 +387,13 @@
           return el('label', { class: 'dial' }, el('span', {}, dial.name), el('output'), input);
         }));
         this.dials.hidden = !item.dials.length;
+        this.about.hidden = item !== this.clip;
         item.dials.forEach((_, index) => this.show(index));
         this.note.value = item.note;
       }
       this.draw();
       if (item) {
+        this.fit();
         this.dock(item);
         // Say it straight after pointing at it.
         this.note.focus({ preventScroll: true });
@@ -374,16 +410,14 @@
       const what = [count || '', this.clip && 'clip'].filter(Boolean).join(' + ');
       this.send.textContent = this.sendHere.textContent = this.copies ? `Copy ${what}` : `Send ${what} ⏎`;
       this.record.textContent = !this.clip ? 'Record' : this.selected === this.clip ? 'Record again' : `Clip ${clock(this.clip.seconds)}`;
-      if (this.filming) {
-        this.recordHere.textContent = `Stop ${clock(this.seconds())}`;
-      } else {
-        this.recordHere.textContent = this.clip ? 'Record again' : 'Record';
-        this.hint.textContent = count ? 'Click another, or a number to change it' : 'Click anything on the page';
-      }
+      this.recordHere.textContent = this.filming ? `Stop ${clock(this.seconds())}` : this.clip ? 'Record again' : 'Record';
+      this.hint.textContent = this.items.length ? 'Click another'
+        : this.kept.length ? `${this.kept.length} from another page` : 'Click anything on the page';
       this.bar.hidden = Boolean(this.selected);
       this.bar.classList.toggle('live', Boolean(this.filming));
       this.hint.hidden = Boolean(this.filming);
-      this.sendHere.hidden = Boolean(this.filming) || !(count || this.clip);
+      this.forget.hidden = Boolean(this.filming) || Boolean(this.items.length) || !this.kept.length;
+      this.sendHere.hidden = Boolean(this.filming) || !what;
     }
 
     drop(item) {
@@ -395,6 +429,7 @@
       }
       this.restore(item);
       this.items = this.items.filter((each) => each !== item);
+      this.save();
       this.select(this.items.at(-1) ?? null);
     }
 
@@ -404,6 +439,7 @@
       this.apply(item);
       this.show(index);
       this.draw();
+      this.save();
     }
 
     show(index) {
@@ -445,18 +481,42 @@
       const frame = () => {
         if (this.ended) return;
         if (this.host.parentNode !== this.home()) this.attach();
-        for (const item of this.items) {
-          if (item.el.isConnected) continue;
-          const again = this.successor(item);
-          if (!again) continue;
-          item.el = again;
-          item.was = new Map();
-          this.apply(item);
-        }
+        // Twice a second: looking is not free on a big page.
+        if (performance.now() - this.looked > 500) this.settle();
         this.draw();
         requestAnimationFrame(frame);
       };
       requestAnimationFrame(frame);
+    }
+
+    // Finds again what the page has replaced, and what was picked before it
+    // reloaded.
+    settle() {
+      this.looked = performance.now();
+      for (const item of this.items) {
+        if (item.el.isConnected) continue;
+        const again = this.successor(item);
+        if (!again) continue;
+        item.el = again;
+        item.was = new Map();
+        this.apply(item);
+      }
+      const found = this.kept.filter((old) => {
+        const target = this.successor({ ...old, at: old.page });
+        if (!target || this.items.some((item) => item.el === target)) return false;
+        const dials = dialsFor(target);
+        for (const { property, to } of old.edits) {
+          const dial = dials.find((each) => each.property === property);
+          if (dial) dial.to = to;
+        }
+        const item = { el: target, tag: old.tag, text: old.text, selector: old.selector, dials, note: old.note, at: old.page, was: new Map() };
+        this.items.push(item);
+        this.apply(item);
+        return true;
+      });
+      if (!found.length) return;
+      this.kept = this.kept.filter((old) => !found.includes(old));
+      this.select(this.selected);
     }
 
     // The element that took a removed one's place: the only one the selector
@@ -475,7 +535,7 @@
         node.at = at;
         Object.assign(node.style, { left: `${box.left}px`, top: `${box.top}px`, width: `${box.width}px`, height: `${box.height}px` });
       };
-      const hovered = this.under?.isConnected && this.under !== this.selected?.el && !this.filming ? this.under : null;
+      const hovered = !this.filming && this.under?.isConnected && this.under !== this.selected?.el ? this.under : null;
       this.hover.hidden = !hovered;
       if (hovered) put(this.hover, hovered.getBoundingClientRect());
 
@@ -492,6 +552,9 @@
         put(pin, { left, top: Math.max(box.top - 11, box.top < 0 ? box.top - 11 : 2), width: 22, height: 22 });
       }
     }
+
+    // The frame is as tall as what is in it.
+    fit() { this.card.style.height = `${this.inside.offsetHeight}px`; }
 
     // The card sits at the bottom, or wherever it doesn't cover what was
     // picked. Placed once per pick: it never moves under a turning dial.
@@ -512,22 +575,23 @@
 
     // MARK: Recording
 
-    seconds() { return Math.min(LONGEST, Math.floor(this.filming.before + (performance.now() - this.filming.since) / 1000)); }
+    seconds() { return Math.min(LONGEST, this.filming.before + (performance.now() - this.filming.since) / 1000); }
 
     startClip() {
       if (this.sending) return;
       this.clip = null;
-      this.post({ type: 'record', items: this.reported() });
+      this.post({ type: 'record' });
       this.film(0);
     }
 
     // Steps back so the page works as it always does, and writes down what
     // the user does to it. Ghostties takes the pictures.
     film(before) {
-      this.filming = { since: performance.now(), before, last: '', href: location.href };
+      this.filming = { since: performance.now(), before, last: '', href: location.href, seen: location.href };
       this.under = null;
       this.select(null);
       this.shield.style.pointerEvents = 'none';
+      this.recordHere.focus({ preventScroll: true });
       const quit = this.filming.quit = new AbortController();
       const hear = (type, act) => addEventListener(type, (e) => {
         if (e.isTrusted && !e.composedPath().includes(this.host)) act(e);
@@ -535,32 +599,38 @@
       const named = (e) => {
         const target = e.composedPath()[0];
         const whole = target instanceof Element ? this.whole(target) : document.body;
-        return this.title({ tag: whole.localName, text: textOf(whole), selector: selectorFor(whole) });
+        return { tag: whole.localName, text: textOf(whole), selector: selectorFor(whole) };
       };
-      hear('pointerdown', (e) => this.moment(`tap ${named(e)}`));
-      hear('input', (e) => this.moment(`type in ${named(e)}`));
-      hear('scroll', () => this.moment('scroll'));
-      hear('keydown', (e) => { if (KEYS.has(e.key) && !e.repeat) this.moment(`press ${e.key}`); });
-      this.filming.tick = setInterval(() => {
-        if (location.href !== this.filming.href) {
-          this.filming.href = location.href;
-          this.moment(`go to ${location.pathname}`);
+      hear('pointerdown', (e) => this.moment('tap', named(e)));
+      hear('input', (e) => this.moment('type', named(e)));
+      // Not `scroll`: pages scroll themselves.
+      hear('wheel', () => this.moment('scroll'));
+      hear('keydown', (e) => { if (KEYS.has(e.key) && !e.repeat) this.moment('press', { key: e.key }); });
+      const film = this.filming;
+      film.tick = setInterval(() => {
+        // Once it has stayed there for two looks: some pages rewrite their
+        // address as they go.
+        if (location.href !== film.href && location.href === film.seen) {
+          film.href = location.href;
+          this.moment('go', { path: location.pathname });
         }
+        film.seen = location.href;
         if (this.seconds() >= LONGEST) this.cut(); else this.label();
       }, 250);
-      if (before) this.moment(`go to ${location.pathname}`);
+      if (before) this.moment('go', { path: location.pathname });
       this.label();
     }
 
     // The same thing done over and over is one moment.
-    moment(what) {
-      if (this.filming.last === what) return;
-      this.filming.last = what;
-      this.post({ type: 'moment', at: this.seconds(), what });
+    moment(did, about = {}) {
+      const key = JSON.stringify([did, about]);
+      if (this.filming.last === key) return;
+      this.filming.last = key;
+      this.post({ type: 'moment', at: this.seconds(), did, ...about });
     }
 
     cut() {
-      const seconds = Math.max(1, this.seconds());
+      const seconds = Math.max(1, Math.floor(this.seconds()));
       this.filming.quit.abort();
       clearInterval(this.filming.tick);
       this.filming = null;
@@ -573,11 +643,14 @@
     // MARK: Talking to Ghostties
 
     reported() {
-      return [...this.kept, ...this.items.map(({ tag, text, selector, dials, note }) => ({
-        tag, text, selector, note: note.toWellFormed().trim(),
+      return [...this.kept, ...this.items.map(({ tag, text, selector, dials, note, at }) => ({
+        tag, text, selector, page: at, note: note.toWellFormed().trim(),
         edits: dials.filter((d) => d.from !== d.to).map((d) => ({ name: d.name.toLowerCase(), property: d.property, from: d.from, to: d.to })),
       }))];
     }
+
+    // Ghostties holds on to it, in case the page reloads.
+    save() { this.post({ type: 'items', items: this.reported() }); }
 
     submit() {
       if (this.sending || this.filming || !(this.kept.length || this.items.length || this.clip)) return;
@@ -608,11 +681,20 @@
 
     say(text) {
       this.said.textContent = text;
+      // Sent from the bar, there is no card up to say it on.
       if (text && !this.selected) this.hint.textContent = text;
+      this.fit();
     }
 
     post(message) {
-      if (this.waiting) { this.waiting(message); this.waiting = null; } else this.messages.push(message);
+      if (this.waiting) {
+        this.waiting(message);
+        this.waiting = null;
+        return;
+      }
+      // Only the latest of these matters.
+      if (/items|say/.test(message.type) && this.messages.at(-1)?.type === message.type) this.messages.pop();
+      this.messages.push(message);
     }
 
     next() {
@@ -636,8 +718,9 @@
   let current = null;
   globalThis.ghosttiesPoint = {
     start(options) { current?.end(); current = new Pointing(options); },
-    // Settles with the next thing that happened: `send`, `close`, or, for a
-    // recording, `record`, `moment`, `cut` or `drop`.
+    // Settles with the next thing to know: `items` (all there is so far),
+    // `send`, `close`, or for a recording: `record`, `moment`, `cut`, `say`
+    // (its note) or `drop`.
     next: () => current?.next() ?? Promise.resolve({ type: 'close' }),
     sent: (problem) => current?.sent(problem),
     end() { current?.end(); current = null; },

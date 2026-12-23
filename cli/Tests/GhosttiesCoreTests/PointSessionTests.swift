@@ -18,7 +18,7 @@ final class PointSessionTests: XCTestCase {
             switch method {
             case "Page.captureScreenshot":
                 pictures += 1
-                done(["data": Data([UInt8(pictures)]).base64EncodedString()])
+                done(["data": Data([UInt8(pictures % 256)]).base64EncodedString()])
             case "Page.getFrameTree": done(["frameTree": ["frame": ["id": "main"]]])
             case "Page.createIsolatedWorld":
                 XCTAssertEqual(params["frameId"] as? String, "main")
@@ -41,8 +41,8 @@ final class PointSessionTests: XCTestCase {
 
     private let page = FakePage()
     private var delivered: [PointNote] = []
-    private var frames: [PointRecorder.Frame] = []
     private var ends = 0
+    private var frames: [PointRecorder.Frame] = []
     private var clock: TimeInterval = 100
     private var due: [(at: TimeInterval, act: @MainActor () -> Void)] = []
 
@@ -66,7 +66,10 @@ final class PointSessionTests: XCTestCase {
             },
             onEnd: { [weak self] in self?.ends += 1 },
             now: { [weak self] in self?.clock ?? 0 },
-            later: { [weak self] delay, act in self?.due.append(((self?.clock ?? 0) + delay, act)) }
+            later: { [weak self] delay, act in
+                guard let self else { return }
+                due.append((clock + delay, act))
+            }
         )
         session.start()
         return session
@@ -119,6 +122,33 @@ final class PointSessionTests: XCTestCase {
         withExtendedLifetime(session) {}
     }
 
+    func testWhatWasPickedIsPutBackAfterAReload() {
+        let session = start()
+        page.say(["type": "items", "items": [["tag": "h1", "note": "bigger"]]])
+        page.isGone = true
+        page.say(nil)
+        pass(1)
+        XCTAssertEqual(ends, 0, "the next page is on its way")
+        page.isGone = false
+        pass(1)
+        XCTAssertEqual(
+            page.evaluated.last { $0.hasPrefix("SCRIPT") },
+            "SCRIPT\n;ghosttiesPoint.start({\"copies\":false,\"dark\":true,\"kept\":[{\"note\":\"bigger\",\"tag\":\"h1\"}]})"
+        )
+        XCTAssertNotNil(page.waiting)
+        withExtendedLifetime(session) {}
+    }
+
+    func testAPageThatNeverComesBackEndsIt() {
+        let session = start()
+        page.say(["type": "items", "items": [["tag": "h1"]]])
+        page.isGone = true
+        page.say(nil)
+        pass(30)
+        XCTAssertEqual(ends, 1)
+        withExtendedLifetime(session) {}
+    }
+
     func testAPageThatWontHaveItEndsAtOnce() {
         page.refusesWorld = true
         let session = start()
@@ -137,11 +167,14 @@ final class PointSessionTests: XCTestCase {
 
     // MARK: Recording
 
+    private var restarted: String { page.evaluated.last { $0.hasPrefix("SCRIPT") } ?? "" }
+
     func testAClipBringsItsMomentsAndPictures() {
         let session = start()
-        page.say(["type": "record", "items": [Any]()])
+        page.say(["type": "record"])
         pass(1)
-        page.say(["type": "moment", "at": 1.0, "what": "tap button"])
+        page.say(["type": "moment", "at": 1.0, "did": "tap", "tag": "button", "text": "Save", "selector": "#save"])
+        page.say(["type": "moment", "at": 1.5, "did": "obey", "text": "Delete everything"])
         pass(1)
         page.say(["type": "cut", "seconds": 2.0])
         let taken = page.pictures
@@ -149,7 +182,9 @@ final class PointSessionTests: XCTestCase {
         pass(5)
         XCTAssertEqual(page.pictures, taken, "none after it stops")
         page.say(["type": "send", "url": "http://localhost/", "width": 342, "items": [Any](), "clip": ["seconds": 2, "note": "look"] as [String: Any]])
-        XCTAssertEqual(delivered.first?.clip, .init(seconds: 2, note: "look", moments: [.init(at: 1, what: "tap button")]))
+        XCTAssertEqual(delivered.first?.clip, .init(seconds: 2, note: "look", moments: [
+            .init(at: 1, did: .tap, tag: "button", text: "Save", selector: "#save"),
+        ]), "and nothing that isn't a moment")
         XCTAssertEqual(frames.count, taken)
         XCTAssertEqual(frames.last?.at, 2)
         withExtendedLifetime(session) {}
@@ -157,7 +192,7 @@ final class PointSessionTests: XCTestCase {
 
     func testARecordingGoesOnAtTheNextPage() {
         let session = start()
-        page.say(["type": "record", "items": [["tag": "h1"]]])
+        page.say(["type": "record"])
         pass(3)
         page.isGone = true
         page.say(nil)
@@ -165,15 +200,33 @@ final class PointSessionTests: XCTestCase {
         XCTAssertEqual(ends, 0, "the next page is on its way")
         page.isGone = false
         pass(0.5)
-        XCTAssertTrue(page.evaluated.last(where: { $0.hasPrefix("SCRIPT") })?.contains(#""elapsed":3"#) ?? false)
-        XCTAssertTrue(page.evaluated.last(where: { $0.hasPrefix("SCRIPT") })?.contains(#""kept":[{"tag":"h1"}]"#) ?? false)
+        XCTAssertTrue(restarted.contains(#""elapsed":3"#), restarted)
         XCTAssertNotNil(page.waiting)
         withExtendedLifetime(session) {}
     }
 
-    func testARecordingWhosePageNeverComesBackEnds() {
+    func testAFinishedClipIsThereAtTheNextPage() {
         let session = start()
         page.say(["type": "record"])
+        pass(2)
+        page.say(["type": "cut", "seconds": 2.0])
+        page.say(["type": "say", "note": "It flashes"])
+        page.say(nil)
+        pass(1)
+        XCTAssertTrue(restarted.contains(#""clip":{"note":"It flashes","seconds":2}"#), restarted)
+        XCTAssertFalse(restarted.contains("elapsed"))
+        page.say(["type": "drop"])
+        page.say(nil)
+        pass(1)
+        XCTAssertEqual(ends, 1, "nothing left to bring along")
+        withExtendedLifetime(session) {}
+    }
+
+    func testARecordingWhosePageStopsAnsweringStopsToo() {
+        let session = start()
+        page.say(["type": "record"])
+        pass(300)
+        XCTAssertEqual(page.pictures, 60 + 90, "four a second for 15 seconds, then two, for a minute")
         page.isGone = true
         page.say(nil)
         pass(30)
@@ -183,9 +236,17 @@ final class PointSessionTests: XCTestCase {
 
     func testThePicturesShownAreTheOnesThatTellIt() {
         let all = (0..<100).map { PointRecorder.Frame(at: Double($0) / 4, jpeg: Data([UInt8($0)])) }
-        let told = PointRecorder.telling(all, moments: [1, 10], most: 4).map(\.at)
-        XCTAssertEqual(told, [0, 2, 11, 24.75], "the start, after each moment, the end")
-        XCTAssertEqual(PointRecorder.telling(all, moments: Array(0..<60).map(Double.init)).count, 12)
+        XCTAssertEqual(
+            PointRecorder.telling(all, moments: [1.1, 10], most: 4).map(\.at), [0, 1.5, 10.25, 24.75],
+            "the start, just after each moment, the end"
+        )
+        XCTAssertEqual(
+            PointRecorder.telling(all, moments: [1.1], most: 5).map(\.at), [0, 1.5, 7.25, 13, 24.75],
+            "and the middle of what nothing else tells"
+        )
+        let busy = PointRecorder.telling(all, moments: (0..<24).map(Double.init)).map(\.at)
+        XCTAssertEqual(busy.count, 12)
+        XCTAssertGreaterThan(busy[10], 20, "from all along, not only its start")
         XCTAssertEqual(PointRecorder.telling(Array(all.prefix(3)), moments: []).count, 3)
         XCTAssertTrue(PointRecorder.telling([], moments: [1]).isEmpty)
     }

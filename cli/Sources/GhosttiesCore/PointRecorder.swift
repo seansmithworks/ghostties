@@ -14,65 +14,78 @@ public final class PointRecorder {
         public init(at: Double, jpeg: Data) { (self.at, self.jpeg) = (at, jpeg) }
     }
 
-    /// Runs its closure later, on the main actor.
-    public typealias Later = (TimeInterval, @escaping @MainActor () -> Void) -> Void
-
-    private static let gap: TimeInterval = 0.25
+    /// The page stops a clip at 0:59. If the page has stopped answering, this
+    /// does.
+    private static let longest: TimeInterval = 60
 
     public private(set) var frames: [Frame] = []
+    public private(set) var isRunning = false
     private let page: PageDevTools
     private let now: () -> TimeInterval
-    private let later: Later
-    private var startedAt: TimeInterval
-    /// Which run of `start` a picture belongs to: a late one is dropped.
-    private var run = 0
-    private(set) var isRunning = false
+    private let later: PointSession.Later
+    private var startedAt: TimeInterval = 0
+    /// Which clip a picture belongs to: one from an earlier clip is dropped.
+    private var clip = 0
 
-    public init(page: PageDevTools, now: @escaping () -> TimeInterval, later: @escaping Later) {
-        self.page = page
-        self.now = now
-        self.later = later
-        self.startedAt = now()
+    init(page: PageDevTools, now: @escaping () -> TimeInterval, later: @escaping PointSession.Later) {
+        (self.page, self.now, self.later) = (page, now, later)
     }
 
     public var elapsed: TimeInterval { now() - startedAt }
 
     /// Starts over.
-    public func start() {
-        frames = []
+    func start() {
+        discard()
         startedAt = now()
-        run += 1
         isRunning = true
-        take(run)
+        take(clip)
     }
 
-    public func stop() { isRunning = false }
+    /// Takes no more. One already asked for still counts: it may show what
+    /// the user stopped for.
+    func stop() { isRunning = false }
 
-    private func take(_ run: Int) {
-        guard isRunning, run == self.run else { return }
+    /// Stops, and lets go of everything taken.
+    func discard() {
+        isRunning = false
+        clip += 1
+        frames = []
+    }
+
+    private func take(_ clip: Int) {
+        guard isRunning, clip == self.clip else { return }
         let at = elapsed
+        guard at < Self.longest else { return stop() }
         page.run("Page.captureScreenshot", ["format": "jpeg", "quality": 70]) { [weak self] result in
-            guard let self, isRunning, run == self.run else { return }
+            guard let self, clip == self.clip else { return }
             // A page on its way to the next one has no picture to give.
             if let encoded = result?["data"] as? String, let jpeg = Data(base64Encoded: encoded) {
                 frames.append(Frame(at: at, jpeg: jpeg))
             }
-            later(Self.gap) { [weak self] in self?.take(run) }
+            // Fewer as it goes on, to keep a long clip to some 150 pictures.
+            later(at < 15 ? 0.25 : 0.5) { [weak self] in self?.take(clip) }
         }
     }
 
-    /// The frames that tell the story: the first, the one after each moment
-    /// (when what it did shows), and the last, at most `most`.
+    /// The frames that tell the story, at most `most`: the first, the last,
+    /// what each moment did, and the middle of whatever is left untold.
     nonisolated public static func telling(_ frames: [Frame], moments: [Double], most: Int = 12) -> [Frame] {
         guard let last = frames.indices.last else { return [] }
+        guard frames.count > most else { return frames }
         var picked: Set<Int> = [0, last]
-        for moment in moments where picked.count < most {
-            // A moment knows its whole second; what it did shows within one more.
-            if let index = frames.firstIndex(where: { $0.at >= moment + 1 }) { picked.insert(index) }
+        // Too many moments to show: some from all along, not the first ones.
+        let room = most - picked.count
+        let shown = moments.count <= room ? moments : (0..<room).map { moments[$0 * (moments.count - 1) / max(room - 1, 1)] }
+        for moment in shown {
+            // Long enough after for the page to have answered.
+            if let index = frames.firstIndex(where: { $0.at >= moment + 0.2 }) { picked.insert(index) }
         }
-        // Room left: even steps through the rest.
-        let room = min(most, frames.count)
-        for step in 0..<room where picked.count < room { picked.insert(step * last / max(room - 1, 1)) }
+        while picked.count < most {
+            let sorted = picked.sorted()
+            let gaps = zip(sorted, sorted.dropFirst()).filter { $1 - $0 > 1 }
+            guard let widest = gaps.max(by: { frames[$0.1].at - frames[$0.0].at < frames[$1.1].at - frames[$1.0].at }) else { break }
+            picked.insert((widest.0 + widest.1) / 2)
+        }
         return picked.sorted().map { frames[$0] }
     }
 }

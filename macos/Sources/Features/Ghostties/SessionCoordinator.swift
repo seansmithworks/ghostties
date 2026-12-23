@@ -1046,6 +1046,7 @@ final class SessionCoordinator: ObservableObject {
     private func pointDelivery(for id: UUID) -> PointDelivery {
         PointDelivery.decide(
             agentPaneCount: terminals.agentPaneCount(of: id),
+            paneCount: terminals.paneCount(of: id),
             reported: claudeStateStore.lastReport(for: id)
         )
     }
@@ -1065,13 +1066,19 @@ final class SessionCoordinator: ObservableObject {
         _ note: PointNote, frames: [PointRecorder.Frame], toThread id: UUID?, copies: Bool,
         done: @escaping (String?) -> Void
     ) {
-        // Written only once something will read it.
-        func message() -> String {
-            note.message(pictures: note.clip.flatMap { PointClipSheet.write(frames, for: $0) })
+        guard let clip = note.clip else {
+            return deliver(note.message(), toThread: id, copies: copies, done: done)
         }
+        Task {
+            let pictures = await Task.detached { PointClipSheet.write(frames, for: clip) }.value
+            deliver(note.message(pictures: pictures), toThread: id, copies: copies, done: done)
+        }
+    }
+
+    private func deliver(_ message: String, toThread id: UUID?, copies: Bool, done: @escaping (String?) -> Void) {
         func copy() {
             NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(message(), forType: .string)
+            NSPasteboard.general.setString(message, forType: .string)
         }
         guard !copies, let id else {
             copy()
@@ -1079,9 +1086,10 @@ final class SessionCoordinator: ObservableObject {
         }
         switch pointDelivery(for: id) {
         case .answerFirst:
-            return done("The agent is waiting for an answer in the terminal. Answer it, then send.")
+            copy()
+            return done("Claude may be waiting for your answer in the terminal, so this is on your clipboard.")
         case .type(let submit):
-            let typed = terminals.type(message(), atAgentOf: id, submit: submit) { [weak self] in
+            let typed = terminals.type(message, atAgentOf: id, submit: submit) { [weak self] in
                 self?.pointDelivery(for: id) == .type(submit: true)
             } done: { pressedReturn in
                 done(pressedReturn ? nil : "It’s typed in the terminal. Press Return there to send it.")
@@ -1091,7 +1099,7 @@ final class SessionCoordinator: ObservableObject {
             break
         }
         copy()
-        done("Claude isn’t running in the terminal now, so this is on your clipboard.")
+        done("There isn’t one Claude to send this to in the terminal now, so it’s on your clipboard.")
     }
 
     // MARK: - A thread's canvas
