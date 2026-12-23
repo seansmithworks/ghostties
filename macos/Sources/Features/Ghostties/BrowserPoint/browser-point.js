@@ -20,6 +20,13 @@
     media: [['Height', 'height', 36, 96], ['Corners', 'border-radius', 0, 28]],
     box: [['Padding', 'padding', 6, 26], ['Corners', 'border-radius', 0, 28]],
   };
+  // What each of those really sets, so a page's own value for one part of it
+  // can be put back on its own.
+  const PARTS = {
+    'padding-block': ['padding-top', 'padding-bottom'],
+    padding: ['padding-top', 'padding-right', 'padding-bottom', 'padding-left'],
+    'border-radius': ['border-top-left-radius', 'border-top-right-radius', 'border-bottom-right-radius', 'border-bottom-left-radius'],
+  };
   const CONTROLS = 'button,select,textarea,summary,input:not([type=hidden]),[role=button],[role=tab],[role=switch]';
 
   const isControl = (el) => {
@@ -39,12 +46,7 @@
   // isn't one number a dial can turn (a percentage, `auto`).
   const pageValue = (el, property) => {
     const style = getComputedStyle(el);
-    const read = {
-      'padding-block': 'padding-top',
-      padding: 'padding-top',
-      'border-radius': 'border-top-left-radius',
-    }[property] ?? property;
-    const raw = style.getPropertyValue(read).split(' ')[0];
+    const raw = style.getPropertyValue(PARTS[property]?.[0] ?? property).split(' ')[0];
     if (!/^[\d.]+(px)?$/.test(raw)) return null;
     let value = Math.round(parseFloat(raw));
     if (property === 'border-radius') {
@@ -69,8 +71,9 @@
   // MARK: Naming an element
 
   const clip = (text, max) => {
-    const flat = (text ?? '').replace(/\s+/g, ' ').trim();
-    return flat.length > max ? `${flat.slice(0, max - 1).trimEnd()}…` : flat;
+    // By code point, so an emoji is never cut in half.
+    const flat = [...(text ?? '').toWellFormed().replace(/\s+/g, ' ').trim()];
+    return flat.length > max ? `${flat.slice(0, max - 1).join('').trimEnd()}…` : flat.join('');
   };
   const textOf = (el) => clip(
     el.getAttribute('aria-label') || el.getAttribute('alt') || (el.matches('input,textarea') ? el.placeholder : '') || el.innerText || '',
@@ -80,7 +83,8 @@
   // The shortest path that finds this element and nothing else, for the
   // agent to search the code by. Generated ids and class names (css modules,
   // styled-components) are left out: they aren't in the source.
-  const generated = (name) => /\d{3,}|^css-|^sc-|^:r|__\w{5,}$|^[a-z]*[A-Z0-9]\w*[0-9]\w*$/.test(name);
+  const generated = (name) => /^(css|sc|emotion|jsx|svelte)-\w*\d|^:|\d{4}|__(?=\w*\d)\w{5,}$/.test(name)
+    || /^[a-z]*\d+[a-z]+\d\w*$/i.test(name);
   const segment = (el) => {
     const tag = el.localName;
     if (el.id && !generated(el.id)) return `#${CSS.escape(el.id)}`;
@@ -166,7 +170,10 @@
 
     constructor({ dark = false, copies = false } = {}) {
       this.copies = copies;
-      this.host = document.createElement('ghostties-point');
+      // A plain div: a page can define an element of any other name, and
+      // would be handed the closed root of one it made.
+      this.host = document.createElement('div');
+      this.host.dataset.ghostties = 'point';
       const place = { all: 'initial', position: 'fixed', inset: '0', 'z-index': '2147483647', 'pointer-events': 'none', overflow: 'visible', background: 'transparent' };
       for (const [name, value] of Object.entries(place)) this.host.style.setProperty(name, value, 'important');
       this.host.toggleAttribute('data-dark', dark);
@@ -197,23 +204,32 @@
       this.follow();
     }
 
-    // On top of everything, a page's own dialogs included.
+    // On top of everything. An open modal dialog makes all outside it dead
+    // to clicks, so then it goes inside.
+    home() { return [...document.querySelectorAll('dialog:modal')].at(-1) ?? document.documentElement; }
+
     attach() {
-      document.documentElement.append(this.host);
+      this.home().append(this.host);
       this.host.popover = 'manual';
       this.host.showPopover();
     }
 
+    // Only what the user really did counts: a page can make up events, on
+    // the window and on anything it finds.
+    on(node, type, act, options) {
+      node.addEventListener(type, (e) => { if (e.isTrusted) act(e); }, options);
+    }
+
     listen() {
-      this.shield.addEventListener('pointermove', (e) => { this.under = this.elementAt(e.clientX, e.clientY); });
-      this.shield.addEventListener('pointerleave', () => { this.under = null; });
-      this.shield.addEventListener('click', (e) => {
+      this.on(this.shield, 'pointermove', (e) => { this.under = this.elementAt(e.clientX, e.clientY); });
+      this.on(this.shield, 'pointerleave', () => { this.under = null; });
+      this.on(this.shield, 'click', (e) => {
         const target = this.elementAt(e.clientX, e.clientY);
         if (target) this.pick(target);
       });
       // The shield takes the wheel from whatever scrolls under it; the page
       // itself still scrolls on its own.
-      this.shield.addEventListener('wheel', (e) => {
+      this.on(this.shield, 'wheel', (e) => {
         for (let node = this.elementAt(e.clientX, e.clientY, false); node && node !== document.body && node !== document.documentElement; node = node.parentElement) {
           const style = getComputedStyle(node);
           const turns = (overflow, delta, at, room) => delta && /auto|scroll/.test(overflow) && (delta < 0 ? at > 0 : at < room - 1);
@@ -226,21 +242,21 @@
         }
       }, { passive: false });
 
-      this.remove.addEventListener('click', () => this.drop(this.selected));
-      this.note.addEventListener('input', () => { this.selected.note = this.note.value; });
-      this.dials.addEventListener('input', (e) => this.turn(+e.target.dataset.index, +e.target.value));
-      this.dials.addEventListener('dblclick', (e) => {
+      this.on(this.remove, 'click', () => this.drop(this.selected));
+      this.on(this.note, 'input', () => { this.selected.note = this.note.value; });
+      this.on(this.dials, 'input', (e) => this.turn(+e.target.dataset.index, +e.target.value));
+      this.on(this.dials, 'dblclick', (e) => {
         const index = e.target.dataset.index;
         if (index !== undefined) this.turn(+index, this.selected.dials[+index].from);
       });
-      this.send.addEventListener('click', () => this.submit());
+      this.on(this.send, 'click', () => this.submit());
 
       // Typing here is not the page's business: no shortcut of its own runs.
       for (const type of ['keydown', 'keyup', 'keypress', 'input', 'click', 'pointerdown', 'pointerup', 'mousedown', 'mouseup', 'paste', 'copy', 'cut']) {
         this.host.addEventListener(type, (e) => e.stopPropagation());
       }
       this.onKey = (e) => {
-        if (e.isComposing) return;
+        if (!e.isTrusted || e.isComposing || e.repeat) return;
         if (e.key === 'Escape') {
           e.preventDefault();
           e.stopImmediatePropagation();
@@ -275,7 +291,7 @@
     pick(target) {
       let item = this.items.find((i) => i.el === target);
       if (!item) {
-        item = { el: target, tag: target.localName, text: textOf(target), selector: selectorFor(target), dials: dialsFor(target), note: '', style: undefined };
+        item = { el: target, tag: target.localName, text: textOf(target), selector: selectorFor(target), dials: dialsFor(target), note: '', at: location.href, was: new Map() };
         this.items.push(item);
       }
       this.select(item);
@@ -287,7 +303,7 @@
       this.card.hidden = !item;
       this.pins.replaceChildren(...this.items.map((each, index) => {
         const pin = el('button', { class: 'pin', type: 'button', 'aria-label': `${index + 1}, ${this.title(each)}`, 'aria-current': String(each === item) }, String(index + 1));
-        pin.addEventListener('click', () => this.select(each));
+        this.on(pin, 'click', () => this.select(each));
         each.pin = pin;
         return pin;
       }));
@@ -305,7 +321,11 @@
         this.note.value = item.note;
       }
       this.draw();
-      if (item) this.dock(item);
+      if (item) {
+        this.dock(item);
+        // Say it straight after pointing at it.
+        this.note.focus({ preventScroll: true });
+      }
     }
 
     title(item) { return item.text ? `${item.tag} “${item.text}”` : item.selector; }
@@ -342,20 +362,24 @@
     // Puts an item's dials on its element, over the page's own values.
     apply(item) {
       this.restore(item);
-      const turned = item.dials.filter((dial) => dial.to !== dial.from);
-      if (!turned.length) return;
-      item.style = item.el.getAttribute('style');
-      for (const { property, to } of turned) {
-        item.el.style.setProperty(property, property === 'font-weight' ? String(to) : `${to}px`, 'important');
+      const { style } = item.el;
+      for (const { property, from, to } of item.dials) {
+        if (from === to) continue;
+        for (const part of PARTS[property] ?? [property]) {
+          item.was.set(part, [style.getPropertyValue(part), style.getPropertyPriority(part)]);
+          style.setProperty(part, property === 'font-weight' ? String(to) : `${to}px`, 'important');
+        }
       }
     }
 
-    // Gives the element back exactly as the page had it.
-    restore(item) {
-      if (item.style === undefined) return;
-      if (item.style === null) item.el.removeAttribute('style');
-      else item.el.setAttribute('style', item.style);
-      item.style = undefined;
+    // Gives back only what was turned: the page may have changed the rest of
+    // the element's style meanwhile.
+    restore({ el: target, was }) {
+      for (const [part, [value, priority]] of was) {
+        if (value) target.style.setProperty(part, value, priority); else target.style.removeProperty(part);
+      }
+      if (was.size && target.getAttribute('style') === '') target.removeAttribute('style');
+      was.clear();
     }
 
     // MARK: Following the page
@@ -365,20 +389,28 @@
     follow() {
       const frame = () => {
         if (this.ended) return;
-        if (!this.host.isConnected) this.attach();
+        if (this.host.parentNode !== this.home()) this.attach();
         for (const item of this.items) {
           if (item.el.isConnected) continue;
-          let again = null;
-          try { again = document.querySelector(item.selector); } catch { /* not a selector here */ }
+          const again = this.successor(item);
           if (!again) continue;
           item.el = again;
-          item.style = undefined;
+          item.was = new Map();
           this.apply(item);
         }
         this.draw();
         requestAnimationFrame(frame);
       };
       requestAnimationFrame(frame);
+    }
+
+    // The element that took a removed one's place: the only one the selector
+    // finds, on the same page, saying the same thing.
+    successor({ selector, tag, text, at }) {
+      if (at !== location.href) return null;
+      let found = [];
+      try { found = document.querySelectorAll(selector); } catch { /* it was in a shadow root */ }
+      return found.length === 1 && found[0].localName === tag && textOf(found[0]) === text ? found[0] : null;
     }
 
     draw() {
@@ -435,7 +467,7 @@
         url: location.href,
         width: innerWidth,
         items: this.items.map(({ tag, text, selector, dials, note }) => ({
-          tag, text, selector, note: note.trim(),
+          tag, text, selector, note: note.toWellFormed().trim(),
           edits: dials.filter((d) => d.from !== d.to).map((d) => ({ name: d.name.toLowerCase(), property: d.property, from: d.from, to: d.to })),
         })),
       });
@@ -444,8 +476,8 @@
     // `problem` is why nothing was sent; without one, it was, and the page
     // goes back to how it really is.
     sent(problem) {
-      this.sending = false;
       if (problem) {
+        this.sending = false;
         this.send.disabled = false;
         this.say(problem);
         return;

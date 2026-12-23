@@ -122,7 +122,7 @@ const drawn = async (test) => {
   const words = (node) => (node.nodeType === 3 ? node.nodeValue : (node.children ?? []).map(words).join(''));
   const walk = (node, inside) => {
     if (inside && test({ ...attributes(node), tag: node.localName, words: words(node) })) found.push(node);
-    for (const child of [...(node.children ?? []), ...(node.shadowRoots ?? [])]) walk(child, inside || node.localName === 'ghostties-point');
+    for (const child of [...(node.children ?? []), ...(node.shadowRoots ?? [])]) walk(child, inside || attributes(node)['data-ghostties'] === 'point');
   };
   walk(root, false);
   return Promise.all(found.map(async (node) => {
@@ -192,15 +192,15 @@ const tests = {
     assert.deepEqual(await close, { type: 'close' });
     await run('ghosttiesPoint.end()');
     assert.equal(await styleOf('.save', 'border-radius'), '10px');
-    assert.equal(await inPage('document.querySelector(".save").getAttribute("style")'), 'opacity: 0.99', 'exactly as the page had it');
+    assert.match(await inPage('document.querySelector(".save").getAttribute("style")'), /^opacity: 0.99;?$/, 'exactly as the page had it');
     assert.equal(await inPage('document.querySelector("h1").hasAttribute("style")'), false);
-    assert.equal(await inPage('document.querySelector("ghostties-point")'), null);
+    assert.equal(await inPage('document.querySelector("[data-ghostties]")'), null);
   },
 
   async 'the page neither sees nor hears it'() {
     await open();
     assert.equal(await inPage('typeof ghosttiesPoint'), 'undefined');
-    assert.equal(await inPage('document.querySelector("ghostties-point").shadowRoot'), null);
+    assert.equal(await inPage('document.querySelector("[data-ghostties]").shadowRoot'), null);
     await clickOn('nav a');
     assert.equal(await inPage('location.pathname'), '/trails/ridge-loop', 'a link that is picked is not followed');
     const note = (await classed('note'))[0].box;
@@ -210,6 +210,79 @@ const tests = {
     await run('ghosttiesPoint.end()');
     await clickOn('h1');
     assert.deepEqual(await inPage('seen'), ['pointerdown', 'click'], 'and has its clicks back after');
+  },
+
+  async 'a page cannot pick, write or send'() {
+    await open();
+    await clickOn('h1');
+    await inPage(`(() => {
+      const host = document.querySelector('[data-ghostties]');
+      for (const target of [host, window, document]) {
+        for (const key of ['Enter', 'Escape']) target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+        target.dispatchEvent(new MouseEvent('click', { clientX: 60, clientY: 240, bubbles: true }));
+      }
+    })()`);
+    await wait(60);
+    assert.equal((await classed('card')).length, 1);
+    assert.equal((await classed('pin')).length, 1);
+    const heard = await Promise.race([run('ghosttiesPoint.next()'), wait(200)]);
+    assert.equal(heard, undefined);
+  },
+
+  async 'the page keeps its own changes to a turned element'() {
+    await open();
+    await clickOn('.save');
+    await turn('Corners', 0.9);
+    await inPage('document.querySelector(".save").style.transform = "translateX(3px)"');
+    await turn('Corners', 0.5);
+    await run('ghosttiesPoint.end()');
+    assert.match(await inPage('document.querySelector(".save").getAttribute("style")'), /^opacity: 0.99; transform: translateX\(3px\);?$/);
+  },
+
+  async 'a pin does not jump to another page’s element'() {
+    await open();
+    await clickOn('h1');
+    await turn('Size', 0.9);
+    await inPage('(() => { history.pushState({}, "", "/trails/other"); const h = document.createElement("h1"); h.textContent = "Other trail"; document.querySelector("h1").replaceWith(h); })()');
+    await wait(100);
+    assert.equal(await styleOf('h1', 'font-size'), '24px');
+    assert.equal((await classed('pin')).length, 0);
+  },
+
+  async 'things in a modal dialog can be picked'() {
+    await open();
+    await inPage('(() => { const d = document.createElement("dialog"); const b = document.createElement("button"); b.className = "sure"; b.textContent = "Sure 👩‍🚀"; b.onclick = () => seen.push("pressed"); d.append(b); document.body.append(d); d.showModal(); })()');
+    await wait(100);
+    await clickOn('.sure');
+    assert.deepEqual(await inPage('seen'), []);
+    const next = run('ghosttiesPoint.next()');
+    await key('Enter', 13);
+    assert.equal((await next).items[0].text, 'Sure 👩‍🚀');
+  },
+
+  async 'Enter twice sends once'() {
+    await open();
+    await clickOn('h1');
+    await key('Enter', 13);
+    await key('Enter', 13);
+    assert.equal((await run('ghosttiesPoint.next()')).type, 'send');
+    await run('ghosttiesPoint.sent(null)');
+    await key('Enter', 13);
+    assert.deepEqual(await run('ghosttiesPoint.next()'), { type: 'close' });
+  },
+
+  async 'names written by people stay in the path, generated ones don’t'() {
+    for (const [name, kept] of Object.entries({
+      card__title: true, col12: true, cardV2: true, heroTitle2: true, 'text-gray-500': true, 'btn-primary': true,
+      'css-1x2y3z': false, 'sc-a1b2': false, x1n2onr6: false, Button_save__x7Kd2: false,
+    })) {
+      await open();
+      await inPage(`document.querySelector('.save').className = ${JSON.stringify(name)}`);
+      await clickOn('.ask button');
+      const next = run('ghosttiesPoint.next()');
+      await key('Enter', 13);
+      assert.equal((await next).items[0].selector.includes(name), kept, name);
+    }
   },
 
   async 'escape puts the card away, then stops'() {
@@ -247,7 +320,7 @@ const tests = {
     await wait(100);
     assert.equal(await styleOf('.save', 'border-radius'), turned);
     await run('ghosttiesPoint.end()');
-    assert.equal(await inPage('document.querySelector(".save").getAttribute("style")'), 'opacity: 0.5');
+    assert.match(await inPage('document.querySelector(".save").getAttribute("style")'), /^opacity: 0.5;?$/);
   },
 
   async 'the wheel still scrolls what is under the pointer'() {

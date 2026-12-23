@@ -16,10 +16,13 @@ final class BrowserPointing {
     func start(
         on page: CEFBrowserView,
         options: PointSession.Options,
-        deliver: @escaping (PointNote) -> String?
+        deliver: @escaping (PointNote, @escaping (String?) -> Void) -> Void
     ) {
         end()
-        guard let script = Self.script else { return }
+        guard let script = Self.script else {
+            assertionFailure("browser-point.js is missing from the app")
+            return
+        }
         self.page = page
         let session = PointSession(page: page, script: script, options: options, deliver: deliver) { [weak self] in
             self?.session = nil

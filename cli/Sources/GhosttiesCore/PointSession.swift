@@ -34,9 +34,9 @@ public final class PointSession {
     private let page: PageDevTools
     private let script: String
     private let options: Options
-    /// Takes a note. Returns why it couldn't be delivered, to show the user,
-    /// or nil when it was.
-    private let deliver: (PointNote) -> String?
+    /// Takes a note, and says when it's done why it couldn't be delivered, to
+    /// show the user, or nil when it was.
+    private let deliver: (PointNote, @escaping (String?) -> Void) -> Void
     private let onEnd: () -> Void
     private var state: State = .starting
 
@@ -44,7 +44,7 @@ public final class PointSession {
         page: PageDevTools,
         script: String,
         options: Options,
-        deliver: @escaping (PointNote) -> String?,
+        deliver: @escaping (PointNote, @escaping (String?) -> Void) -> Void,
         onEnd: @escaping () -> Void
     ) {
         self.page = page
@@ -88,17 +88,19 @@ public final class PointSession {
         evaluate("ghosttiesPoint.next()") { [weak self] answered, message in
             guard let self, state != .ended else { return }
             guard answered, let message = message as? [String: Any], message["type"] as? String == "send" else { return end() }
-            let problem: String?
             if let note = Self.note(from: message) {
-                problem = deliver(note)
+                deliver(note) { [weak self] in self?.tell($0) }
             } else {
-                problem = "That couldn't be read. Try again."
+                tell("That couldn't be read. Try again.")
             }
-            // A JSON string is a JavaScript string.
-            let argument = problem.flatMap { try? JSONEncoder().encode($0) }.map { String(decoding: $0, as: UTF8.self) } ?? "null"
-            evaluate("ghosttiesPoint.sent(\(argument))") { _, _ in }
             listen()
         }
+    }
+
+    private func tell(_ problem: String?) {
+        // A JSON string is a JavaScript string.
+        let argument = problem.flatMap { try? JSONEncoder().encode($0) }.map { String(decoding: $0, as: UTF8.self) } ?? "null"
+        evaluate("ghosttiesPoint.sent(\(argument))") { _, _ in }
     }
 
     static func note(from message: [String: Any]) -> PointNote? {

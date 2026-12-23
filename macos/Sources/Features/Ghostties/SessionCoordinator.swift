@@ -1045,9 +1045,8 @@ final class SessionCoordinator: ObservableObject {
 
     private func pointDelivery(for id: UUID) -> PointDelivery {
         PointDelivery.decide(
-            isAgentRunning: ownsTerminalSession(id) && claudeStateStore.isClaudeAlive(for: id),
-            reported: claudeStateStore.state(for: id)?.state,
-            paneCount: terminals.paneCount(of: id)
+            agentPaneCount: terminals.agentPaneCount(of: id),
+            reported: claudeStateStore.lastReport(for: id)
         )
     }
 
@@ -1059,30 +1058,33 @@ final class SessionCoordinator: ObservableObject {
     }
 
     /// Gives `note` to the thread's agent, or puts it on the clipboard when
-    /// the user was told it would go there. Returns why it went nowhere, or
-    /// somewhere else, in the user's words; nil when it went as they expect.
-    func deliver(_ note: PointNote, toThread id: UUID?, copies: Bool) -> String? {
+    /// the user was told it would go there. `done` gets why it went nowhere,
+    /// or somewhere else, in the user's words; nil when it went as they
+    /// expect.
+    func deliver(_ note: PointNote, toThread id: UUID?, copies: Bool, done: @escaping (String?) -> Void) {
         func copy() {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(note.message, forType: .string)
         }
         guard !copies, let id else {
             copy()
-            return nil
+            return done(nil)
         }
         switch pointDelivery(for: id) {
         case .answerFirst:
-            return "The agent is waiting for an answer in the terminal. Answer it, then send."
+            return done("The agent is waiting for an answer in the terminal. Answer it, then send.")
         case .type(let submit):
-            let sent = terminals.type(note.message, into: id, submit: submit) { [weak self] in
+            let typed = terminals.type(note.message, atAgentOf: id, submit: submit) { [weak self] in
                 self?.pointDelivery(for: id) == .type(submit: true)
+            } done: { pressedReturn in
+                done(pressedReturn ? nil : "It’s typed in the terminal. Press Return there to send it.")
             }
-            if sent { return nil }
-            fallthrough
+            if typed { return }
         case .copy:
-            copy()
-            return "No agent is listening in the terminal now, so this is on your clipboard."
+            break
         }
+        copy()
+        done("Claude isn’t running in the terminal now, so this is on your clipboard.")
     }
 
     // MARK: - A thread's canvas

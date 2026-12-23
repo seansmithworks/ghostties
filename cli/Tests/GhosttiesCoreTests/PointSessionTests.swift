@@ -40,7 +40,7 @@ final class PointSessionTests: XCTestCase {
     private func start(problem: String? = nil) -> PointSession {
         let session = PointSession(
             page: page, script: "SCRIPT", options: .init(dark: true, copies: false),
-            deliver: { [weak self] in self?.delivered.append($0); return problem },
+            deliver: { [weak self] note, done in self?.delivered.append(note); done(problem) },
             onEnd: { [weak self] in self?.ends += 1 }
         )
         session.start()

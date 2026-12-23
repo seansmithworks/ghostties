@@ -387,6 +387,10 @@ final class ClaudeStateStore {
         return state
     }
 
+    /// What the session's agent last said it was doing, however long ago. For
+    /// a caller that knows by other means that the agent is still there.
+    func lastReport(for id: UUID) -> ClaudeState.Kind? { states[id]?.state }
+
     /// Whether Claude Code is running in this session right now: a state
     /// exists and has not ended. Unlike `state(for:)` there is no age limit,
     /// so a session idle for hours still counts.

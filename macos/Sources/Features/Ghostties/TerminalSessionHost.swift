@@ -207,7 +207,7 @@ final class TerminalSessionHost {
     /// Whether the session has more than one pane, so an inline answer has no
     /// single surface to go to.
     func isSplit(_ sessionId: UUID) -> Bool {
-        paneCount(of: sessionId) > 1
+        (liveTree(for: sessionId)?.map(\.id).count ?? 0) > 1
     }
 
     /// Sends an Approve/Deny answer to the one surface with this id. The
@@ -220,24 +220,37 @@ final class TerminalSessionHost {
 
     // MARK: - Notes
 
-    func paneCount(of sessionId: UUID) -> Int {
-        liveTree(for: sessionId)?.map(\.id).count ?? 0
+    /// The session's panes that Claude is running in the foreground of, by
+    /// their processes and not by what was last reported.
+    private func agentPanes(of sessionId: UUID) -> [Ghostty.SurfaceView] {
+        liveTree(for: sessionId)?.filter { pane in
+            pane.surfaceModel?.foregroundPID.map(SmartPaste.isClaudeProcess(pid:)) ?? false
+        } ?? []
     }
 
-    /// Types `text` at the session's prompt as a paste, then Return if
-    /// `submit`. False when there is no single live pane to type into.
-    /// `isStillFine` is asked again just before Return, which would answer
-    /// yes to a question that came up in between.
-    func type(_ text: String, into sessionId: UUID, submit: Bool, isStillFine: @escaping () -> Bool) -> Bool {
-        guard paneCount(of: sessionId) == 1,
-              let surface = liveTree(for: sessionId)?.first?.surfaceModel else { return false }
+    func agentPaneCount(of sessionId: UUID) -> Int { agentPanes(of: sessionId).count }
+
+    /// Types `text` at the prompt of the session's one agent as a paste, then
+    /// Return if `submit`. `done` gets whether Return was pressed:
+    /// `mayReturn` is asked just before, since Return would answer yes to a
+    /// question that came up in between. False when there is no such agent.
+    func type(
+        _ text: String, atAgentOf sessionId: UUID, submit: Bool,
+        mayReturn: @escaping () -> Bool, done: @escaping (Bool) -> Void
+    ) -> Bool {
+        let panes = agentPanes(of: sessionId)
+        guard panes.count == 1, let surface = panes[0].surfaceModel else { return false }
         surface.sendText(text)
-        guard submit else { return true }
+        guard submit else {
+            done(false)
+            return true
+        }
         // A Return that arrives with a paste is taken as part of it.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
-            guard isStillFine() else { return }
+            guard mayReturn() else { return done(false) }
             surface.sendKeyEvent(.init(key: .enter, action: .press))
             surface.sendKeyEvent(.init(key: .enter, action: .release))
+            done(true)
         }
         return true
     }
