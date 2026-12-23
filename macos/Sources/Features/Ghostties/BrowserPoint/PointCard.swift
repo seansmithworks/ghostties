@@ -23,11 +23,13 @@ struct PointCard: View {
                 if session.isRecording {
                     stop(session)
                 } else if session.isClipShown, let clip = session.clip {
-                    head("Clip \(PointNote.clock(clip.seconds))", session) { Image(systemName: "play.fill").font(.icon(10)) }
+                    head("Clip \(PointNote.clock(clip.seconds))", session) { Image(systemName: "film").font(.icon(10)) }
                     note(clip.note, session)
-                    Text("Its pictures show whatever was on the page.")
-                        .typeRamp(.label)
-                        .foregroundStyle(theme.inkSecondaryColor)
+                    if session.phase == .open {
+                        Text("Sends pictures of the page as it was.")
+                            .typeRamp(.label)
+                            .foregroundStyle(theme.inkSecondaryColor)
+                    }
                     foot(session)
                 } else if let pick = session.selected {
                     head(pick.title, session) {
@@ -38,12 +40,16 @@ struct PointCard: View {
                     foot(session)
                 } else {
                     HStack(spacing: Space.s8) {
-                        Text(session.picks.isEmpty ? "Click anything on the page" : "Click another")
-                            .typeRamp(.body)
-                            .foregroundStyle(theme.inkSecondaryColor)
-                            .lineLimit(1)
-                        Spacer(minLength: 0)
+                        // No room for it beside a clip, and by then it is known.
+                        if session.clip == nil {
+                            Text(session.picks.isEmpty ? "Click anything on the page" : "Click another")
+                                .typeRamp(.body)
+                                .foregroundStyle(theme.inkSecondaryColor)
+                                .lineLimit(1)
+                            Spacer(minLength: 0)
+                        }
                         record(session)
+                        if session.clip != nil { Spacer(minLength: 0) }
                         if session.canSend || session.phase == .sent { send(session) }
                     }
                     if let notice = session.notice { said(notice) }
