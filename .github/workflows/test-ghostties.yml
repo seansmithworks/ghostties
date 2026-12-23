@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        l: [macos-latest, macos-15, macos-14]
+        l: [macos-14]
     runs-on: ${{ matrix.l }}
     timeout-minutes: 2
     steps:
@@ -29,7 +29,7 @@ jobs:
         run: |
           while :; do
             gh api "$RUN/attempts/$ATTEMPT/jobs" --jq '.jobs[]|[.name,.status,.conclusion,.runner_name]|@tsv' | tee j
-            if [ "$(grep -c "^mac.*completed" j)" = 3 ]; then break; fi
+            if [ "$(grep -c "^mac.*completed" j)" = 1 ]; then break; fi
             sleep 20
           done
           gh api -X POST "$RUN/cancel"
