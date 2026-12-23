@@ -6,7 +6,7 @@ import GhosttiesCore
 enum PointClipSheet {
     private static let columns = 4
     private static let frameWidth: CGFloat = 480
-    private static let gap: CGFloat = 12
+    private static let gap = Space.s12
     private static let captionHeight: CGFloat = 28
 
     /// Where clips are kept: a cache, so macOS clears it when space runs low.
@@ -49,7 +49,7 @@ enum PointClipSheet {
         NSColor.white.setFill()
         NSRect(x: 0, y: 0, width: sheet.pixelsWide, height: sheet.pixelsHigh).fill()
         let caption: [NSAttributedString.Key: Any] = [
-            .font: NSFont.monospacedDigitSystemFont(ofSize: 18, weight: .medium),
+            .font: TypeRole.heading.nsFont(.medium),
             .foregroundColor: NSColor.black,
         ]
         for (index, (at, picture)) in pictures.enumerated() {
