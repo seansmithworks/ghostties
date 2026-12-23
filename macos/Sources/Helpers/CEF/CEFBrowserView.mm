@@ -15,7 +15,7 @@
 #import "include/cef_life_span_handler.h"
 #import "include/cef_devtools_message_observer.h"
 #import "include/cef_registration.h"
-#include <vector>
+#include <map>
 #import "include/cef_display_handler.h"
 #import "include/cef_load_handler.h"
 #import "include/cef_focus_handler.h"
@@ -282,41 +282,45 @@ static int GhosttiesNextDevToolsMessageId() {
     return next++;
 }
 
-/// One-shot observer for a single `Target.getTargetInfo` call. Reads
-/// `targetInfo.targetId` out of the method result and hands it to the
-/// completion on the main queue.
-class GhosttiesTargetIdObserver : public CefDevToolsMessageObserver {
+/// One-shot observer for a single DevTools call. Hands its result to the
+/// completion on the main queue, or nil if the call failed.
+class GhosttiesDevToolsReplyObserver : public CefDevToolsMessageObserver {
 public:
-    explicit GhosttiesTargetIdObserver(void (^completion)(NSString * _Nullable))
-        : completion_([completion copy]) {}
-
-    void SetMessageId(int messageId) { messageId_ = messageId; }
+    GhosttiesDevToolsReplyObserver(int messageId, void (^completion)(NSDictionary * _Nullable))
+        : messageId_(messageId), completion_([completion copy]) {}
 
     void OnDevToolsMethodResult(CefRefPtr<CefBrowser> browser,
                                 int message_id,
                                 bool success,
                                 const void* result,
                                 size_t result_size) override {
-        if (message_id != messageId_ || !completion_) return;
-        NSString *targetId = nil;
-        if (success && result && result_size > 0) {
-            NSData *data = [NSData dataWithBytes:result length:result_size];
-            id json = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
-            if ([json isKindOfClass:[NSDictionary class]]) {
-                id info = ((NSDictionary *)json)[@"targetInfo"];
-                id tid = [info isKindOfClass:[NSDictionary class]] ? ((NSDictionary *)info)[@"targetId"] : nil;
-                if ([tid isKindOfClass:[NSString class]] && [(NSString *)tid length] > 0) targetId = tid;
-            }
+        if (message_id != messageId_) return;
+        NSDictionary *reply = nil;
+        if (success) {
+            NSData *data = [NSData dataWithBytes:result length:result ? result_size : 0];
+            id json = data.length > 0 ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : @{};
+            if ([json isKindOfClass:[NSDictionary class]]) reply = json;
         }
-        void (^done)(NSString * _Nullable) = completion_;
+        Finish(reply);
+    }
+
+    /// The page went away before answering.
+    void OnDevToolsAgentDetached(CefRefPtr<CefBrowser> browser) override { Finish(nil); }
+
+    /// So did this view: no caller is left waiting.
+    ~GhosttiesDevToolsReplyObserver() override { Finish(nil); }
+
+    void Finish(NSDictionary * _Nullable reply) {
+        if (!completion_) return;
+        void (^done)(NSDictionary * _Nullable) = completion_;
         completion_ = nil;
-        dispatch_async(dispatch_get_main_queue(), ^{ done(targetId); });
+        dispatch_async(dispatch_get_main_queue(), ^{ done(reply); });
     }
 
 private:
-    int messageId_ = 0;
-    void (^completion_)(NSString * _Nullable);
-    IMPLEMENT_REFCOUNTING(GhosttiesTargetIdObserver);
+    const int messageId_;
+    void (^completion_)(NSDictionary * _Nullable);
+    IMPLEMENT_REFCOUNTING(GhosttiesDevToolsReplyObserver);
 };
 
 #endif // GHOSTTIES_CEF_AVAILABLE
@@ -327,8 +331,8 @@ private:
 #if GHOSTTIES_CEF_AVAILABLE
     CefRefPtr<CefBrowser> _browser;
     CefRefPtr<GhosttiesCefClient> _client;
-    /// Keeps DevTools observers registered until they have delivered.
-    std::vector<CefRefPtr<CefRegistration>> _devToolsRegistrations;
+    /// Keeps each DevTools call's observer registered until it has delivered.
+    std::map<int, CefRefPtr<CefRegistration>> _devToolsRegistrations;
 #endif
 }
 
@@ -578,21 +582,12 @@ private:
     __weak CEFBrowserView *weakSelf = self;
     void (^run)(void) = ^{
         CEFBrowserView *strongSelf = weakSelf;
-        if (!strongSelf || !strongSelf->_browser) { finish(nil); return; }
-        CefRefPtr<GhosttiesTargetIdObserver> observer(new GhosttiesTargetIdObserver(finish));
-        CefRefPtr<CefRegistration> registration =
-            strongSelf->_browser->GetHost()->AddDevToolsMessageObserver(observer);
-        strongSelf->_devToolsRegistrations.push_back(registration);
-        // CEF can deliver the result before ExecuteDevToolsMethod returns, so
-        // the id must be chosen up front rather than read from the return
-        // value.
-        int messageId = GhosttiesNextDevToolsMessageId();
-        observer->SetMessageId(messageId);
-        int rc = strongSelf->_browser->GetHost()->ExecuteDevToolsMethod(
-                messageId, "Target.getTargetInfo", nullptr);
-        if (rc == 0) {
-            finish(nil);
-        }
+        if (!strongSelf) { finish(nil); return; }
+        [strongSelf runDevToolsMethod:@"Target.getTargetInfo" params:nil completion:^(NSDictionary *result) {
+            id info = result[@"targetInfo"];
+            id tid = [info isKindOfClass:[NSDictionary class]] ? ((NSDictionary *)info)[@"targetId"] : nil;
+            finish([tid isKindOfClass:[NSString class]] && [(NSString *)tid length] > 0 ? tid : nil);
+        }];
     };
     if (_browser) {
         run();
@@ -601,6 +596,39 @@ private:
     }
 #else
     dispatch_async(dispatch_get_main_queue(), ^{ finish(nil); });
+#endif
+}
+
+#pragma mark - DevTools commands
+
+- (void)runDevToolsMethod:(NSString *)method
+                   params:(NSDictionary<NSString *, id> *)params
+               completion:(void (^)(NSDictionary<NSString *, id> * _Nullable))completion {
+#if GHOSTTIES_CEF_AVAILABLE
+    // The id is chosen up front: CEF can deliver the result before the call
+    // that sends the command returns.
+    int messageId = GhosttiesNextDevToolsMessageId();
+    NSData *message = [NSJSONSerialization dataWithJSONObject:@{
+        @"id": @(messageId), @"method": method, @"params": params ?: @{},
+    } options:0 error:nil];
+    if (!_browser || !message) {
+        dispatch_async(dispatch_get_main_queue(), ^{ completion(nil); });
+        return;
+    }
+    __weak CEFBrowserView *weakSelf = self;
+    CefRefPtr<GhosttiesDevToolsReplyObserver> observer(
+        new GhosttiesDevToolsReplyObserver(messageId, ^(NSDictionary *reply) {
+            // The caller's next command registers before this one leaves.
+            completion(reply);
+            CEFBrowserView *strongSelf = weakSelf;
+            if (strongSelf) strongSelf->_devToolsRegistrations.erase(messageId);
+        }));
+    _devToolsRegistrations[messageId] = _browser->GetHost()->AddDevToolsMessageObserver(observer);
+    if (!_browser->GetHost()->SendDevToolsMessage(message.bytes, message.length)) {
+        observer->Finish(nil);
+    }
+#else
+    dispatch_async(dispatch_get_main_queue(), ^{ completion(nil); });
 #endif
 }
 

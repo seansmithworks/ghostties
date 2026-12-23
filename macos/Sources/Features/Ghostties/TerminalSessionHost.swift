@@ -218,6 +218,43 @@ final class TerminalSessionHost {
         return ApprovalKeys.deliver(decision, to: view?.surfaceModel)
     }
 
+    // MARK: - Notes
+
+    /// The session's panes that Claude is running in the foreground of, by
+    /// their processes and not by what was last reported.
+    private func agentPanes(of sessionId: UUID) -> [Ghostty.SurfaceView] {
+        liveTree(for: sessionId)?.filter { pane in
+            pane.surfaceModel?.foregroundPID.map(SmartPaste.isClaudeProcess(pid:)) ?? false
+        } ?? []
+    }
+
+    func agentPaneCount(of sessionId: UUID) -> Int { agentPanes(of: sessionId).count }
+
+    /// Types `text` at the prompt of the session's one agent as a paste, then
+    /// Return if `submit`. `done` gets whether Return was pressed:
+    /// `mayReturn` is asked just before, since Return would answer yes to a
+    /// question that came up in between. False when there is no such agent.
+    func type(
+        _ text: String, atAgentOf sessionId: UUID, submit: Bool,
+        mayReturn: @escaping () -> Bool, done: @escaping (Bool) -> Void
+    ) -> Bool {
+        let panes = agentPanes(of: sessionId)
+        guard panes.count == 1, let surface = panes[0].surfaceModel else { return false }
+        surface.sendText(text)
+        guard submit else {
+            done(false)
+            return true
+        }
+        // A Return that arrives with a paste is taken as part of it.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+            guard mayReturn() else { return done(false) }
+            surface.sendKeyEvent(.init(key: .enter, action: .press))
+            surface.sendKeyEvent(.init(key: .enter, action: .release))
+            done(true)
+        }
+        return true
+    }
+
     // MARK: - What happens in the surfaces
 
     /// Starts reporting surface closes, exit codes and prompts to the owner.

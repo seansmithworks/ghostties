@@ -1041,6 +1041,52 @@ final class SessionCoordinator: ObservableObject {
         }
     }
 
+    // MARK: - Notes about a page
+
+    private func pointDelivery(for id: UUID) -> PointDelivery {
+        PointDelivery.decide(
+            agentPaneCount: terminals.agentPaneCount(of: id),
+            reported: claudeStateStore.lastReport(for: id)
+        )
+    }
+
+    /// Whether a note about the page on the canvas would go on the clipboard:
+    /// the browser is its own session, or no agent is listening beside it.
+    var pointNotesAreCopied: Bool {
+        guard let id = activeThreadWithBrowser else { return true }
+        return pointDelivery(for: id) == .copy
+    }
+
+    /// Gives `note` to the thread's agent, or puts it on the clipboard when
+    /// the user was told it would go there. `done` gets why it went nowhere,
+    /// or somewhere else, in the user's words; nil when it went as they
+    /// expect.
+    func deliver(_ note: PointNote, toThread id: UUID?, copies: Bool, done: @escaping (String?) -> Void) {
+        func copy() {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(note.message, forType: .string)
+        }
+        guard !copies, let id else {
+            copy()
+            return done(nil)
+        }
+        switch pointDelivery(for: id) {
+        case .answerFirst:
+            return done("The agent is waiting for an answer in the terminal. Answer it, then send.")
+        case .type(let submit):
+            let typed = terminals.type(note.message, atAgentOf: id, submit: submit) { [weak self] in
+                self?.pointDelivery(for: id) == .type(submit: true)
+            } done: { pressedReturn in
+                done(pressedReturn ? nil : "It’s typed in the terminal. Press Return there to send it.")
+            }
+            if typed { return }
+        case .copy:
+            break
+        }
+        copy()
+        done("Claude isn’t running in the terminal now, so this is on your clipboard.")
+    }
+
     // MARK: - A thread's canvas
 
     /// Whether the terminal thread `id` has a browser.
@@ -1060,20 +1106,23 @@ final class SessionCoordinator: ObservableObject {
     }
 
     /// Puts `canvas` up for the thread `id`, now if it is selected and when
-    /// it next is otherwise. A browser that takes the whole canvas takes the
-    /// keys; the container hands them back when it leaves.
+    /// it next is otherwise. A browser that takes the whole canvas takes it
+    /// from History too, and takes the keys; the container hands them back
+    /// when it leaves.
     func setCanvas(_ canvas: SessionCanvas, for id: UUID) {
         guard hasPairedBrowser(id) else { return }
         canvases[id] = canvas
         guard id == activeSessionId else { return }
+        if canvas == .browser, isHistoryPresented { isHistoryPresented = false }
         syncBrowserPanelToActiveSession()
         if canvas == .browser {
             (containerView as? WorkspaceViewContainer)?.focusBrowserPage()
         }
     }
 
-    /// Selects the thread `id` with its terminal on the canvas, for "Answer
-    /// in terminal": a browser filling the canvas moves beside it.
+    /// Selects the thread `id` with its terminal on the canvas ("Answer in
+    /// terminal", Cmd+B on a browser of its own): a browser filling the
+    /// thread's canvas moves beside it.
     func focusTerminal(id: UUID) {
         if canvas(for: id) == .browser { canvases[id] = .both }
         focusSession(id: id)
@@ -1222,7 +1271,7 @@ final class SessionCoordinator: ObservableObject {
                 .max { lastActive($0) < lastActive($1) }
             ?? running.max { lastActive($0) < lastActive($1) }
         guard let next else { return false }
-        focusSession(id: next)
+        focusTerminal(id: next)
         return true
     }
 
@@ -1512,6 +1561,13 @@ final class SessionCoordinator: ObservableObject {
         // terminal session stay, even when it was the last session.
         if browserManagers[id] != nil {
             stopSessionWithConfirmation(id: id)
+            return
+        }
+
+        // So does a thread's browser that fills the canvas: Cmd+W never ends
+        // an agent the user can't see.
+        if canvas(for: id) == .browser, !isHistoryPresented, let browserId = pairedBrowserByTerminal[id] {
+            stopSessionWithConfirmation(id: browserId)
             return
         }
 
