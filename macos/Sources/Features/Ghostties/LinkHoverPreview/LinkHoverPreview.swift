@@ -11,7 +11,7 @@ struct LinkPreviewQuery: Equatable {
     var pwd: String?
     var commandHeld: Bool
     /// Paths the text there may be a piece of.
-    var wrapped: [WrappedPath] = []
+    var wrapped: [String] = []
 }
 
 /// A query checked against the filesystem.
@@ -133,7 +133,7 @@ final class LinkHoverPreviewModel: ObservableObject {
         /// Whether the pointer is still on what this card shows.
         func stillShows(_ now: LinkPreviewQuery?) -> Bool {
             guard let now, now.pwd == query.pwd else { return false }
-            func isPiece(_ query: LinkPreviewQuery) -> Bool { query.wrapped.contains { $0.text == hit.link } }
+            func isPiece(_ query: LinkPreviewQuery) -> Bool { query.wrapped.contains(hit.link) }
             if isPiece(query) { return isPiece(now) }
             guard now.link == query.link, hit.link == query.link || now.word == query.word else { return false }
             return hit.target.url.isFileURL || now.commandHeld

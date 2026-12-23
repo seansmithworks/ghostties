@@ -20,21 +20,55 @@ struct PendingLinkClick {
     }
 }
 
+/// The filesystem check behind a click. The press has to be answered before
+/// the terminal can have it, so this waits, but never long: a volume that
+/// doesn't answer costs the click its link, not the app its main thread.
+enum LinkClickCheck {
+    static let patience: TimeInterval = 0.25
+    private static let queue = DispatchQueue(label: "com.seansmithdesign.ghostties.link-click", qos: .userInteractive)
+    /// Taken while a check runs, so clicks don't pile up behind a stuck one.
+    private static let idle = DispatchSemaphore(value: 1)
+
+    private final class Answer<T> { var value: T? }
+
+    /// Nil when `work` returns nil or runs out of time.
+    static func run<T>(_ work: @escaping () -> T?) -> T? {
+        guard idle.wait(timeout: .now()) == .success else { return nil }
+        let answer = Answer<T>()
+        let done = DispatchSemaphore(value: 0)
+        queue.async {
+            answer.value = work()
+            idle.signal()
+            done.signal()
+        }
+        return done.wait(timeout: .now() + patience) == .success ? answer.value : nil
+    }
+}
+
 extension Ghostty.SurfaceView {
     /// The link click a left press at the mouse starts, or nil when the press
     /// is the terminal's: not a thread, no browser for it, a modifier other
     /// than Command, or nothing openable under the pointer.
-    func linkClick(for event: NSEvent) -> PendingLinkClick? {
+    func linkClick(for event: NSEvent, fileManager: FileManager = .default) -> PendingLinkClick? {
         let modifiers = event.modifierFlags
         guard event.clickCount == 1,
               let sessionId = ghosttiesSessionId,
               LinkRouting.placement(for: modifiers) != nil,
               BrowserAgentControl.canOpen(sessionId: sessionId),
-              let query = linkPreviewQuery(commandHeld: modifiers.contains(.command)),
-              let found = LinkRouting.find(query),
-              let open = LinkRouting.route(
-                link: found.link, modifiers: modifiers, sessionId: sessionId, browserAvailable: true, pwd: query.pwd)
+              let query = linkPreviewQuery(commandHeld: modifiers.contains(.command))
         else { return nil }
+        func route(_ link: String) -> LinkRouting.Open? {
+            LinkRouting.route(
+                link: link, modifiers: modifiers, sessionId: sessionId, browserAvailable: true,
+                pwd: query.pwd, fileManager: fileManager)
+        }
+        let open: LinkRouting.Open?
+        if let link = query.link, LinkRouting.isWeb(link) {
+            open = route(link)
+        } else {
+            open = LinkClickCheck.run { LinkRouting.find(query, fileManager: fileManager).flatMap { route($0.link) } }
+        }
+        guard let open else { return nil }
         return PendingLinkClick(
             open: open, sessionId: sessionId, location: event.locationInWindow, mods: Ghostty.ghosttyMods(modifiers))
     }
@@ -48,7 +82,7 @@ extension Ghostty.SurfaceView {
 
     /// The paths the text under the pointer may be a piece of, when the
     /// program in the terminal wrapped them itself.
-    func wrappedPaths() -> [WrappedPath] {
+    func wrappedPaths() -> [String] {
         guard let surface, let word = readTerminal(ghostty_surface_quicklook_word) else { return [] }
         let columns = Int(ghostty_surface_size(surface).columns)
         let (row, column) = word.start.quotientAndRemainder(dividingBy: max(columns, 1))

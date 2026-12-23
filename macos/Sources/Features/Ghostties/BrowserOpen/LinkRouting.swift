@@ -40,23 +40,21 @@ enum LinkRouting {
     }
 
     /// The link a click opens and the hover card previews, or nil when there
-    /// is none: what the engine found, else the word there, else a path the
-    /// program wrapped. What exists as printed wins, but for a folder whose
-    /// path carries on in the next row: `/a/b` over `/c.png` is `/a/b/c.png`.
-    static func find(_ query: LinkPreviewQuery) -> Found? {
+    /// is none: what the engine found, else the word there. Either may be one
+    /// row's piece of a path the program wrapped, and then the whole path
+    /// wins: `README.md` under `/repo/docs/` is `/repo/docs/README.md`, even
+    /// with a `README.md` in the working directory.
+    static func find(_ query: LinkPreviewQuery, fileManager: FileManager = .default) -> Found? {
         var found: Found?
-        var folder: String?
         for (text, isWord) in [(query.link, false), (query.word, true)] where found == nil {
             guard let text = text?.trimmingCharacters(in: .whitespacesAndNewlines),
-                  let target = target(for: text, pwd: query.pwd) else { continue }
+                  target(for: text, pwd: query.pwd, fileManager: fileManager) != nil else { continue }
             found = Found(link: text, isWord: isWord)
-            if case let .path(path) = target, URL(fileURLWithPath: path).hasDirectoryPath { folder = path + "/" }
         }
-        guard found == nil || folder != nil else { return found }
-        for wrapped in query.wrapped {
-            guard case let .path(whole) = target(for: wrapped.text, pwd: query.pwd) else { continue }
-            if let folder, !(wrapped.fillsRows && whole.hasPrefix(folder)) { continue }
-            return Found(link: wrapped.text, isWord: false)
+        for whole in query.wrapped where found.map({ whole.contains($0.link) }) ?? true {
+            if resolvePath(whole, pwd: query.pwd, fileManager: fileManager) != nil {
+                return Found(link: whole, isWord: false)
+            }
         }
         return found
     }
@@ -78,15 +76,19 @@ enum LinkRouting {
         }
     }
 
+    static func isWeb(_ link: String) -> Bool {
+        let lowered = link.lowercased()
+        return lowered.hasPrefix("http://") || lowered.hasPrefix("https://")
+    }
+
     /// An http(s) link `UntrustedURL` allows, a `file://` URL, or a path,
     /// resolved by `resolvePath`. Mail, ssh and other schemes are nil.
     static func target(for link: String, pwd: String?, fileManager: FileManager = .default) -> AgentBrowserTarget? {
-        let lowered = link.lowercased()
-        if lowered.hasPrefix("http://") || lowered.hasPrefix("https://") {
+        if isWeb(link) {
             guard case .allow = UntrustedURL(link).decision else { return nil }
             return .url(link)
         }
-        if lowered.hasPrefix("file://") {
+        if link.lowercased().hasPrefix("file://") {
             guard let url = URL(string: link), url.isFileURL,
                   url.host.map({ $0.isEmpty || $0 == "localhost" }) ?? true
             else { return nil }

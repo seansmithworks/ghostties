@@ -3,47 +3,38 @@ import Foundation
 /// A path a program broke over several rows itself, as Claude Code does in a
 /// narrow terminal: each break is a newline and an indent, so to the engine
 /// every piece is a line of its own.
-struct WrappedPath: Equatable {
-    /// The pieces put back together. Nothing here has checked that it exists.
-    let text: String
-    /// Whether every break came where the row had run out of room, as a wrap
-    /// does. A folder with its contents listed under it doesn't.
-    let fillsRows: Bool
-
+enum WrappedPath {
     /// Rows one path may cover.
     static let maxRows = 8
     /// Columns a program may leave empty at the right of a row it wrapped.
     private static let spareColumns = 8
 
     /// Every path the text at `column` of `row` could be a piece of, the most
-    /// rows first. `line` is a row's text, nil off the screen; `column`
-    /// counts characters.
-    static func candidates(row: Int, column: Int, columns: Int, line: (Int) -> String?) -> [WrappedPath] {
+    /// rows first. Nothing here has checked that they exist. Rows are joined
+    /// only where the upper one had run out of room for what follows, so
+    /// paths listed one under another are not. `line` is a row's text, nil
+    /// off the screen; `column` counts characters.
+    static func candidates(row: Int, column: Int, columns: Int, line: (Int) -> String?) -> [String] {
         guard let here = line(row).flatMap({ Piece($0, .column(column)) }) else { return [] }
         var pieces = [here]
         var top = row
         while pieces[0].continues, pieces.count < maxRows,
-              let above = line(top - 1).flatMap({ Piece($0, .last) }) {
+              let above = line(top - 1).flatMap({ Piece($0, .last) }), above.isFull(before: pieces[0], columns) {
             pieces.insert(above, at: 0)
             top -= 1
         }
         let at = row - top
         while let last = pieces.last, last.breaks, pieces.count < maxRows,
-              let below = line(top + pieces.count).flatMap({ Piece($0, .first) }), below.continues {
+              let below = line(top + pieces.count).flatMap({ Piece($0, .first) }), below.continues,
+              last.isFull(before: below, columns) {
             pieces.append(below)
         }
 
-        var found: [WrappedPath] = []
+        var found: [String] = []
         for count in stride(from: pieces.count, to: 1, by: -1) {
             for start in max(0, at - count + 1)...at where start + count <= pieces.count {
-                let run = pieces[start..<start + count]
-                let text = withoutPunctuation(run.map(\.text).joined())
-                guard text.contains("/"), !text.contains("://") else { continue }
-                found.append(WrappedPath(
-                    text: text,
-                    fillsRows: zip(run, run.dropFirst()).allSatisfy {
-                        $0.rowLength + $1.text.count > columns - spareColumns
-                    }))
+                let text = withoutPunctuation(pieces[start..<start + count].map(\.text).joined())
+                if text.contains("/"), !text.contains("://") { found.append(text) }
             }
         }
         return found
@@ -63,6 +54,11 @@ struct WrappedPath: Equatable {
             case first, last
             /// The one around this character.
             case column(Int)
+        }
+
+        /// Whether its row had no room left for `next`.
+        func isFull(before next: Piece, _ columns: Int) -> Bool {
+            rowLength + next.text.count > columns - spareColumns
         }
 
         init?(_ line: String, _ run: Run) {
