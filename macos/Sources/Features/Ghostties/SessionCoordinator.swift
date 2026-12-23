@@ -183,11 +183,11 @@ final class SessionCoordinator: ObservableObject {
     /// project in the icon rail can restore the correct terminal session.
     private(set) var lastActiveSessionPerProject: [UUID: UUID] = [:]
 
-    /// Tracks when each session last produced output (title change as proxy).
-    /// Used with the activity threshold to distinguish active vs waiting.
-    private var lastOutputTimestamps: [UUID: ContinuousClock.Instant] = [:]
+    /// What each session's agent is doing. Not published: the 1Hz tick
+    /// compares the indicators it produces and publishes only a change.
+    private var activities: [UUID: SessionActivity] = [:]
 
-    /// Combine subscriptions for each session's root surface `$lastOutputDate`.
+    /// Combine subscriptions for each session's output signal.
     private var outputSubscriptions: [UUID: AnyCancellable] = [:]
 
     /// Exit codes received from `GHOSTTY_ACTION_COMMAND_FINISHED` before the surface closes.
@@ -196,17 +196,6 @@ final class SessionCoordinator: ObservableObject {
 
     /// 1-second timer that triggers view re-evaluation for activity state transitions.
     private var activityTimer: Timer?
-
-    /// How long after the last output before a running session transitions from processing.
-    private static let activityThreshold: ContinuousClock.Duration = .seconds(2)
-
-    /// Whether each session is currently at a shell prompt (OSC 133;B received).
-    /// Reset to false on any output activity. Used to distinguish idle vs waiting.
-    private var isAtPrompt: [UUID: Bool] = [:]
-
-    /// The last surface title seen for each session. Used as a proxy for the last
-    /// terminal output line when detecting "needs attention" prompts.
-    private var lastSurfaceTitle: [UUID: String] = [:]
 
 #if DEBUG
     /// Test-only override for `isAgentKindSession`'s store lookup, so tests
@@ -283,24 +272,9 @@ final class SessionCoordinator: ObservableObject {
     /// `nameSyncSubscriptions` above.
     static let nameSyncThrottle: TimeInterval = 5
 
-    /// When each session entered the processing state (continuous output).
-    /// Cleared when the session returns to a prompt. Used for long-running detection.
-    private var processingStartTimes: [UUID: ContinuousClock.Instant] = [:]
-
     /// Last-published indicator state snapshot per session. The activity timer
     /// compares against this cache and suppresses objectWillChange when nothing changed.
     private var cachedIndicatorStates: [UUID: SessionIndicatorState]? = nil
-
-    /// How long a session must be continuously processing before showing as long-running.
-    private static let longRunningThreshold: ContinuousClock.Duration = .seconds(1800)
-
-    /// Known prompt patterns for detecting "needs attention" state.
-    private static let promptPatterns: [String] = [
-        "\\[Y/n\\]", "\\[y/N\\]", "\\[yes/no\\]",
-        "Allow\\s", "Do you want", "Press Enter",
-        "Confirm", "approve", "permission",
-        "\\(y\\)", "\\(yes\\)",
-    ]
 
     init(ghostty: Ghostty.App, notificationCenter: NotificationCenter = .default) {
         self.ghostty = ghostty
@@ -1628,10 +1602,7 @@ final class SessionCoordinator: ObservableObject {
         localContentServers.removeValue(forKey: id)?.forEach { $0.stop() }
         statuses.removeValue(forKey: id)
         outputSubscriptions.removeValue(forKey: id)
-        lastOutputTimestamps.removeValue(forKey: id)
-        isAtPrompt.removeValue(forKey: id)
-        processingStartTimes.removeValue(forKey: id)
-        lastSurfaceTitle.removeValue(forKey: id)
+        activities.removeValue(forKey: id)
         cancelTerminalSync(for: id)
         WorkspaceStore.shared.removeSessionStatus(id: id)
         WorkspaceStore.shared.removeIndicatorState(id: id)
@@ -2232,18 +2203,7 @@ final class SessionCoordinator: ObservableObject {
         outputSubscriptions[sessionId] = outputPublisher
             .sink { [weak self] in
                 guard let self else { return }
-                self.lastOutputTimestamps[sessionId] = .now
-                // Output means we're no longer at the prompt.
-                self.isAtPrompt[sessionId] = false
-                // Start tracking processing duration if not already.
-                if self.processingStartTimes[sessionId] == nil {
-                    self.processingStartTimes[sessionId] = .now
-                }
-                // Capture the surface title as a proxy for the last output line.
-                // Used by isLikelyPromptingForInput to detect attention-needed state.
-                if let title = titleProvider(), !title.isEmpty {
-                    self.lastSurfaceTitle[sessionId] = title
-                }
+                self.activities[sessionId, default: SessionActivity()].noteOutput(title: titleProvider())
                 // Push activity into the workspace store so per-project /
                 // per-session `lastActiveAt` and `lastOutputAt` stay current
                 // with the last output-activity signal (terminal title event
@@ -2371,8 +2331,7 @@ final class SessionCoordinator: ObservableObject {
     @objc private func promptDidBecomeReady(_ notification: Notification) {
         guard let surface = notification.object as? Ghostty.SurfaceView,
               let sessionId = sessionId(for: surface) else { return }
-        isAtPrompt[sessionId] = true
-        processingStartTimes.removeValue(forKey: sessionId)
+        activities[sessionId, default: SessionActivity()].notePromptReady()
     }
 
     /// Observe menu bar session focus requests so clicking a row in the dropdown
@@ -2416,9 +2375,9 @@ final class SessionCoordinator: ObservableObject {
     /// (by the real timer, or synchronously by tests) without waiting on a
     /// `Timer` fire.
     private func performActivityTick() {
-        // Clear any stale `processingStartTimes` entry for a session whose
-        // latest Claude hook event is `idle` (a `Stop`). This is the
-        // 30-minute false-orange fix: `processingStartTimes` is set on
+        // End the stretch of work for a session whose latest Claude hook
+        // event is `idle` (a `Stop`). This is the 30-minute false-orange
+        // fix: `SessionActivity.processingStartedAt` is set on
         // first output and, before this, cleared in exactly one place
         // (`promptDidBecomeReady`, on OSC 133) which Claude's TUI never
         // emits — so every Claude session promoted to `.longRunning` 30
@@ -2468,15 +2427,14 @@ final class SessionCoordinator: ObservableObject {
         }
     }
 
-    /// Clear `processingStartTimes` for any alive session whose latest
-    /// Claude hook state is `idle` — the same mutation `promptDidBecomeReady`
-    /// performs on OSC 133. Mutation lives here (called once per 1Hz tick),
+    /// End the stretch of work for any alive session whose latest Claude
+    /// hook state is `idle`. Mutation lives here (called once per 1Hz tick),
     /// never inside `indicatorState(for:)`, which must stay a pure read
     /// since it is called directly from SwiftUI `body`.
     private func reconcileClaudeState() {
         for id in statuses.keys where statuses[id]?.isAlive == true {
             if claudeStateStore.state(for: id)?.state == .idle {
-                processingStartTimes.removeValue(forKey: id)
+                activities[id]?.noteTurnEnded()
             }
         }
     }
@@ -2484,23 +2442,11 @@ final class SessionCoordinator: ObservableObject {
     /// Pure mapping from a hook-derived kind to the indicator; nil for `.ended`
     /// (fall through to heuristics). Static so tests exercise the real mapping.
     nonisolated static func claudeIndicator(kind: ClaudeState.Kind, isLongRunning: Bool) -> SessionIndicatorState? {
-        switch kind {
-        case .busy: return isLongRunning ? .longRunning : .processing
-        case .idle: return .idle
-        case .needsInput, .needsPermission: return .needsAttention
-        case .ended: return nil
-        }
+        kind.indicator(isLongRunning: isLongRunning)
     }
 
-    /// Compute the view-layer indicator state for a session.
-    ///
-    /// Combines lifecycle status, output recency, and shell prompt signals into
-    /// one of seven visual states. For running sessions:
-    /// - A Claude hook state (if present, not ended, not stale) wins outright
-    /// - Recent output → processing (or long-running if 30+ min continuous)
-    /// - No recent output + at shell prompt → idle
-    /// - No recent output + NOT at prompt + likely prompting → needsAttention
-    /// - No recent output + NOT at shell prompt → waiting
+    /// Compute the view-layer indicator state for a session. The rule is
+    /// `SessionActivity.indicator`; this gathers what it needs.
     func indicatorState(for sessionId: UUID) -> SessionIndicatorState {
         // Browser sessions: map tab loading state to indicator.
         if let manager = browserManagers[sessionId] {
@@ -2514,60 +2460,18 @@ final class SessionCoordinator: ObservableObject {
             ?? WorkspaceStore.shared.globalStatuses[sessionId]
             ?? .exited
 
-        switch status {
-        case .running:
-            // Pure in-memory dictionary lookup, steady-state — no filesystem
-            // access from this render-path call. (The *first* access of
-            // `ClaudeStateStore.shared` does touch the filesystem via its
-            // `init`; `AppDelegate` warms it at launch so that happens before
-            // any render, not here.) `ClaudeStateStore.state(for:)` already
-            // filters out `.ended` and stale entries, so `.ended` never
-            // reaches this switch; the case exists only for exhaustiveness.
-            if let claudeState = claudeStateStore.state(for: sessionId) {
-                let isLongRunning = processingStartTimes[sessionId].map {
-                    ContinuousClock.now - $0 > Self.longRunningThreshold
-                } ?? false
-                if let mapped = Self.claudeIndicator(kind: claudeState.state, isLongRunning: isLongRunning) {
-                    return mapped
-                }
-            }
-            // Check if the session has produced output recently.
-            if let lastOutput = lastOutputTimestamps[sessionId],
-               ContinuousClock.now - lastOutput < Self.activityThreshold {
-                // Check long-running: continuously processing for 30+ min.
-                if let start = processingStartTimes[sessionId],
-                   ContinuousClock.now - start > Self.longRunningThreshold {
-                    return .longRunning
-                }
-                return .processing
-            }
-            // No recent output — check if we're at a shell prompt.
-            if isAtPrompt[sessionId] == true {
-                return .idle
-            }
-            // Not at prompt — check if the agent is likely prompting for user input.
-            if isLikelyPromptingForInput(sessionId: sessionId) {
-                return .needsAttention
-            }
-            // Silent, not at a shell prompt, no prompt-shaped title. For plain
-            // shell sessions `isAtPrompt` is a trustworthy signal (driven by
-            // real OSC 133 markers), so silence-without-it genuinely means
-            // "waiting on something". Agent-kind sessions (Claude Code, custom
-            // agent CLIs) are full-screen TUIs that never emit OSC 133 — for
-            // those, `isAtPrompt` is permanently false and silence alone is not
-            // evidence the user is needed. Absence of evidence must fall back
-            // to the low-salience state, not an attention-seeking one.
-            if isAgentKindSession(sessionId) {
-                return .idle
-            }
-            return .waiting
-
-        case .completed, .exited, .killed:
-            return .inactive
-
-        case .error:
-            return .error
-        }
+        // `claudeStateStore.state(for:)` is a pure in-memory dictionary lookup,
+        // steady-state — no filesystem access from this render-path call. (The
+        // *first* access of `ClaudeStateStore.shared` does touch the filesystem
+        // via its `init`; `AppDelegate` warms it at launch so that happens
+        // before any render, not here.) It already filters out `.ended` and
+        // stale entries, so `.ended` never reaches the rule; the case exists
+        // only for exhaustiveness.
+        return (activities[sessionId] ?? SessionActivity()).indicator(
+            status: status,
+            reported: claudeStateStore.state(for: sessionId)?.state,
+            isAgent: isAgentKindSession(sessionId)
+        )
     }
 
     /// Whether `session`'s Codex hook has never reported and the row should
@@ -2592,7 +2496,7 @@ final class SessionCoordinator: ObservableObject {
     /// Plain shell sessions emit real OSC 133 prompt markers, so `isAtPrompt`
     /// is trustworthy for them. Agent-kind sessions are full-screen TUIs that
     /// never emit that marker, so `isAtPrompt` never becomes true for their
-    /// entire lifetime — the `.waiting` fallback in `indicatorState(for:)`
+    /// entire lifetime — the `.waiting` fallback in `SessionActivity.indicator`
     /// needs to treat their silence differently. Unknown/missing session or
     /// template (lookup failure) returns `false`, preserving the historic
     /// shell-like fallback rather than guessing.
@@ -2607,32 +2511,6 @@ final class SessionCoordinator: ObservableObject {
             return false
         }
         return template.kind != .shell
-    }
-
-    /// Check if a session is likely blocked on user input based on its last output.
-    ///
-    /// Uses two layers of detection:
-    /// - Layer 1: Last output ends with `?` or `:` (prompt character heuristic)
-    /// - Layer 2: Known prompt patterns (permission prompts, yes/no, confirm)
-    ///
-    /// Returns true if a known pattern matches, or if the last line ends with a
-    /// prompt character and is long enough to be meaningful (> 3 chars).
-    private func isLikelyPromptingForInput(sessionId: UUID) -> Bool {
-        guard let lastLine = lastSurfaceTitle[sessionId] else { return false }
-        let trimmed = lastLine.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return false }
-
-        // Layer 1: Last character is ? or :
-        let endsWithPromptChar = trimmed.hasSuffix("?") || trimmed.hasSuffix(":")
-
-        // Layer 2: Known prompt patterns (pure regex, no LLM)
-        let matchesPattern = Self.promptPatterns.contains { pattern in
-            trimmed.range(of: pattern, options: .regularExpression) != nil
-        }
-
-        // Pattern match is a strong signal on its own.
-        // Prompt char is weaker — require minimum line length to avoid false positives.
-        return matchesPattern || (endsWithPromptChar && trimmed.count > 3)
     }
 
     /// Update a session's status locally and in the global store.
@@ -2715,8 +2593,7 @@ final class SessionCoordinator: ObservableObject {
     func injectStressLoad(count: Int) {
         for _ in 0..<count {
             let id = UUID()
-            statuses[id] = .running
-            lastOutputTimestamps[id] = .now
+            seedRunningSessionForTesting(id: id)
         }
         if activityTimer == nil {
             startActivityTimer()
@@ -2869,7 +2746,13 @@ final class SessionCoordinator: ObservableObject {
     /// real GhosttyKit surface. Never used in production.
     func seedRunningSessionForTesting(id: UUID) {
         statuses[id] = .running
-        lastOutputTimestamps[id] = .now
+        let current = activities[id] ?? SessionActivity()
+        activities[id] = SessionActivity(
+            lastOutputAt: .now,
+            processingStartedAt: current.processingStartedAt,
+            isAtPrompt: current.isAtPrompt,
+            lastTitle: current.lastTitle
+        )
     }
 
     /// Test-only: run one 1Hz activity tick synchronously, without waiting
@@ -2890,16 +2773,14 @@ final class SessionCoordinator: ObservableObject {
         lastSurfaceTitle: String? = nil
     ) {
         statuses[id] = status
-        if let lastOutputSecondsAgo {
-            lastOutputTimestamps[id] = ContinuousClock.now - .seconds(lastOutputSecondsAgo)
-        }
-        if let processingStartSecondsAgo {
-            processingStartTimes[id] = ContinuousClock.now - .seconds(processingStartSecondsAgo)
-        }
-        self.isAtPrompt[id] = isAtPrompt
-        if let lastSurfaceTitle {
-            self.lastSurfaceTitle[id] = lastSurfaceTitle
-        }
+        let current = activities[id] ?? SessionActivity()
+        let now = ContinuousClock.now
+        activities[id] = SessionActivity(
+            lastOutputAt: lastOutputSecondsAgo.map { now - .seconds($0) } ?? current.lastOutputAt,
+            processingStartedAt: processingStartSecondsAgo.map { now - .seconds($0) } ?? current.processingStartedAt,
+            isAtPrompt: isAtPrompt,
+            lastTitle: lastSurfaceTitle ?? current.lastTitle
+        )
     }
 #endif
 }

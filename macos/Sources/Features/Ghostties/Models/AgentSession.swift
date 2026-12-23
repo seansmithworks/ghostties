@@ -236,64 +236,12 @@ struct AgentSession: Identifiable, Codable, Hashable {
 
 // MARK: - Runtime State
 
-/// Live status of a running session. Not persisted.
-enum SessionStatus: Equatable {
-    /// Process is alive and running.
-    case running
-    /// Process exited naturally (process_alive was false when surface closed).
-    case exited
-    /// Command completed successfully (exit code 0).
-    case completed
-    /// Command failed with a non-zero exit code.
-    case error(exitCode: Int16)
-    /// Surface was closed while the process was still running (force-killed by user).
-    case killed
-
-    /// Whether the underlying process is still alive.
-    var isAlive: Bool {
-        switch self {
-        case .running: return true
-        case .exited, .completed, .error, .killed: return false
-        }
-    }
-}
-
-// MARK: - Indicator State
-
-/// View-layer state combining lifecycle status + output activity + prompt state.
-///
-/// `SessionStatus` tracks *what happened* to the process. This enum tracks
-/// *what the user should see* — it folds in output recency and shell prompt signals
-/// so the ghost indicator can distinguish seven distinct visual states.
-///
-/// Conforms to `Comparable` so project headers can aggregate by priority.
-/// States needing user attention (`needsAttention`, `waiting`) rank highest below `error`.
-enum SessionIndicatorState: Comparable {
-    case inactive       // exited/completed/killed — collapsed, outline ghost
-    case idle           // at shell prompt, nothing to do
-    case processing     // actively producing output
-    case longRunning    // processing for 30+ min continuously
-    case waiting        // silent, not at shell prompt (subprocess may be running)
-    case needsAttention // agent blocked on user input (permission prompt, question)
-    case error
-
-    /// The priority for aggregation — higher value wins in project headers.
-    private var priority: Int {
-        switch self {
-        case .inactive:       return 0
-        case .idle:           return 1
-        case .processing:     return 2
-        case .longRunning:    return 3
-        case .waiting:        return 4
-        case .needsAttention: return 5
-        case .error:          return 6
-        }
-    }
-
-    static func < (lhs: SessionIndicatorState, rhs: SessionIndicatorState) -> Bool {
-        lhs.priority < rhs.priority
-    }
-}
+/// What a session's agent is doing lives in `GhosttiesCore`, where no terminal
+/// type can reach it and `swift test` runs its rules in CI. The bare names
+/// stay for every call site, as in `ComposerCoreBridge.swift`.
+typealias SessionStatus = GhosttiesCore.SessionStatus
+typealias SessionIndicatorState = GhosttiesCore.SessionIndicatorState
+typealias SessionActivity = GhosttiesCore.SessionActivity
 
 // MARK: - Lifecycle Bucket (Active / Inactive / Archive)
 

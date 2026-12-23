@@ -1,4 +1,5 @@
 import XCTest
+import GhosttiesCore
 @testable import Ghostty
 
 /// Cmd+V on an image-only clipboard becomes a real Ctrl+V; every other
