@@ -1,6 +1,7 @@
 import Combine
 import CryptoKit
 import Foundation
+import GhosttiesCore
 
 /// Raw on-disk shape written by `ghostties-status.sh` to
 /// `~/.ghostties/state/<GHOSTTIES_SESSION_ID>.json`: `{"ghosttiesSessionId",
@@ -302,13 +303,7 @@ struct StructuredPrompt: Equatable {
 /// Decoded, derived state for one Ghostties session, keyed by
 /// `ghosttiesSessionId` (== `AgentSession.id` == `GHOSTTIES_SESSION_ID`).
 struct ClaudeState: Equatable {
-    enum Kind: Equatable {
-        case busy
-        case idle
-        case needsInput
-        case needsPermission
-        case ended
-    }
+    typealias Kind = AgentReportedState
 
     let ghosttiesSessionId: UUID
     let claudeSessionId: String

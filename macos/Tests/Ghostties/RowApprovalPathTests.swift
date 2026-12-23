@@ -1,4 +1,5 @@
 import XCTest
+import GhosttiesCore
 @testable import Ghostty
 
 /// A sidebar row's Approve/Deny go through the same responder, and the same

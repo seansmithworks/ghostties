@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import Testing
+import GhosttiesCore
 @testable import Ghostty
 
 struct MenuBarTests {

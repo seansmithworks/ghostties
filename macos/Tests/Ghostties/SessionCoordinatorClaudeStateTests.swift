@@ -1,11 +1,12 @@
 // IDE-ONLY: not currently exercised in CI macos job (build-only).
 // Run via Xcode Cmd+U or xcodebuild test locally.
 import XCTest
+import GhosttiesCore
 @testable import Ghostty
 
 /// Coverage for the Phase 2 read: `SessionCoordinator.indicatorState(for:)`
 /// consulting its `claudeStateStore`, and `performActivityTick()`'s
-/// `reconcileClaudeState()` clearing `processingStartTimes` on a hook
+/// `reconcileClaudeState()` clearing `processingStartedAt` on a hook
 /// `idle`.
 ///
 /// Each test in *this file*'s `SessionCoordinator` is pointed at its own
@@ -63,7 +64,7 @@ final class SessionCoordinatorClaudeStateTests: XCTestCase {
         addTeardownBlock { self.teardown(id, dir: dir) }
 
         // Deliberately no recent output seeded (unlike
-        // `seedRunningSessionForTesting`): with no `lastOutputTimestamps`
+        // `seedRunningSessionForTesting`): with no `lastOutputAt`
         // entry, `isAtPrompt` false, and no surface title, the pre-Phase-2
         // fall-through resolves `.waiting`, not `.processing` — so this only
         // passes if the hook busy read is what actually produced
@@ -122,7 +123,7 @@ final class SessionCoordinatorClaudeStateTests: XCTestCase {
     }
 
     /// The false-orange regression test. Without `reconcileClaudeState()`
-    /// clearing `processingStartTimes` on a hook `idle`, a session that was
+    /// clearing `processingStartedAt` on a hook `idle`, a session that was
     /// promoted to `.longRunning` before its hook ever went `idle` would
     /// stay `.longRunning` forever, even after a fresh `busy` event.
     func testHookIdleClearsProcessingStartTime() {
@@ -152,7 +153,7 @@ final class SessionCoordinatorClaudeStateTests: XCTestCase {
         XCTAssertEqual(
             WorkspaceStore.shared.globalIndicatorStates[id],
             .processing,
-            "processingStartTimes must be cleared on a hook idle, so a subsequent busy read is .processing, not .longRunning"
+            "processingStartedAt must be cleared on a hook idle, so a subsequent busy read is .processing, not .longRunning"
         )
     }
 
@@ -173,12 +174,12 @@ final class SessionCoordinatorClaudeStateTests: XCTestCase {
     }
 
     /// F5: `reconcileClaudeState()`'s partner promotion inside
-    /// `indicatorState(for:)` — a hook `busy` whose `processingStartTimes`
+    /// `indicatorState(for:)` — a hook `busy` whose `processingStartedAt`
     /// entry already exceeds the long-running threshold must resolve
     /// `.longRunning`, not `.processing`. No existing test reached this:
     /// `testHookIdleClearsProcessingStartTime` clears the value on the idle
     /// tick before the busy read, and every other test above never sets
-    /// `processingStartTimes` at all.
+    /// `processingStartedAt` at all.
     func testHookBusyPastThresholdMapsToLongRunning() {
         let id = UUID()
         let (store, dir) = makeStore()
@@ -187,9 +188,9 @@ final class SessionCoordinatorClaudeStateTests: XCTestCase {
         addTeardownBlock { self.teardown(id, dir: dir) }
 
         // Seed a session already past the 1800s long-running threshold, with
-        // no intervening idle tick to clear processingStartTimes. Deliberately
+        // no intervening idle tick to clear processingStartedAt. Deliberately
         // no recent output (`lastOutputSecondsAgo` omitted): with no
-        // `lastOutputTimestamps` entry the pre-Phase-2 fall-through resolves
+        // `lastOutputAt` entry the pre-Phase-2 fall-through resolves
         // `.waiting`, not `.longRunning` — so this only passes if the hook
         // busy + past-threshold read is what actually produced
         // `.longRunning`.
