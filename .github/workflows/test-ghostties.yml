@@ -177,10 +177,13 @@ jobs:
 
       # The app this job just built, to try a draft without building it on the
       # Mac. Anyone signed in to GitHub can download it (the repo is public).
-      # Never from a fork: it would be a stranger's app under this name.
+      # Never from a fork: it would be a stranger's app under this name. Compared
+      # by name, since this repo is itself a fork and `head.repo.fork` is always true.
       - name: Package the app to try
         id: draft-app
-        if: github.ref != 'refs/heads/main' && !github.event.pull_request.head.repo.fork
+        if: >-
+          github.ref != 'refs/heads/main' &&
+          (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
         env:
           LABEL: ${{ github.head_ref || github.ref_name }}
         run: >-
