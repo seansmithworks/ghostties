@@ -240,26 +240,12 @@ private struct LinkPreviewShield: NSViewRepresentable {
             guard let view, view.window != nil else { return nil }
             return view.convert(view.bounds, to: nil)
         }
-        view.pointerEntered = { [weak model] in _ = model?.pointerEntersCard(at: $0) }
         return view
     }
 
     func updateNSView(_ view: ShieldView, context: Context) {}
 
     final class ShieldView: NSView {
-        var pointerEntered: ((NSPoint) -> Void)?
-
-        /// The terminal's own tracking area reaches under the card, but the
-        /// card staying open doesn't hang on that.
-        override func updateTrackingAreas() {
-            super.updateTrackingAreas()
-            guard trackingAreas.isEmpty else { return }
-            addTrackingArea(NSTrackingArea(
-                rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
-        }
-
-        override func mouseEntered(with event: NSEvent) { pointerEntered?(event.locationInWindow) }
-        override func mouseExited(with event: NSEvent) {}
         override var mouseDownCanMoveWindow: Bool { false }
         override func resetCursorRects() { addCursorRect(bounds, cursor: .arrow) }
         override func mouseDown(with event: NSEvent) {}
