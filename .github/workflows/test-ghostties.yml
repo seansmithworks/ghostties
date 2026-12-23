@@ -79,7 +79,7 @@ jobs:
               | "\(.status) \(now - (.created_at | fromdate) | floor)"') || state=unknown
             case "$state" in
               in_progress | completed) echo "A Mac picked it up."; exit 0 ;;
-              queued) if (( age >= 860 )); then break; fi ;;
+              queued) if (( age >= 5 )); then break; fi ;;
             esac
             sleep 15
           done
