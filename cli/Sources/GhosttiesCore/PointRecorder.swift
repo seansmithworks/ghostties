@@ -58,6 +58,9 @@ public final class PointRecorder {
     /// the user stopped for.
     func stop() { isRunning = false }
 
+    /// Doesn't wait for that one any longer.
+    func dropLast() { clip += 1 }
+
     /// Stops, and lets go of everything taken.
     func discard() {
         isRunning = false

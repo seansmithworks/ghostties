@@ -373,11 +373,29 @@ final class PointSessionTests: XCTestCase {
         session.record()
         session.stop()
         pass(1)
-        XCTAssertTrue(page.shown?.contains(#""recording":false"#) ?? false, "a page that never sends it")
-        session.end()
-        let told = page.evaluated.count
+        XCTAssertTrue(page.shown?.contains(#""recording":false"#) ?? false, "a page that takes too long")
         page.held.removeFirst()()
-        XCTAssertEqual(page.evaluated.count, told)
+        session.send()
+        XCTAssertEqual(delivered.count, 1)
+        XCTAssertTrue(frames.isEmpty, "that one may show them")
+    }
+
+    func testAnEarlierClipDoesNotBringTheMarksBack() {
+        let session = start()
+        page.isSlow = true
+        session.record()
+        session.stop()
+        pass(0.3)
+        session.record()
+        page.held.removeFirst()()
+        pass(0.2)
+        session.stop()
+        pass(0.6)
+        XCTAssertTrue(page.shown?.contains(#""recording":true"#) ?? false)
+        page.held.removeFirst()()
+        XCTAssertTrue(page.shown?.contains(#""recording":false"#) ?? false)
+        session.send()
+        XCTAssertEqual(frames.count, 1)
     }
 
     func testRecordingAgainWaitsForTheLastPicture() {

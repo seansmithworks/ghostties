@@ -76,6 +76,7 @@ public final class PointSession {
         page: page, now: now, later: later, onFull: { [weak self] in self?.cut() }, onLast: { [weak self] in self?.showMarks() })
     /// A clip's last picture is on its way, and the marks aren't to be in it.
     private var isLastPictureDue = false
+    private var cuts = 0
     private var moments: [PointNote.Clip.Moment] = []
     /// A page can make things happen all by itself.
     private static let mostMoments = 500
@@ -159,8 +160,14 @@ public final class PointSession {
         clip = PointNote.Clip(seconds: max(1, recorder.elapsed.rounded(.down)), moments: moments)
         recorder.stop()
         isLastPictureDue = recorder.isAsking
-        // A page that never sends it gets the marks back all the same.
-        if isLastPictureDue { later(1) { [weak self] in self?.showMarks() } }
+        cuts += 1
+        // A page that takes too long gets the marks back, and the clip goes without.
+        let cut = cuts
+        later(1) { [weak self] in
+            guard let self, cut == cuts, isLastPictureDue, !isRecording else { return }
+            recorder.dropLast()
+            showMarks()
+        }
         select(nil)
         isClipShown = true
         onChange()
