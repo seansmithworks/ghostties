@@ -35,7 +35,9 @@ enum BrowserShortcut: Equatable {
     }
 
     /// Cmd+W with the browser focused closes its selected tab while it has
-    /// others. Its last tab, or any other focus, closes the session as before.
+    /// others. Its last tab, or any other focus, closes the session, or only
+    /// the browser when it fills the canvas
+    /// (`SessionCoordinator.closeCurrentSessionWithConfirmation`).
     static func closeTarget(browserHasFocus: Bool, tabCount: Int) -> CloseTarget {
         browserHasFocus && tabCount > 1 ? .browserTab : .session
     }

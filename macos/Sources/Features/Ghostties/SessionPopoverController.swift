@@ -212,7 +212,7 @@ final class SessionPopoverController {
     private func answerInTerminal() {
         guard let id = currentSessionId else { return }
         dismiss()
-        coordinator?.focusSession(id: id)
+        coordinator?.focusTerminal(id: id)
     }
 
     /// Approve/Deny from a sidebar row's inline action line: the one path

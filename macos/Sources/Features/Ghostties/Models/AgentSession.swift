@@ -242,6 +242,8 @@ struct AgentSession: Identifiable, Codable, Hashable {
 typealias SessionStatus = GhosttiesCore.SessionStatus
 typealias SessionIndicatorState = GhosttiesCore.SessionIndicatorState
 typealias SessionActivity = GhosttiesCore.SessionActivity
+typealias SessionCanvas = GhosttiesCore.SessionCanvas
+typealias SessionCanvases = GhosttiesCore.SessionCanvases
 
 // MARK: - Lifecycle Bucket (Active / Inactive / Archive)
 

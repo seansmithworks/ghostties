@@ -1,14 +1,19 @@
 import AppKit
 
 /// URL bar + navigation controls for the browser panel.
-/// Layout: [<] [>] [↻] [____URL field____] [DevTools]
+/// Layout: [<] [>] [↻] [____URL field____] [Expand] [DevTools]
 @MainActor
 final class BrowserNavigationBar: NSView {
     let backButton: NSButton
     let forwardButton: NSButton
     let reloadButton: NSButton
     let urlField: NSTextField
+    /// Fills the canvas with a thread's browser, or puts it back beside the
+    /// terminal; hidden for a browser that has no terminal to sit beside.
+    let fullCanvasButton: NSButton
     let devToolsButton: NSButton
+    /// The buttons after the URL field. A stack, so a hidden one leaves no gap.
+    private let trailingButtons: NSStackView
     #if DEBUG
     /// "Driven by <session>" while an agent is attached; hidden otherwise.
     let drivenByPill = BrowserDrivenByPill()
@@ -29,10 +34,19 @@ final class BrowserNavigationBar: NSView {
             symbolName: "arrow.clockwise",
             accessibilityDescription: "Reload"
         )
+        fullCanvasButton = Self.makeSymbolButton(
+            symbolName: Self.fullCanvasSymbol(isFull: false),
+            accessibilityDescription: Self.fullCanvasLabel(isFull: false)
+        )
+        fullCanvasButton.toolTip = Self.fullCanvasLabel(isFull: false)
+        fullCanvasButton.isHidden = true
         devToolsButton = Self.makeSymbolButton(
             symbolName: "wrench.and.screwdriver",
             accessibilityDescription: "Developer Tools"
         )
+        trailingButtons = NSStackView(views: [fullCanvasButton, devToolsButton])
+        trailingButtons.spacing = 4
+        trailingButtons.translatesAutoresizingMaskIntoConstraints = false
 
         urlField = NSTextField()
         urlField.translatesAutoresizingMaskIntoConstraints = false
@@ -61,14 +75,14 @@ final class BrowserNavigationBar: NSView {
             addSubview(button)
         }
         addSubview(urlField)
-        addSubview(devToolsButton)
-        let urlFieldTrailing = urlField.trailingAnchor.constraint(equalTo: devToolsButton.leadingAnchor, constant: -8)
+        addSubview(trailingButtons)
+        let urlFieldTrailing = urlField.trailingAnchor.constraint(equalTo: trailingButtons.leadingAnchor, constant: -8)
         #if DEBUG
         addSubview(drivenByPill)
         urlFieldTrailingToDevTools = urlFieldTrailing
         urlFieldTrailingToPill = urlField.trailingAnchor.constraint(equalTo: drivenByPill.leadingAnchor, constant: -8)
         NSLayoutConstraint.activate([
-            drivenByPill.trailingAnchor.constraint(equalTo: devToolsButton.leadingAnchor, constant: -8),
+            drivenByPill.trailingAnchor.constraint(equalTo: trailingButtons.leadingAnchor, constant: -8),
             drivenByPill.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
         #endif
@@ -95,9 +109,9 @@ final class BrowserNavigationBar: NSView {
             urlFieldTrailing,
             urlField.centerYAnchor.constraint(equalTo: centerYAnchor),
 
-            // DevTools button at trailing edge
-            devToolsButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
-            devToolsButton.centerYAnchor.constraint(equalTo: centerYAnchor),
+            // Expand and DevTools at trailing edge
+            trailingButtons.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
+            trailingButtons.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
     }
 
@@ -110,6 +124,27 @@ final class BrowserNavigationBar: NSView {
             systemSymbolName: isLoading ? "xmark" : "arrow.clockwise",
             accessibilityDescription: isLoading ? "Stop" : "Reload"
         )
+    }
+
+    /// Shows the expand button as what pressing it does next, or hides it
+    /// (nil).
+    func setFullCanvas(_ isFull: Bool?) {
+        fullCanvasButton.isHidden = isFull == nil
+        guard let isFull else { return }
+        let label = Self.fullCanvasLabel(isFull: isFull)
+        fullCanvasButton.image = NSImage(
+            systemSymbolName: Self.fullCanvasSymbol(isFull: isFull),
+            accessibilityDescription: label
+        )
+        fullCanvasButton.toolTip = label
+    }
+
+    private static func fullCanvasSymbol(isFull: Bool) -> String {
+        isFull ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right"
+    }
+
+    private static func fullCanvasLabel(isFull: Bool) -> String {
+        isFull ? "Show Beside Terminal" : "Fill Canvas"
     }
 
     /// Puts the cursor in the URL field with its whole text selected.
