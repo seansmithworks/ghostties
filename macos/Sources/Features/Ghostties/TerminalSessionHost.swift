@@ -60,7 +60,7 @@ final class TerminalSessionHost {
 
     /// Session → its full split tree. The active session's tree may be stale
     /// (the controller owns the live version); call `snapshotActiveTree()` to
-    /// sync before reading, or read `liveTree(for:)`.
+    /// sync before reading.
     private(set) var trees: [UUID: Tree] = [:]
 
     /// Exit codes received from `GHOSTTY_ACTION_COMMAND_FINISHED` before the surface closes.

@@ -481,7 +481,7 @@ final class SessionCoordinator: ObservableObject {
         // stay where they are.
         if takesFocus {
             syncBrowserPanelToActiveSession()
-            if let tree = terminals.trees[session.id] { terminals.show(tree) }
+            terminals.show(sessionId: session.id)
         }
 
         // Sidebar smart-sections (plan unit 4): session creation / relaunch is a
@@ -2021,7 +2021,7 @@ final class SessionCoordinator: ObservableObject {
         projectSyncSubscriptions.removeValue(forKey: sessionId)
     }
 
-    /// Testable core of `subscribeToOutput` — generic over the output
+    /// Testable core of `subscribe(to:sessionId:)` — generic over the output
     /// publisher and injectable `store`, mirroring `subscribeNameSync`'s
     /// `interval:`/`store:` pattern below, so `@testable import` can drive it
     /// with a `PassthroughSubject<Void, Never>` and an isolated
@@ -2078,7 +2078,7 @@ final class SessionCoordinator: ObservableObject {
     /// `interval` is honored on every call — unlike the deleted
     /// `scheduleNameSync(interval:)`, there is no "already exists, silently
     /// ignore the new value" hazard here because this is called exactly once
-    /// per session, at subscription setup in `subscribeToOutput`.
+    /// per session, in `subscribe(to:sessionId:)`.
     func subscribeNameSync<P: Publisher>(
         sessionId: UUID,
         titlePublisher: P,
@@ -2524,10 +2524,8 @@ final class SessionCoordinator: ObservableObject {
     var nameSyncSubscriptionCountForTesting: Int { nameSyncSubscriptions.count }
 
     /// Test-only seam for driving `setStatus(_:for:)` directly. Exercises the
-    /// same mutation `closeSession`/`handleSurfaceClose` use, including
-    /// `.exited`/`.completed` terminal statuses that `handleSurfaceClose`
-    /// reaches but which have no seam reachable without a live GhosttyKit
-    /// surface. Never used in production.
+    /// same mutation `closeSession`/`terminalSurfacesEnded` use, for any
+    /// status. Never used in production.
     func setStatusForTesting(_ status: SessionStatus, for id: UUID) {
         setStatus(status, for: id)
     }

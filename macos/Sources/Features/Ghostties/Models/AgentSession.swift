@@ -263,9 +263,9 @@ extension SessionBucket {
     /// deliberately `status.isAlive` (i.e. `status == .running`), NOT
     /// `SessionIndicatorState != .inactive` — indicator state reports
     /// `.error` as "not inactive" for a session whose surface has ALREADY
-    /// closed (`TerminalSessionHost.handleSurfaceClose` sets
-    /// `.error`/`.exited`/`.completed` only AFTER removing the surface from
-    /// `sessionTrees`), which would leave a closed, errored session stuck in
+    /// closed (`SessionCoordinator.terminalSurfacesEnded` sets
+    /// `.error`/`.exited`/`.completed` only AFTER the terminal has been
+    /// removed), which would leave a closed, errored session stuck in
     /// Active forever. `status.isAlive` is true only while a live surface
     /// exists.
     ///

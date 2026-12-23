@@ -63,10 +63,15 @@ final class SessionActivityTests: XCTestCase {
     }
 
     func testAPromptShapedTitleNeedsAttention() {
-        for title in ["Overwrite file?", "Password:", "Proceed [Y/n]", "Allow this", "Do you want to go on", "  Continue?  "] {
+        let known = [
+            "Proceed [Y/n]", "Proceed [y/N]", "Proceed [yes/no]", "Allow this", "Do you want to go on",
+            "Press Enter to go on", "Confirm the change", "Waiting for you to approve", "Needs permission",
+            "Go on (y)", "Go on (yes)",
+        ]
+        for title in known + ["yes?", "Overwrite file?", "Password:", "  Continue?  "] {
             XCTAssertEqual(indicator(SessionActivity(lastTitle: title), isAgent: true), .needsAttention, title)
         }
-        for title in ["", "   ", "ok?", "a:", "building the app"] {
+        for title in ["", "   ", "ok?", "a:", "building the app", "press enter to go on", "Allow"] {
             XCTAssertEqual(indicator(SessionActivity(lastTitle: title), isAgent: true), .idle, title)
         }
     }

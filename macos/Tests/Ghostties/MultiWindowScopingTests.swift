@@ -181,7 +181,8 @@ final class MultiWindowScopingTests: XCTestCase {
     /// .recomputeLanes()` → `@Published lanes` → SwiftUI row re-renders.
     /// No `SessionCoordinator` method is called on this path.
     func testSessionCoordinator_doesNotObserveTaskStatusFlips() {
-        // `SessionCoordinator` registers four NotificationCenter observers:
+        // `SessionCoordinator` and its `TerminalSessionHost` register these
+        // NotificationCenter observers:
         //   1. `.workspaceProjectWillBeRemoved` → closeAllSessions (project GC)
         //   2. `Ghostty.Notification.ghosttyCloseSurface` → handleSurfaceClose
         //   3. `Ghostty.Notification.ghosttyCommandFinished` → commandDidFinish
@@ -192,7 +193,7 @@ final class MultiWindowScopingTests: XCTestCase {
         // to `.ghostties/tasks/*.md`. The file-watcher drives lane migration in
         // `TaskStore.recomputeLanes()` only — it never calls `SessionCoordinator`.
         //
-        // Verified by reading `SessionCoordinator.swift` in full. No observer
+        // Verified by reading both files in full. No observer
         // subscribes to a task-status notification name.
         //
         // Therefore: the P1-001 multi-window filter pattern (filter by
