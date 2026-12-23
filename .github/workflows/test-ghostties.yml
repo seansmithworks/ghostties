@@ -22,6 +22,7 @@ on:
     branches:
       - main
       - "feat/**"
+      - "claude/ci-probe-hosted-tests"
   pull_request:
     branches:
       - main
@@ -73,7 +74,7 @@ jobs:
     # Xcode/SDK is within Zig 0.15.2's supported range. Revisit when the
     # pinned Zig version gains macOS 26 SDK support.
     runs-on: macos-15
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
@@ -167,8 +168,43 @@ jobs:
             -derivedDataPath build \
             ONLY_ACTIVE_ARCH=YES \
             ARCHS=arm64 \
+            GHOSTTIES_DEV_BUNDLE_SUFFIX=.capture \
             -skipPackagePluginValidation \
-            CODE_SIGNING_ALLOWED=NO
+            CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= \
+            CODE_SIGNING_REQUIRED=NO ENABLE_HARDENED_RUNTIME=NO
+
+      # PROBE ONLY, never for merge: do the app-hosted tests run on a runner
+      # when the host is ad-hoc signed?
+      - name: Hosted tests (probe)
+        working-directory: macos
+        timeout-minutes: 30
+        run: |
+          set -o pipefail
+          mkdir -p /tmp/Ghostty && touch /tmp/Ghostty/testing_config.ghostty
+          xcodebuild test-without-building \
+            -scheme Ghostties \
+            -configuration Debug \
+            -destination 'platform=macOS' \
+            -derivedDataPath build \
+            -resultBundlePath "$RUNNER_TEMP/hosted.xcresult" \
+            -only-testing:GhosttyTests \
+            ONLY_ACTIVE_ARCH=YES ARCHS=arm64 \
+            -skipPackagePluginValidation | tee "$RUNNER_TEMP/hosted.log"
+
+      - name: Hosted test summary
+        if: always()
+        run: |
+          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/hosted.xcresult" > "$RUNNER_TEMP/summary.json" || true
+          cat "$RUNNER_TEMP/summary.json" || true
+          ls -la ~/Library/Logs/DiagnosticReports 2>/dev/null || true
+          mkdir -p "$RUNNER_TEMP/out" && cp "$RUNNER_TEMP"/summary.json "$RUNNER_TEMP"/hosted.log "$RUNNER_TEMP/out/" || true
+          cp ~/Library/Logs/DiagnosticReports/* "$RUNNER_TEMP/out/" || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hosted-tests
+          path: ${{ runner.temp }}/out
 
       - name: Tests stay out of the app's real defaults domain
         run: bash scripts/check-test-defaults.sh
