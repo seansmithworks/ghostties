@@ -410,13 +410,14 @@ const tests = {
       'tap button Save offline', 'tap button Save offline', 'tap input Password', 'type input Password', 'press Enter', 'tap div div.edit', 'type div div.edit', 'tap div div.composer', 'press Escape', 'scroll',
     ]);
     assert.ok(!JSON.stringify(app.heard).match(/hunter|private words/), 'nothing typed is passed on');
+    const { length } = await inPage('seen');
     app.recording = false;
     await show();
     await wait(60);
     assert.equal((await classed('pin')).length, 1);
     await clickOn('h1');
     assert.equal(app.picks.length, 2, 'back to pointing');
-    assert.equal((await inPage('seen')).length, 10);
+    assert.equal((await inPage('seen')).length, length, 'and the page gets no more of them');
   },
 
   async 'a page that leaves drops the call'() {
