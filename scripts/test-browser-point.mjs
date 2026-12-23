@@ -81,12 +81,13 @@ const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 // MARK: What the app does
 
 let world;
-const run = async (expression, contextId = world) => {
-  const { result, exceptionDetails } = await cdp('Runtime.evaluate', { expression, contextId, awaitPromise: true, returnByValue: true });
+const evaluate = async (params) => {
+  const { result, exceptionDetails } = await cdp('Runtime.evaluate', { awaitPromise: true, returnByValue: true, ...params });
   if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
   return result.value;
 };
-const inPage = (expression) => run(expression, undefined);
+const run = (expression) => evaluate({ expression, contextId: world });
+const inPage = (expression) => evaluate({ expression });
 const open = async (options = { dark: false, copies: false }, [width, height] = [342, 560]) => {
   await cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile: false });
   await cdp('Page.navigate', { url: `${origin}/trails/ridge-loop` });
@@ -257,12 +258,14 @@ const tests = {
   },
 
   async 'the card stays off what was picked'() {
+    // At 400 high there is no room for both, only for the card.
     for (const size of [[342, 560], [342, 400], [900, 620]]) {
       for (const selector of ['nav a', '.save', '.body']) {
         await open({}, size);
         await clickOn(selector);
         const card = (await classed('card'))[0].box;
         assert.ok(card.left >= 0 && card.top >= 0 && card.right <= size[0] && card.bottom <= size[1], `${selector} at ${size}: the card is on screen`);
+        if (size[1] === 400) continue;
         const box = await inPage(`(({ left, top, right, bottom }) => ({ left, top, right, bottom }))(document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect())`);
         const clear = card.top >= box.bottom || card.bottom <= box.top || card.left >= box.right || card.right <= box.left;
         assert.ok(clear, `${selector} at ${size}: ${JSON.stringify({ card, box })}`);
