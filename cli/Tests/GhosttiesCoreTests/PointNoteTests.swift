@@ -22,6 +22,11 @@ final class PointNoteTests: XCTestCase {
         """)
     }
 
+    func testAnElementFromAnotherPageSaysWhich() {
+        let message = note(.init(tag: "h1", text: "Trails", selector: "h1", page: "http://localhost:5173/")).message
+        XCTAssertTrue(message.hasPrefix("1 h1 “Trails” (h1)\n    on (http://localhost:5173/)\n"))
+    }
+
     func testAnElementWithNoWordsGoesByItsTag() {
         XCTAssertTrue(note(.init(tag: "img", text: "", selector: "header > img")).message.hasPrefix("1 img (header > img)\n"))
     }
@@ -55,13 +60,17 @@ final class PointNoteTests: XCTestCase {
     // MARK: Where it goes
 
     func testANoteIsOnlySentToAnAgentThatIsListening() {
-        XCTAssertEqual(PointDelivery.decide(agentPaneCount: 1, reported: .idle), .type(submit: true))
-        XCTAssertEqual(PointDelivery.decide(agentPaneCount: 1, reported: .busy), .type(submit: true))
-        XCTAssertEqual(PointDelivery.decide(agentPaneCount: 1, reported: .needsPermission), .answerFirst, "Return there would approve")
-        XCTAssertEqual(PointDelivery.decide(agentPaneCount: 1, reported: .needsInput), .answerFirst)
-        XCTAssertEqual(PointDelivery.decide(agentPaneCount: 1, reported: nil), .type(submit: false), "it may be asking something")
-        XCTAssertEqual(PointDelivery.decide(agentPaneCount: 1, reported: .ended), .type(submit: false), "a new one that hasn't spoken yet")
-        XCTAssertEqual(PointDelivery.decide(agentPaneCount: 0, reported: .idle), .copy, "it crashed: a shell would run this")
-        XCTAssertEqual(PointDelivery.decide(agentPaneCount: 2, reported: .idle), .copy, "no telling which")
+        XCTAssertEqual(PointDelivery.decide(agentPaneCount: 1, paneCount: 1, reported: .idle), .type(submit: true))
+        XCTAssertEqual(PointDelivery.decide(agentPaneCount: 1, paneCount: 1, reported: .busy), .type(submit: true))
+        XCTAssertEqual(PointDelivery.decide(agentPaneCount: 1, paneCount: 1, reported: .needsPermission), .answerFirst, "Return there would approve")
+        XCTAssertEqual(PointDelivery.decide(agentPaneCount: 1, paneCount: 1, reported: .needsInput), .answerFirst)
+        XCTAssertEqual(PointDelivery.decide(agentPaneCount: 1, paneCount: 1, reported: nil), .type(submit: false), "it may be asking something")
+        XCTAssertEqual(PointDelivery.decide(agentPaneCount: 1, paneCount: 1, reported: .ended), .type(submit: false), "a new one that hasn't spoken yet")
+        XCTAssertEqual(PointDelivery.decide(agentPaneCount: 0, paneCount: 1, reported: .idle), .copy, "it crashed: a shell would run this")
+        XCTAssertEqual(PointDelivery.decide(agentPaneCount: 2, paneCount: 2, reported: .idle), .copy, "no telling which")
+        XCTAssertEqual(
+            PointDelivery.decide(agentPaneCount: 1, paneCount: 2, reported: .idle), .type(submit: false),
+            "that may be another pane's agent speaking, and this one may be asking for permission"
+        )
     }
 }

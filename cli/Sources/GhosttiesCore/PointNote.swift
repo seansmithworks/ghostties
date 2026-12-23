@@ -23,9 +23,11 @@ public struct PointNote: Equatable, Sendable, Decodable {
         public var selector: String
         public var note: String
         public var edits: [Edit]
+        /// The address it was picked at.
+        public var page: String?
 
-        public init(tag: String, text: String, selector: String, note: String = "", edits: [Edit] = []) {
-            (self.tag, self.text, self.selector, self.note, self.edits) = (tag, text, selector, note, edits)
+        public init(tag: String, text: String, selector: String, note: String = "", edits: [Edit] = [], page: String? = nil) {
+            (self.tag, self.text, self.selector, self.note, self.edits, self.page) = (tag, text, selector, note, edits, page)
         }
     }
 
@@ -55,6 +57,7 @@ public struct PointNote: Equatable, Sendable, Decodable {
             let tag = Self.quoted(item.tag, 40)
             let name = item.text.isEmpty ? tag : "\(tag) “\(Self.quoted(item.text, 60))”"
             lines.append("\(index + 1) \(name) (\(Self.quoted(item.selector, 200)))")
+            if let page = item.page, page != url { lines.append("    on (\(Self.quoted(page, 300)))") }
             let note = Self.plain(item.note, 280)
             for edit in item.edits {
                 lines.append("    \(Self.plain(edit.name, 40)) \(Self.number(edit.from)) → \(Self.number(edit.to))")

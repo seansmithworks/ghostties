@@ -1046,6 +1046,7 @@ final class SessionCoordinator: ObservableObject {
     private func pointDelivery(for id: UUID) -> PointDelivery {
         PointDelivery.decide(
             agentPaneCount: terminals.agentPaneCount(of: id),
+            paneCount: terminals.paneCount(of: id),
             reported: claudeStateStore.lastReport(for: id)
         )
     }
@@ -1072,7 +1073,8 @@ final class SessionCoordinator: ObservableObject {
         }
         switch pointDelivery(for: id) {
         case .answerFirst:
-            return done("The agent is waiting for an answer in the terminal. Answer it, then send.")
+            copy()
+            return done("Claude may be waiting for your answer in the terminal, so this is on your clipboard.")
         case .type(let submit):
             let typed = terminals.type(note.message, atAgentOf: id, submit: submit) { [weak self] in
                 self?.pointDelivery(for: id) == .type(submit: true)
@@ -1084,7 +1086,7 @@ final class SessionCoordinator: ObservableObject {
             break
         }
         copy()
-        done("Claude isn’t running in the terminal now, so this is on your clipboard.")
+        done("There isn’t one Claude to send this to in the terminal now, so it’s on your clipboard.")
     }
 
     // MARK: - A thread's canvas

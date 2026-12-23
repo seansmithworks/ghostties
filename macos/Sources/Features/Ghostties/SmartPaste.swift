@@ -71,6 +71,18 @@ enum SmartPaste {
         return isClaudeProcess(executablePath: path, arguments: arguments(of: pid))
     }
 
+    /// Whether Claude is running in the foreground of a terminal whose
+    /// foreground process group is `group` (`Ghostty.Surface.foregroundPID`).
+    /// The group's leader is not always Claude: a thread Ghostties launched
+    /// is led by `login`, with Claude further down in the same group. A shell
+    /// left behind by a Claude that ended makes a group of its own.
+    static func isClaudeInForeground(group: Int) -> Bool {
+        if isClaudeProcess(pid: group) { return true }
+        var pids = [pid_t](repeating: 0, count: 256)
+        let count = proc_listpgrppids(pid_t(group), &pids, Int32(pids.count * MemoryLayout<pid_t>.stride))
+        return pids.prefix(max(0, min(Int(count), pids.count))).contains { $0 > 0 && isClaudeProcess(pid: Int($0)) }
+    }
+
     static func isClaudeProcess(executablePath: String, arguments: [String]) -> Bool {
         let parts = executablePath.split(separator: "/").map(String.init)
         guard let name = parts.last else { return false }

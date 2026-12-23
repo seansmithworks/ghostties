@@ -21,6 +21,7 @@ final class BrowserPointing {
         end()
         guard let script = Self.script else {
             assertionFailure("browser-point.js is missing from the app")
+            onChange(false)
             return
         }
         self.page = page

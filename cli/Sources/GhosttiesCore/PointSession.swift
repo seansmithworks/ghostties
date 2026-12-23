@@ -14,7 +14,9 @@ public protocol PageDevTools: AnyObject {
 /// The script runs in an isolated world, so the page's own scripts can't call
 /// it or answer in its place. It is asked for one message at a time, with a
 /// call that settles when there is one; a page that navigates drops that
-/// call, which is how the end of the page is known.
+/// call, which is how the end of the page is known. If something was picked
+/// by then, it is put back on the page that comes next (a dev server reloads
+/// whenever a file is saved).
 @MainActor
 public final class PointSession {
     public struct Options: Equatable, Sendable {
@@ -39,35 +41,70 @@ public final class PointSession {
     private let deliver: (PointNote, @escaping (String?) -> Void) -> Void
     private let onEnd: () -> Void
     private var state: State = .starting
+    private let later: Later
+    /// What is picked so far, as the script reported it.
+    private var kept: [Any] = []
+    /// Tries left at finding the next page.
+    private var tries = 0
+    private static let mostTries = 20
+
+    /// Runs its closure later, on the main actor.
+    public typealias Later = (TimeInterval, @escaping @MainActor () -> Void) -> Void
 
     public init(
         page: PageDevTools,
         script: String,
         options: Options,
         deliver: @escaping (PointNote, @escaping (String?) -> Void) -> Void,
-        onEnd: @escaping () -> Void
+        onEnd: @escaping () -> Void,
+        later: @escaping Later = { delay, act in
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { MainActor.assumeIsolated { act() } }
+        }
     ) {
         self.page = page
         self.script = script
         self.options = options
         self.deliver = deliver
         self.onEnd = onEnd
+        self.later = later
     }
 
     public func start() {
         page.run("Page.getFrameTree", [:]) { [weak self] result in
             guard let self, state == .starting else { return }
             guard let frame = ((result?["frameTree"] as? [String: Any])?["frame"] as? [String: Any])?["id"] as? String else {
-                return finish()
+                return lost()
             }
             page.run("Page.createIsolatedWorld", ["frameId": frame, "worldName": "Ghostties"]) { [weak self] result in
                 guard let self, state == .starting else { return }
-                guard let context = result?["executionContextId"] as? Int else { return finish() }
+                guard let context = result?["executionContextId"] as? Int else { return lost() }
                 state = .running(context: context)
-                evaluate("\(script)\n;ghosttiesPoint.start({dark: \(options.dark), copies: \(options.copies)})") { [weak self] answered, _ in
-                    if answered { self?.listen() } else { self?.finish() }
+                evaluate("\(script)\n;ghosttiesPoint.start(\(startOptions))") { [weak self] answered, _ in
+                    guard let self, state != .ended else { return }
+                    guard answered else { return lost() }
+                    tries = Self.mostTries
+                    listen()
                 }
             }
+        }
+    }
+
+    private var startOptions: String {
+        var fields: [String: Any] = ["dark": options.dark, "copies": options.copies]
+        if !kept.isEmpty { fields["kept"] = kept }
+        let json = try? JSONSerialization.data(withJSONObject: fields, options: .sortedKeys)
+        return json.map { String(decoding: $0, as: UTF8.self) } ?? "{}"
+    }
+
+    /// The page left, or wasn't there. With nothing to bring along, that is
+    /// the end; otherwise the next one may take a moment to arrive.
+    private func lost() {
+        guard state != .ended else { return }
+        guard !kept.isEmpty, tries > 0 else { return finish() }
+        tries -= 1
+        state = .starting
+        later(0.25) { [weak self] in
+            if self?.state == .starting { self?.start() }
         }
     }
 
@@ -87,14 +124,27 @@ public final class PointSession {
     private func listen() {
         evaluate("ghosttiesPoint.next()") { [weak self] answered, message in
             guard let self, state != .ended else { return }
-            guard answered, let message = message as? [String: Any], message["type"] as? String == "send" else { return end() }
+            guard answered, let message = message as? [String: Any] else { return lost() }
+            guard hear(message) else { return end() }
+            listen()
+        }
+    }
+
+    /// Whether to keep listening.
+    private func hear(_ message: [String: Any]) -> Bool {
+        switch message["type"] as? String {
+        case "items":
+            kept = message["items"] as? [Any] ?? []
+        case "send":
             if let note = Self.note(from: message) {
                 deliver(note) { [weak self] in self?.tell($0) }
             } else {
                 tell("That couldn't be read. Try again.")
             }
-            listen()
+        default:
+            return false
         }
+        return true
     }
 
     private func tell(_ problem: String?) {

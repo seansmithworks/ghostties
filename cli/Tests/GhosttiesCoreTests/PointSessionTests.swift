@@ -9,9 +9,11 @@ final class PointSessionTests: XCTestCase {
         var evaluated: [String] = []
         var contexts: Set<Int> = []
         var refusesWorld = false
+        var isGone = false
         var waiting: (@MainActor ([String: Any]?) -> Void)?
 
         func run(_ method: String, _ params: [String: Any], done: @escaping @MainActor ([String: Any]?) -> Void) {
+            if isGone { return done(nil) }
             switch method {
             case "Page.getFrameTree": done(["frameTree": ["frame": ["id": "main"]]])
             case "Page.createIsolatedWorld":
@@ -36,12 +38,22 @@ final class PointSessionTests: XCTestCase {
     private let page = FakePage()
     private var delivered: [PointNote] = []
     private var ends = 0
+    private var due: [@MainActor () -> Void] = []
+
+    private func pass(_ turns: Int) {
+        for _ in 0..<turns {
+            let now = due
+            due = []
+            now.forEach { $0() }
+        }
+    }
 
     private func start(problem: String? = nil) -> PointSession {
         let session = PointSession(
             page: page, script: "SCRIPT", options: .init(dark: true, copies: false),
             deliver: { [weak self] note, done in self?.delivered.append(note); done(problem) },
-            onEnd: { [weak self] in self?.ends += 1 }
+            onEnd: { [weak self] in self?.ends += 1 },
+            later: { [weak self] _, act in self?.due.append(act) }
         )
         session.start()
         return session
@@ -55,7 +67,7 @@ final class PointSessionTests: XCTestCase {
 
     func testItStartsInAWorldOfItsOwn() {
         let session = start()
-        XCTAssertEqual(page.evaluated.first, "SCRIPT\n;ghosttiesPoint.start({dark: true, copies: false})")
+        XCTAssertEqual(page.evaluated.first, "SCRIPT\n;ghosttiesPoint.start({\"copies\":false,\"dark\":true})")
         XCTAssertEqual(page.contexts, [7])
         XCTAssertNotNil(page.waiting)
         XCTAssertEqual(ends, 0)
@@ -90,6 +102,33 @@ final class PointSessionTests: XCTestCase {
     func testAPageThatLeavesEndsIt() {
         let session = start()
         page.say(nil)
+        XCTAssertEqual(ends, 1)
+        withExtendedLifetime(session) {}
+    }
+
+    func testWhatWasPickedIsPutBackAfterAReload() {
+        let session = start()
+        page.say(["type": "items", "items": [["tag": "h1", "note": "bigger"]]])
+        page.isGone = true
+        page.say(nil)
+        pass(3)
+        XCTAssertEqual(ends, 0, "the next page is on its way")
+        page.isGone = false
+        pass(1)
+        XCTAssertEqual(
+            page.evaluated.last { $0.hasPrefix("SCRIPT") },
+            "SCRIPT\n;ghosttiesPoint.start({\"copies\":false,\"dark\":true,\"kept\":[{\"note\":\"bigger\",\"tag\":\"h1\"}]})"
+        )
+        XCTAssertNotNil(page.waiting)
+        withExtendedLifetime(session) {}
+    }
+
+    func testAPageThatNeverComesBackEndsIt() {
+        let session = start()
+        page.say(["type": "items", "items": [["tag": "h1"]]])
+        page.isGone = true
+        page.say(nil)
+        pass(100)
         XCTAssertEqual(ends, 1)
         withExtendedLifetime(session) {}
     }

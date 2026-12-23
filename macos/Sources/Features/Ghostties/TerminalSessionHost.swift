@@ -207,7 +207,7 @@ final class TerminalSessionHost {
     /// Whether the session has more than one pane, so an inline answer has no
     /// single surface to go to.
     func isSplit(_ sessionId: UUID) -> Bool {
-        (liveTree(for: sessionId)?.map(\.id).count ?? 0) > 1
+        paneCount(of: sessionId) > 1
     }
 
     /// Sends an Approve/Deny answer to the one surface with this id. The
@@ -220,11 +220,15 @@ final class TerminalSessionHost {
 
     // MARK: - Notes
 
+    func paneCount(of sessionId: UUID) -> Int {
+        liveTree(for: sessionId)?.map(\.id).count ?? 0
+    }
+
     /// The session's panes that Claude is running in the foreground of, by
     /// their processes and not by what was last reported.
     private func agentPanes(of sessionId: UUID) -> [Ghostty.SurfaceView] {
         liveTree(for: sessionId)?.filter { pane in
-            pane.surfaceModel?.foregroundPID.map(SmartPaste.isClaudeProcess(pid:)) ?? false
+            pane.surfaceModel?.foregroundPID.map(SmartPaste.isClaudeInForeground(group:)) ?? false
         } ?? []
     }
 

@@ -3,9 +3,12 @@
 // page: it shares the page's elements but none of its scripts, so a page can
 // neither read what is written here nor send anything in the user's name.
 //
-// Everything drawn lives in one closed shadow root on top of the page. The
-// page itself is only touched by a dial, and gets every value back when
-// pointing ends. No innerHTML and no <style>: pages may forbid both.
+// Everything drawn lives in one closed shadow root on top of the page, and
+// what is typed in goes in a frame inside it: a page hears every key in its
+// own window and can type into its own document, but neither in a frame it
+// can't reach. The page itself is only touched by a dial, and gets every
+// value back when pointing ends. No innerHTML and no <style>: pages may
+// forbid both.
 (() => {
   if (globalThis.ghosttiesPoint) return;
 
@@ -87,7 +90,9 @@
     || /^[a-z]*\d+[a-z]+\d\w*$/i.test(name);
   const segment = (el) => {
     const tag = el.localName;
-    if (el.id && !generated(el.id)) return `#${CSS.escape(el.id)}`;
+    // Not `el.id`: in a form, that can be a field named "id".
+    const id = el.getAttribute('id');
+    if (id && !generated(id)) return `#${CSS.escape(id)}`;
     const names = [...el.classList].filter((c) => !generated(c)).slice(0, 2).map((c) => `.${CSS.escape(c)}`).join('');
     return tag + names;
   };
@@ -120,9 +125,9 @@
   };
 
   const CSS_TEXT = `
-    :host { color-scheme: light; --lift: #fff; --hair: rgba(0,0,0,.10); --wash: rgba(0,0,0,.06); --fill: rgba(0,0,0,.10);
+    :host, :root { color-scheme: light; --lift: #fff; --hair: rgba(0,0,0,.10); --wash: rgba(0,0,0,.06); --fill: rgba(0,0,0,.10);
       --ink: #1a1a1a; --mute: #5e5e5e; --solid: #000; --solid-ink: #fff; --pick: #5b8def; --pick-ink: #071a3d; --alert: #b3261e; }
-    :host([data-dark]) { color-scheme: dark; --lift: #292929; --hair: rgba(255,255,255,.12); --wash: rgba(255,255,255,.08);
+    :host([data-dark]), :root[data-dark] { color-scheme: dark; --lift: #292929; --hair: rgba(255,255,255,.12); --wash: rgba(255,255,255,.08);
       --fill: rgba(255,255,255,.12); --ink: #f0efed; --mute: #a6a6a6; --solid: #fff; --solid-ink: #000; --alert: #ff9a8f; }
     * { box-sizing: border-box; }
     [hidden] { display: none !important; }
@@ -133,11 +138,13 @@
     .pin { position: fixed; width: 22px; height: 22px; margin: 0; padding: 0; border: 0; border-radius: 11px; background: #000; color: #fff;
       box-shadow: 0 0 0 2px #fff; font: 600 12px/22px -apple-system, system-ui, sans-serif; text-align: center; pointer-events: auto; cursor: pointer; }
     .pin[aria-current=true] { background: var(--pick); color: var(--pick-ink); }
-    .hint, .card { position: fixed; pointer-events: auto; background: var(--lift); color: var(--ink);
-      box-shadow: 0 0 0 1px var(--hair), 0 2px 5px rgba(0,0,0,.08), 0 14px 30px rgba(0,0,0,.18);
-      font: 14px/20px -apple-system, system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+    .hint, .card { position: fixed; pointer-events: auto; background: var(--lift);
+      box-shadow: 0 0 0 1px var(--hair), 0 2px 5px rgba(0,0,0,.08), 0 14px 30px rgba(0,0,0,.18); }
+    .hint, .inside { color: var(--ink); font: 14px/20px -apple-system, system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
     .hint { left: 50%; bottom: 16px; transform: translateX(-50%); padding: 8px 14px; border-radius: 18px; white-space: nowrap; pointer-events: none; }
-    .card { width: min(360px, calc(100vw - 16px)); max-height: calc(100vh - 16px); overflow: auto; border-radius: 12px; padding: 12px; display: grid; gap: 8px; }
+    .card { width: min(360px, calc(100vw - 16px)); max-height: calc(100vh - 16px); border: 0; border-radius: 12px; }
+    body:has(> .inside) { margin: 0; background: var(--lift); }
+    .inside { display: grid; gap: 8px; padding: 12px; }
     .head { display: flex; align-items: center; gap: 8px; min-height: 24px; font-weight: 600; }
     .number { flex: none; width: 22px; height: 22px; border-radius: 11px; background: var(--pick); color: var(--pick-ink); font: 600 12px/22px -apple-system, system-ui, sans-serif; text-align: center; }
     .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -168,8 +175,11 @@
     messages = [];
     sending = false;
 
-    constructor({ dark = false, copies = false } = {}) {
+    // `kept`: what was picked before the page reloaded.
+    constructor({ dark = false, copies = false, kept = [] } = {}) {
       this.copies = copies;
+      this.dark = dark;
+      this.kept = kept;
       // A plain div: a page can define an element of any other name, and
       // would be handed the closed root of one it made.
       this.host = document.createElement('div');
@@ -178,10 +188,6 @@
       for (const [name, value] of Object.entries(place)) this.host.style.setProperty(name, value, 'important');
       this.host.toggleAttribute('data-dark', dark);
       this.root = this.host.attachShadow({ mode: 'closed' });
-      const sheet = new CSSStyleSheet();
-      sheet.replaceSync(CSS_TEXT);
-      this.root.adoptedStyleSheets = [sheet];
-
       this.shield = el('div', { class: 'shield' });
       this.hover = el('div', { class: 'hover', hidden: '' });
       this.ring = el('div', { class: 'ring', hidden: '' });
@@ -194,13 +200,17 @@
       this.note = el('input', { class: 'note', maxlength: '280', autocomplete: 'off', placeholder: 'Add a note', 'aria-label': 'Note for the agent' });
       this.said = el('span', { class: 'said', role: 'status' });
       this.send = el('button', { class: 'chip main', type: 'button' });
-      this.card = el('div', { class: 'card', role: 'dialog', 'aria-label': 'What to change', hidden: '' },
+      this.inside = el('div', { class: 'inside' },
         el('div', { class: 'head' }, this.number, this.name, this.remove),
         this.dials, this.note, el('div', { class: 'foot' }, this.said, this.send));
+      this.card = el('iframe', { class: 'card', title: 'What to change', hidden: '' });
       this.root.append(this.shield, this.hover, this.ring, this.pins, this.hint, this.card);
 
-      this.listen();
+      this.dress(this.root, window);
       this.attach();
+      this.listen();
+      this.settle();
+      this.label();
       this.follow();
     }
 
@@ -212,6 +222,20 @@
       this.home().append(this.host);
       this.host.popover = 'manual';
       this.host.showPopover();
+      // A frame starts over whenever it is moved. What was in it is ours to
+      // put back.
+      const { contentWindow: frame, contentDocument: page } = this.card;
+      this.dress(page, frame);
+      page.documentElement.toggleAttribute('data-dark', this.dark);
+      page.body.append(this.inside);
+      this.on(frame, 'keydown', (e) => this.escape(e));
+    }
+
+    // A stylesheet belongs to the document it was made in.
+    dress(root, { CSSStyleSheet: Sheet }) {
+      const sheet = new Sheet();
+      sheet.replaceSync(CSS_TEXT);
+      root.adoptedStyleSheets = [sheet];
     }
 
     // Only what the user really did counts: a page can make up events, on
@@ -243,7 +267,15 @@
       }, { passive: false });
 
       this.on(this.remove, 'click', () => this.drop(this.selected));
-      this.on(this.note, 'input', () => { this.selected.note = this.note.value; });
+      this.on(this.note, 'input', () => {
+        this.selected.note = this.note.value;
+        this.save();
+      });
+      this.on(this.note, 'keydown', (e) => {
+        if (e.key !== 'Enter' || e.isComposing || e.repeat) return;
+        e.preventDefault();
+        this.submit();
+      });
       this.on(this.dials, 'input', (e) => this.turn(+e.target.dataset.index, +e.target.value));
       this.on(this.dials, 'dblclick', (e) => {
         const index = e.target.dataset.index;
@@ -251,24 +283,20 @@
       });
       this.on(this.send, 'click', () => this.submit());
 
-      // Typing here is not the page's business: no shortcut of its own runs.
-      for (const type of ['keydown', 'keyup', 'keypress', 'input', 'click', 'pointerdown', 'pointerup', 'mousedown', 'mouseup', 'paste', 'copy', 'cut']) {
+      // A click on a pin is not the page's business.
+      for (const type of ['keydown', 'keyup', 'click', 'pointerdown', 'pointerup', 'mousedown', 'mouseup']) {
         this.host.addEventListener(type, (e) => e.stopPropagation());
       }
-      this.onKey = (e) => {
-        if (!e.isTrusted || e.isComposing || e.repeat) return;
-        if (e.key === 'Escape') {
-          e.preventDefault();
-          e.stopImmediatePropagation();
-          // First puts the card away (its pins stay), then stops pointing.
-          if (this.selected) this.select(null); else this.post({ type: 'close' });
-        } else if (e.key === 'Enter' && this.root.activeElement === this.note) {
-          e.preventDefault();
-          e.stopImmediatePropagation();
-          this.submit();
-        }
-      };
+      this.onKey = (e) => { if (e.isTrusted) this.escape(e); };
       addEventListener('keydown', this.onKey, true);
+    }
+
+    // First puts the card away (its pins stay), then stops pointing.
+    escape(e) {
+      if (e.key !== 'Escape' || e.isComposing || e.repeat) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (this.selected) this.select(null); else this.post({ type: 'close' });
     }
 
     // The element a click at a point means: the one drawn there, through any
@@ -293,6 +321,7 @@
       if (!item) {
         item = { el: target, tag: target.localName, text: textOf(target), selector: selectorFor(target), dials: dialsFor(target), note: '', at: location.href, was: new Map() };
         this.items.push(item);
+        this.save();
       }
       this.select(item);
     }
@@ -302,14 +331,15 @@
       this.say('');
       this.card.hidden = !item;
       this.pins.replaceChildren(...this.items.map((each, index) => {
-        const pin = el('button', { class: 'pin', type: 'button', 'aria-label': `${index + 1}, ${this.title(each)}`, 'aria-current': String(each === item) }, String(index + 1));
+        const number = this.kept.length + index + 1;
+        const pin = el('button', { class: 'pin', type: 'button', 'aria-label': `${number}, ${this.title(each)}`, 'aria-current': String(each === item) }, String(number));
         this.on(pin, 'click', () => this.select(each));
         each.pin = pin;
         return pin;
       }));
       this.label();
       if (item) {
-        this.number.textContent = this.items.indexOf(item) + 1;
+        this.number.textContent = this.kept.length + this.items.indexOf(item) + 1;
         this.name.textContent = this.title(item);
         this.dials.replaceChildren(...item.dials.map((dial, index) => {
           const input = el('input', { type: 'range', min: dial.low, max: dial.high, step: dial.step, 'data-index': index, 'aria-label': dial.name });
@@ -322,6 +352,7 @@
       }
       this.draw();
       if (item) {
+        this.fit();
         this.dock(item);
         // Say it straight after pointing at it.
         this.note.focus({ preventScroll: true });
@@ -331,15 +362,16 @@
     title(item) { return item.text ? `${item.tag} “${item.text}”` : item.selector; }
 
     label() {
-      const count = this.items.length;
+      const count = this.kept.length + this.items.length;
       this.send.textContent = this.copies ? `Copy ${count}` : `Send ${count} ⏎`;
       this.hint.hidden = Boolean(this.selected);
-      this.hint.textContent = count ? 'Click another, or a number to change it' : 'Click anything on the page';
+      this.hint.textContent = this.items.length ? 'Click another, or a number to change it' : 'Click anything on the page';
     }
 
     drop(item) {
       this.restore(item);
       this.items = this.items.filter((each) => each !== item);
+      this.save();
       this.select(this.items.at(-1) ?? null);
     }
 
@@ -349,6 +381,7 @@
       this.apply(item);
       this.show(index);
       this.draw();
+      this.save();
     }
 
     show(index) {
@@ -390,18 +423,42 @@
       const frame = () => {
         if (this.ended) return;
         if (this.host.parentNode !== this.home()) this.attach();
-        for (const item of this.items) {
-          if (item.el.isConnected) continue;
-          const again = this.successor(item);
-          if (!again) continue;
-          item.el = again;
-          item.was = new Map();
-          this.apply(item);
-        }
+        // Twice a second: looking is not free on a big page.
+        if (performance.now() - this.looked > 500) this.settle();
         this.draw();
         requestAnimationFrame(frame);
       };
       requestAnimationFrame(frame);
+    }
+
+    // Finds again what the page has replaced, and what was picked before it
+    // reloaded.
+    settle() {
+      this.looked = performance.now();
+      for (const item of this.items) {
+        if (item.el.isConnected) continue;
+        const again = this.successor(item);
+        if (!again) continue;
+        item.el = again;
+        item.was = new Map();
+        this.apply(item);
+      }
+      const found = this.kept.filter((old) => {
+        const target = this.successor({ ...old, at: old.page });
+        if (!target || this.items.some((item) => item.el === target)) return false;
+        const dials = dialsFor(target);
+        for (const { property, to } of old.edits) {
+          const dial = dials.find((each) => each.property === property);
+          if (dial) dial.to = to;
+        }
+        const item = { el: target, tag: old.tag, text: old.text, selector: old.selector, dials, note: old.note, at: old.page, was: new Map() };
+        this.items.push(item);
+        this.apply(item);
+        return true;
+      });
+      if (!found.length) return;
+      this.kept = this.kept.filter((old) => !found.includes(old));
+      this.select(this.selected);
     }
 
     // The element that took a removed one's place: the only one the selector
@@ -438,6 +495,9 @@
       }
     }
 
+    // The frame is as tall as what is in it.
+    fit() { this.card.style.height = `${this.inside.offsetHeight}px`; }
+
     // The card sits at the bottom, or wherever it doesn't cover what was
     // picked. Placed once per pick: it never moves under a turning dial.
     dock({ el: target }) {
@@ -457,20 +517,22 @@
 
     // MARK: Talking to Ghostties
 
+    reported() {
+      return [...this.kept, ...this.items.map(({ tag, text, selector, dials, note, at }) => ({
+        tag, text, selector, page: at, note: note.toWellFormed().trim(),
+        edits: dials.filter((d) => d.from !== d.to).map((d) => ({ name: d.name.toLowerCase(), property: d.property, from: d.from, to: d.to })),
+      }))];
+    }
+
+    // Ghostties holds on to it, in case the page reloads.
+    save() { this.post({ type: 'items', items: this.reported() }); }
+
     submit() {
-      if (this.sending || !this.items.length) return;
+      if (this.sending || !(this.kept.length || this.items.length)) return;
       this.sending = true;
       this.send.disabled = true;
       this.say('');
-      this.post({
-        type: 'send',
-        url: location.href,
-        width: innerWidth,
-        items: this.items.map(({ tag, text, selector, dials, note }) => ({
-          tag, text, selector, note: note.toWellFormed().trim(),
-          edits: dials.filter((d) => d.from !== d.to).map((d) => ({ name: d.name.toLowerCase(), property: d.property, from: d.from, to: d.to })),
-        })),
-      });
+      this.post({ type: 'send', url: location.href, width: innerWidth, items: this.reported() });
     }
 
     // `problem` is why nothing was sent; without one, it was, and the page
@@ -486,10 +548,20 @@
       setTimeout(() => this.post({ type: 'close' }), 700);
     }
 
-    say(text) { this.said.textContent = text; }
+    say(text) {
+      this.said.textContent = text;
+      this.fit();
+    }
 
     post(message) {
-      if (this.waiting) { this.waiting(message); this.waiting = null; } else this.messages.push(message);
+      if (this.waiting) {
+        this.waiting(message);
+        this.waiting = null;
+        return;
+      }
+      // Only the latest of these matters.
+      if (message.type === 'items' && this.messages.at(-1)?.type === 'items') this.messages.pop();
+      this.messages.push(message);
     }
 
     next() {
@@ -511,7 +583,8 @@
   let current = null;
   globalThis.ghosttiesPoint = {
     start(options) { current?.end(); current = new Pointing(options); },
-    // Settles with the next thing the user did: `send` or `close`.
+    // Settles with the next thing to know: `items` (all there is so far),
+    // `send` or `close`.
     next: () => current?.next() ?? Promise.resolve({ type: 'close' }),
     sent: (problem) => current?.sent(problem),
     end() { current?.end(); current = null; },

@@ -9,17 +9,22 @@ public enum PointDelivery: Equatable, Sendable {
     case type(submit: Bool)
     /// Nothing there reads notes: it goes on the clipboard.
     case copy
-    /// The agent is asking the user something: nothing is typed over that.
+    /// The agent was asking the user something when it last spoke. Nothing is
+    /// typed over that. It may have been answered since (Esc says nothing),
+    /// so the note still has to end up somewhere.
     case answerFirst
 
     /// - Parameters:
-    ///   - agentPaneCount: the panes whose foreground process is the agent
-    ///     itself, right now. What an agent last reported is not enough: one
-    ///     that crashed or was suspended leaves its shell there instead.
-    ///   - reported: what the agent last said it was doing, however long ago;
-    ///     nil when it never said.
-    public static func decide(agentPaneCount: Int, reported: AgentReportedState?) -> PointDelivery {
+    ///   - agentPaneCount: the panes an agent is running in the foreground of,
+    ///     right now. What an agent last reported is not enough: one that
+    ///     crashed leaves its shell there instead.
+    ///   - paneCount: all the thread's panes. Reports are per thread and not
+    ///     per pane, so with more than one, a report may be another agent's.
+    ///   - reported: what the thread's agent last said it was doing, however
+    ///     long ago; nil when it never said.
+    public static func decide(agentPaneCount: Int, paneCount: Int, reported: AgentReportedState?) -> PointDelivery {
         guard agentPaneCount == 1 else { return .copy }
+        guard paneCount == 1 else { return .type(submit: false) }
         switch reported {
         case .needsInput, .needsPermission: return .answerFirst
         case .idle, .busy: return .type(submit: true)
