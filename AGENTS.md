@@ -34,6 +34,11 @@ shipped, or tested here.
   then `open "macos/build/Build/Products/Debug/Ghostties Dev.app"`. From inside a
   Ghostties terminal, prefix `env -u GHOSTTIES_SESSION_ID -u GHOSTTIES_LAUNCHER`.
   Agents build and launch it for Sean; never hand him steps.
+- **Try a draft without building it**: CI keeps the app each branch build makes for
+  three days. `d=$(mktemp -d) && gh run download <run id> -n ghostties-draft-app -D "$d" && ditto -xk "$d/Ghostties Draft.zip" "$d" && open "$d/Ghostties Draft.app"`.
+  It has its own bundle ID and data (`Ghostties (com.seansmithdesign.ghostties.draft)`),
+  so it runs beside the installed app and Dev. All drafts share that one ID: opening a
+  second one quits the first.
 - **Xcode** is only for when it's really required (something the terminal genuinely can't do), never the default path.
 - **Build (release, CLI)**:
   `xcodebuild -project macos/Ghostties.xcodeproj -scheme Ghostties -configuration Release -derivedDataPath macos/build ARCHS=arm64 ONLY_ACTIVE_ARCH=YES`

@@ -22,6 +22,7 @@ on:
     branches:
       - main
       - "feat/**"
+      - "refactor/**"
   pull_request:
     branches:
       - main
@@ -167,11 +168,33 @@ jobs:
             -derivedDataPath build \
             ONLY_ACTIVE_ARCH=YES \
             ARCHS=arm64 \
+            GHOSTTIES_DEV_BUNDLE_SUFFIX=.draft \
             -skipPackagePluginValidation \
             CODE_SIGNING_ALLOWED=NO
 
       - name: Tests stay out of the app's real defaults domain
         run: bash scripts/check-test-defaults.sh
+
+      # The app this job just built, to try a draft without building it on the
+      # Mac. Anyone signed in to GitHub can download it (the repo is public).
+      - name: Package the app to try
+        if: github.ref != 'refs/heads/main'
+        env:
+          LABEL: ${{ github.head_ref || github.ref_name }}
+        run: >-
+          bash scripts/package-draft-app.sh
+          "macos/build/Build/Products/Debug/Ghostties Dev.app"
+          "$RUNNER_TEMP/Ghostties Draft.zip" "$LABEL"
+
+      - name: Keep it for three days
+        if: github.ref != 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ghostties-draft-app
+          path: ${{ runner.temp }}/Ghostties Draft.zip
+          retention-days: 3
+          compression-level: 0
+          if-no-files-found: error
 
       # Experiment: does GhosttyUITests/VisualPassUITests launch on a
       # headless GitHub runner? Run 34016193346 (2026-09-06) showed the
