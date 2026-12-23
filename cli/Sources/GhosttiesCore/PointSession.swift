@@ -37,8 +37,8 @@ public final class PointSession {
     public private(set) var picks: [PointPick] = []
     public private(set) var selectedID: PointPick.ID?
     public private(set) var phase: Phase = .open
-    /// Why nothing was sent, or where it went instead.
-    public private(set) var problem: String?
+    /// Where it went, when that isn't what the user expects.
+    public private(set) var notice: String?
     /// Whether what was picked is in the lower half of the page, where the
     /// card would be.
     public private(set) var isLow = false
@@ -51,8 +51,8 @@ public final class PointSession {
 
     // MARK: Workings
 
-    /// Takes a note, and says when it's done why it couldn't be delivered, to
-    /// show the user, or nil when it was.
+    /// Takes a note, and says when it's done where it went, or nil when that
+    /// is just where the user sent it.
     public typealias Delivery = (PointNote, @escaping (String?) -> Void) -> Void
     /// Runs its closure later, on the main actor.
     public typealias Later = (TimeInterval, @escaping @MainActor () -> Void) -> Void
@@ -95,7 +95,6 @@ public final class PointSession {
     public func select(_ id: PointPick.ID?) {
         guard phase == .open else { return }
         selectedID = id
-        problem = nil
         if selected != nil { asks += 1 }
         changed()
     }
@@ -131,26 +130,28 @@ public final class PointSession {
     public func remove() {
         guard phase == .open, selectedID != nil else { return }
         picks.removeAll { $0.id == selectedID }
-        select(picks.last?.id)
+        select(nil)
     }
 
     /// First puts the card away (its pins stay), then stops pointing.
     public func escape() {
-        if selected != nil { select(nil) } else { end() }
+        if phase == .open, selected != nil { select(nil) } else { end() }
     }
 
+    /// Sends it all, once. If it went somewhere else, that stays up until
+    /// the user has read it, and then this puts it away.
     public func send() {
+        if notice != nil { return end() }
         guard canSend, let place else { return }
         phase = .sending
-        problem = nil
         changed(onPage: false)
-        deliver(PointNote(url: place.url, width: place.width, picks: picks)) { [weak self] problem in
+        deliver(PointNote(url: place.url, width: place.width, picks: picks)) { [weak self] notice in
             guard let self, phase == .sending else { return }
-            self.problem = problem
-            phase = problem == nil ? .sent : .open
+            self.notice = notice
+            phase = .sent
             changed(onPage: false)
             // Long enough to read that it went.
-            if phase == .sent { later(0.7) { [weak self] in self?.end() } }
+            if notice == nil { later(0.7) { [weak self] in self?.end() } }
         }
     }
 

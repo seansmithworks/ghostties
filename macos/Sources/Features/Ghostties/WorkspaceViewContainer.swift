@@ -2565,8 +2565,9 @@ class WorkspaceViewContainer: NSView {
     /// shortcut sees them. A browser that had the keys gives them to the page
     /// it now shows.
     private func embedBrowserTab(_ tabId: UUID?, of manager: BrowserTabManager) {
-        browserPointing.end(unlessOn: tabId.flatMap { manager.browserViews[$0] })
+        // Asked first: the card can hold them, and goes when pointing ends.
         let browserHadKeys = browserHasKeyboardFocus
+        browserPointing.end(unlessOn: tabId.flatMap { manager.browserViews[$0] })
         for subview in browserPanelView.contentArea.subviews {
             subview.removeFromSuperview()
         }
@@ -2856,13 +2857,7 @@ class WorkspaceViewContainer: NSView {
         }
         if pointCard.superview !== area {
             area.addSubview(pointCard)
-            let width = pointCard.widthAnchor.constraint(equalToConstant: PointCard.width)
-            width.priority = .defaultHigh
-            NSLayoutConstraint.activate([
-                width,
-                pointCard.centerXAnchor.constraint(equalTo: area.centerXAnchor),
-                pointCard.leadingAnchor.constraint(greaterThanOrEqualTo: area.leadingAnchor, constant: Space.s8),
-            ])
+            pointCard.centerXAnchor.constraint(equalTo: area.centerXAnchor).isActive = true
             pointCardAtTop = pointCard.topAnchor.constraint(equalTo: area.topAnchor, constant: Space.s8)
             pointCardAtBottom = pointCard.bottomAnchor.constraint(equalTo: area.bottomAnchor, constant: -Space.s8)
         }
