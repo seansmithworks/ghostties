@@ -104,6 +104,17 @@ final class PointCardTests: XCTestCase {
         XCTAssertEqual(delivered.map { $0.picks.map(\.note) }, [["Rounder", ""]])
     }
 
+    func testEachPickGivesTheNoteTheKeys() {
+        start()
+        for id in ["a", "b", "c"] {
+            page.pick(id, "Save")
+            settle()
+            XCTAssertNotNil(editor, id)
+            // The next click on the page takes them.
+            window.makeFirstResponder(nil)
+        }
+    }
+
     /// In the app the note can be made some turns before it is in the window.
     func testTheNoteTakesTheKeysOnceItIsInTheWindow() {
         start()
