@@ -106,7 +106,7 @@ struct PointCard: View {
 
     private func note(_ text: String, _ session: PointSession) -> some View {
         PointNoteField(
-            text: text, isOpen: session.phase == .open, wantsKeys: session.wantsKeys, hint: theme.inkSecondary,
+            text: text, isOpen: session.phase == .open, ask: session.ask, hint: theme.inkSecondary,
             onChange: { session.write($0) }, onReturn: { session.send() }, onEscape: { session.escape() },
             onKeys: { session.tookKeys() }
         )
@@ -262,8 +262,9 @@ private struct PointNoteField: NSViewRepresentable {
     let text: String
     /// Whether it can still be changed.
     let isOpen: Bool
-    /// Whether it should take the keys. It says when it has.
-    let wantsKeys: Bool
+    /// Set while it should take the keys, a new one each time: SwiftUI
+    /// updates nothing here that looks the same. It says when it has them.
+    let ask: Int?
     /// The colour of "Add a note": the system's own is too faint here.
     let hint: NSColor
     let onChange: (String) -> Void
@@ -296,7 +297,7 @@ private struct PointNoteField: NSViewRepresentable {
             string: "Add a note", attributes: [.font: TypeRole.body.nsFont(), .foregroundColor: hint]
         )
         field.onKeys = onKeys
-        field.wantsKeys = wantsKeys
+        field.wantsKeys = ask != nil
     }
 
     /// Takes the keys once they are asked for and it is in the window, which
