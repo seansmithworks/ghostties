@@ -97,6 +97,7 @@ struct PointCard: View {
         .padding(.horizontal, Space.s12)
         .padding(.vertical, Space.s8)
         .background(theme.ink(.composerRow), in: RoundedRectangle(cornerRadius: Radius.r8, style: .continuous))
+        .opacity(session.phase == .open ? 1 : 0.5)
     }
 
     private func said(_ notice: String) -> some View {
