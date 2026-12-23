@@ -181,6 +181,8 @@ const tests = {
     assert.equal(message.items[0].edits[0].from, 24);
 
     await run('ghosttiesPoint.sent("The agent is waiting for an answer in the terminal. Answer it, then send.")');
+    await wait(60);
+    assert.ok((await classed('card'))[0].box.bottom <= 560, 'saying why keeps the card on the page');
     await shoot('3-not-sent');
     const again = run('ghosttiesPoint.next()');
     await press('Send 2 ⏎');

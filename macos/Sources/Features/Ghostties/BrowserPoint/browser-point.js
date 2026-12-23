@@ -412,16 +412,15 @@
       const box = target.getBoundingClientRect();
       const { offsetWidth: width, offsetHeight: height } = this.card;
       const edge = 8;
-      const spots = [
-        [innerWidth - width - edge, innerHeight - height - edge],
-        [edge, innerHeight - height - edge],
-        [innerWidth - width - edge, edge],
-        [edge, edge],
-      ];
+      const far = [Math.max(innerWidth - width - edge, 0), Math.max(innerHeight - height - edge, 0)];
+      const spots = [[far[0], far[1]], [edge, far[1]], [far[0], edge], [edge, edge]];
       const covers = ([left, top]) => Math.max(0, Math.min(left + width, box.right + 5) - Math.max(left, box.left - 5))
         * Math.max(0, Math.min(top + height, box.bottom + 5) - Math.max(top, box.top - 5));
       const [left, top] = spots.reduce((best, spot) => (covers(spot) < covers(best) ? spot : best));
-      Object.assign(this.card.style, { left: `${Math.max(left, 0)}px`, top: `${Math.max(top, 0)}px` });
+      // Held by its bottom when it is down there, so a longer message grows
+      // it upward and not off the page.
+      const down = top === far[1];
+      Object.assign(this.card.style, { left: `${left}px`, top: down ? 'auto' : `${top}px`, bottom: down ? `${edge}px` : 'auto' });
     }
 
     // MARK: Talking to Ghostties
