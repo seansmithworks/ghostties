@@ -271,8 +271,8 @@ private struct PointNoteField: NSViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
-    func makeNSView(context: Context) -> NSTextField {
-        let field = NSTextField(string: text)
+    func makeNSView(context: Context) -> NoteField {
+        let field = NoteField(string: text)
         field.setAccessibilityLabel("Note for the agent")
         field.font = TypeRole.body.nsFont()
         field.isBordered = false
@@ -286,7 +286,7 @@ private struct PointNoteField: NSViewRepresentable {
         return field
     }
 
-    func updateNSView(_ field: NSTextField, context: Context) {
+    func updateNSView(_ field: NoteField, context: Context) {
         let coordinator = context.coordinator
         coordinator.parent = self
         if field.stringValue != text { field.stringValue = text }
@@ -295,11 +295,28 @@ private struct PointNoteField: NSViewRepresentable {
         )
         guard coordinator.asks != asks else { return }
         coordinator.asks = asks
-        // Not in the middle of an update, and only once it is in the window.
-        DispatchQueue.main.async { [weak field] in
-            guard let field, let window = field.window else { return }
-            window.makeFirstResponder(field)
-            field.currentEditor()?.selectedRange = NSRange(location: (field.stringValue as NSString).length, length: 0)
+        field.wantsKeys = true
+    }
+
+    /// Takes the keys once they are asked for and it is in the window, which
+    /// can be some turns later.
+    final class NoteField: NSTextField {
+        var wantsKeys = false { didSet { takeKeys() } }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            takeKeys()
+        }
+
+        private func takeKeys() {
+            guard wantsKeys, window != nil else { return }
+            // Not in the middle of an update.
+            DispatchQueue.main.async { [weak self] in
+                guard let self, wantsKeys, let window else { return }
+                wantsKeys = false
+                window.makeFirstResponder(self)
+                currentEditor()?.selectedRange = NSRange(location: (stringValue as NSString).length, length: 0)
+            }
         }
     }
 
