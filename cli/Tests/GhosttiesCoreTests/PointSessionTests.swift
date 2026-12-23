@@ -241,8 +241,8 @@ final class PointSessionTests: XCTestCase {
             "the start, just after each moment, the end"
         )
         XCTAssertEqual(
-            PointRecorder.telling(all, moments: [1.1], most: 5).map(\.at), [0, 1.5, 7.25, 13, 24.75],
-            "and the middle of what nothing else tells"
+            PointRecorder.telling(all, moments: [1.1], most: 5).map(\.at), [0, 1.5, 13, 18.75, 24.75],
+            "and the middle of the longest stretch nothing else tells, again and again"
         )
         let busy = PointRecorder.telling(all, moments: (0..<24).map(Double.init)).map(\.at)
         XCTAssertEqual(busy.count, 12)

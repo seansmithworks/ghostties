@@ -253,7 +253,33 @@
       this.dress(page, frame);
       page.documentElement.toggleAttribute('data-dark', this.dark);
       page.body.append(this.inside);
-      this.on(frame, 'keydown', (e) => this.escape(e));
+      this.hear(frame);
+    }
+
+    // The card's own events, heard on its frame: what is in it can lose its
+    // listeners along with the frame it was in.
+    hear(frame) {
+      this.on(frame, 'click', ({ target }) => {
+        if (target === this.remove) this.drop(this.selected);
+        if (target === this.send) this.submit();
+        if (target === this.record) {
+          if (this.clip && this.selected !== this.clip) this.select(this.clip); else this.startClip();
+        }
+      });
+      this.on(frame, 'input', ({ target }) => {
+        if (target !== this.note) return this.turn(+target.dataset.index, +target.value);
+        this.selected.note = this.note.value;
+        if (this.selected === this.clip) this.post({ type: 'say', note: this.clip.note.toWellFormed() }); else this.save();
+      });
+      this.on(frame, 'dblclick', ({ target }) => {
+        const index = target.dataset?.index;
+        if (index !== undefined) this.turn(+index, this.selected.dials[+index].from);
+      });
+      this.on(frame, 'keydown', (e) => {
+        if (e.key !== 'Enter' || e.target !== this.note || e.isComposing || e.repeat) return this.escape(e);
+        e.preventDefault();
+        this.submit();
+      });
     }
 
     // A stylesheet belongs to the document it was made in.
@@ -291,22 +317,6 @@
         }
       }, { passive: false });
 
-      this.on(this.remove, 'click', () => this.drop(this.selected));
-      this.on(this.note, 'input', () => {
-        this.selected.note = this.note.value;
-        if (this.selected === this.clip) this.post({ type: 'say', note: this.clip.note.toWellFormed() }); else this.save();
-      });
-      this.on(this.note, 'keydown', (e) => {
-        if (e.key !== 'Enter' || e.isComposing || e.repeat) return;
-        e.preventDefault();
-        this.submit();
-      });
-      this.on(this.dials, 'input', (e) => this.turn(+e.target.dataset.index, +e.target.value));
-      this.on(this.dials, 'dblclick', (e) => {
-        const index = e.target.dataset.index;
-        if (index !== undefined) this.turn(+index, this.selected.dials[+index].from);
-      });
-      this.on(this.send, 'click', () => this.submit());
       this.on(this.sendHere, 'click', () => this.submit());
       this.on(this.forget, 'click', () => {
         this.kept = [];
@@ -314,9 +324,6 @@
         this.select(null);
       });
       this.on(this.recordHere, 'click', () => (this.filming ? this.cut() : this.startClip()));
-      this.on(this.record, 'click', () => {
-        if (this.clip && this.selected !== this.clip) this.select(this.clip); else this.startClip();
-      });
 
       // A click on a pin is not the page's business.
       for (const type of ['keydown', 'keyup', 'click', 'pointerdown', 'pointerup', 'mousedown', 'mouseup']) {

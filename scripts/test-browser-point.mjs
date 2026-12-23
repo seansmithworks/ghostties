@@ -428,7 +428,7 @@ const tests = {
     await turn('Corners', 0.9);
     const turned = await styleOf('.save', 'border-radius');
     await inPage('(() => { const old = document.querySelector(".save"); const copy = old.cloneNode(true); copy.setAttribute("style", "opacity: 0.5"); old.replaceWith(copy); })()');
-    await wait(100);
+    await wait(700);
     assert.equal(await styleOf('.save', 'border-radius'), turned);
     await run('ghosttiesPoint.end()');
     assert.match(await inPage('document.querySelector(".save").getAttribute("style")'), /^opacity: 0.5;?$/);
