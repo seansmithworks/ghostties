@@ -380,7 +380,7 @@ extension Ghostty.SurfaceView {
     /// True when the hover card, or the Quick Look panel it opened, used up
     /// `event` and nothing else may see it.
     func linkPreviewConsumes(_ event: NSEvent) -> Bool {
-        if let linkQuickLook, linkQuickLook.consumes(event) { return true }
+        if LinkQuickLook.current?.consumes(event) == true { return true }
         // Command released over an unfocused split never reaches its
         // `flagsChanged`.
         if event.type == .flagsChanged {

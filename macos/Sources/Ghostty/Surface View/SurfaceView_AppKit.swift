@@ -231,8 +231,6 @@ extension Ghostty {
 
         // Ghostties: the hover preview card for the link under the pointer.
         private(set) lazy var linkPreview = LinkHoverPreviewModel()
-        // Ghostties: its file in the Quick Look panel, while that is open.
-        var linkQuickLook: LinkQuickLook?
 
         // A small delay that is introduced before a title change to avoid flickers
         private var titleChangeTimer: Timer?
