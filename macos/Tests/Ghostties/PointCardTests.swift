@@ -59,7 +59,7 @@ final class PointCardTests: XCTestCase {
     }
 
     private func start(notice: String? = nil) {
-        pointing.start(on: page, copies: false) { [weak self] note, done in
+        pointing.start(on: page, copies: false) { [weak self] note, _, done in
             self?.delivered.append(note)
             done(notice)
         }
@@ -161,5 +161,62 @@ final class PointCardTests: XCTestCase {
         editor?.insertText("Too late", replacementRange: NSRange(location: NSNotFound, length: 0))
         XCTAssertEqual(editor?.string, "", "it has gone, so nothing more goes in it")
         XCTAssertEqual(pointing.session?.selected?.note, "")
+    }
+
+    func testWhileRecordingOnlyStopIsUpAndThePageHasTheKeys() {
+        start()
+        page.pick("a", "Save")
+        settle()
+        pointing.session?.record()
+        settle()
+        XCTAssertEqual(card.frame.width, PointCard.recordingWidth, accuracy: 0.5)
+        XCTAssertNil(editor)
+        pointing.session?.stop()
+        settle()
+        XCTAssertEqual(card.frame.width, PointCard.width, accuracy: 0.5)
+        XCTAssertNotNil(editor, "to say what about it")
+    }
+
+    /// Its minute is up while the user types somewhere else.
+    func testAClipThatEndsByItselfLeavesTheKeysAlone() {
+        var time = 0.0
+        var waits: [(TimeInterval, @MainActor () -> Void)] = []
+        let elsewhere = NSTextView(frame: NSRect(x: 0, y: 500, width: 100, height: 20))
+        page.addSubview(elsewhere)
+        pointing.start(on: page, copies: false, now: { time }, later: { waits.append((time + $0, $1)) }) { _, _, done in done(nil) }
+        page.say(#"{"type":"place","url":"http://localhost/","width":342}"#)
+        settle()
+        pointing.session?.record()
+        settle()
+        window.makeFirstResponder(elsewhere)
+        while time < 70, !waits.isEmpty {
+            waits.sort { $0.0 < $1.0 }
+            let next = waits.removeFirst()
+            time = max(time, next.0)
+            next.1()
+        }
+        settle()
+        XCTAssertEqual(pointing.session?.isClipShown, true)
+        XCTAssertTrue(window.firstResponder === elsewhere)
+    }
+
+    func testAClipIsOnePictureWithEveryFrameInIt() throws {
+        let frames = try (0..<6).map { index in
+            let picture = try XCTUnwrap(NSBitmapImageRep(
+                bitmapDataPlanes: nil, pixelsWide: 96, pixelsHigh: 48, bitsPerSample: 8, samplesPerPixel: 4,
+                hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+            ))
+            return PointRecorder.Frame(at: Double(index), jpeg: try XCTUnwrap(picture.representation(using: .jpeg, properties: [:])))
+        }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let path = try XCTUnwrap(PointClipSheet.write(frames, for: .init(seconds: 6), to: folder))
+        let sheet = try XCTUnwrap(NSBitmapImageRep(data: Data(contentsOf: URL(fileURLWithPath: path))))
+        XCTAssertEqual(sheet.pixelsWide, 4 * 492 + 12)
+        XCTAssertEqual(sheet.pixelsHigh, 2 * (240 + 28 + 12) + 12, "six frames, four across")
+
+        PointClipSheet.prune(folder, now: Date(timeIntervalSinceNow: 8 * 24 * 60 * 60))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: path), "gone after a week")
+        XCTAssertNil(PointClipSheet.write([], for: .init(seconds: 1), to: folder))
     }
 }

@@ -17,7 +17,11 @@ final class BrowserPointing: ObservableObject {
 
     var isOn: Bool { session != nil }
 
-    func start(on page: NSView & PageDevTools, copies: Bool, deliver: @escaping PointSession.Delivery) {
+    func start(
+        on page: NSView & PageDevTools, copies: Bool,
+        now: (() -> TimeInterval)? = nil, later: PointSession.Later? = nil,
+        deliver: @escaping PointSession.Delivery
+    ) {
         end()
         guard let script = Self.script else {
             assertionFailure("browser-point.js is missing from the app")
@@ -25,12 +29,15 @@ final class BrowserPointing: ObservableObject {
         }
         self.page = page
         self.copies = copies
-        let session = PointSession(page: page, script: script, deliver: deliver) { [weak self] in
-            self?.changed()
-        } onEnd: { [weak self] in
-            self?.session = nil
-            self?.changed()
-        }
+        let session = PointSession(
+            page: page, script: script, deliver: deliver,
+            onChange: { [weak self] in self?.changed() },
+            onEnd: { [weak self] in
+                self?.session = nil
+                self?.changed()
+            },
+            now: now, later: later
+        )
         self.session = session
         changed()
         session.start()

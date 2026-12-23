@@ -1,5 +1,6 @@
 // Points at things on a page for the agent: says which element was clicked,
-// draws the pins, and turns the dials. `PointSession` runs this in a world of
+// draws the pins, turns the dials, and while a clip is recorded, says what the
+// user does. `PointSession` runs this in a world of
 // its own on the page: it shares the page's elements but none of its scripts,
 // so a page can neither read what is written here nor answer in its place.
 //
@@ -82,7 +83,7 @@
   };
   const TYPED_IN = '[contenteditable]:not([contenteditable=false]),textarea';
   const textOf = (el) => clip(
-    el.getAttribute('aria-label') || el.getAttribute('alt') || (el.matches('input,textarea') ? el.placeholder : '')
+    el.getAttribute('aria-label') || el.getAttribute('alt') || (el.matches('input,textarea') ? el.placeholder || el.name : '')
       // Never what the user typed.
       || (el.isContentEditable || el.matches('input,textarea') || el.querySelector(TYPED_IN) ? '' : el.innerText) || '',
     40,
@@ -189,6 +190,9 @@
     }
   }
 
+  // Keys worth telling the agent about. What is typed stays the user's.
+  const KEYS = new Set(['Enter', 'Escape', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
+
   // MARK: One go at a page
 
   class Pointing {
@@ -265,7 +269,8 @@
         this.host.addEventListener(type, (e) => e.stopPropagation());
       }
       this.onKey = (e) => {
-        if (!e.isTrusted || e.key !== 'Escape' || e.isComposing || e.repeat) return;
+        // The page has its keys while it is being recorded.
+        if (!e.isTrusted || e.key !== 'Escape' || e.isComposing || e.repeat || this.watching) return;
         e.preventDefault();
         e.stopImmediatePropagation();
         this.post({ type: 'escape' });
@@ -282,7 +287,10 @@
         if (!inner || inner === found || inner === this.host) break;
         found = inner;
       }
-      if (!found || !whole) return found ?? null;
+      return found && whole ? this.whole(found) : found ?? null;
+    }
+
+    whole(found) {
       found = found.closest('svg') ?? found;
       for (let node = found; node; node = node.parentElement) if (isControl(node)) return node;
       return found === document.documentElement ? document.body : found;
@@ -316,7 +324,7 @@
 
     // Draws what the app has. An element just picked and not in it yet is
     // still on its way there; one that was in it before is dropped.
-    show({ picks, selected }) {
+    show({ picks, selected, recording = false }) {
       for (const { id } of this.picks) {
         if (picks.some((pick) => pick.id === id)) continue;
         this.held.get(id)?.restore();
@@ -324,6 +332,7 @@
       }
       this.picks = picks;
       this.selected = selected ?? null;
+      if (recording !== Boolean(this.watching)) this.watch(recording);
       for (const { id, dials } of picks) this.held.get(id)?.apply(dials);
       this.pins.replaceChildren(...picks.map((pick, index) => {
         const pin = el('button', { class: 'pin', type: 'button', 'aria-label': `${index + 1}, ${pick.text || pick.tag}`, 'aria-current': String(pick.id === this.selected) }, String(index + 1));
@@ -332,6 +341,37 @@
       }));
       this.settle();
       this.draw();
+    }
+
+    // MARK: Watching what the user does
+
+    // Steps back so the page works as it always does, and says what the user
+    // does to it. Ghostties takes the pictures.
+    watch(isOn) {
+      this.watching?.abort();
+      this.watching = isOn ? new AbortController() : null;
+      this.shield.style.pointerEvents = isOn ? 'none' : '';
+      this.under = null;
+      if (!isOn) return;
+      let last = '';
+      // Typing on and scrolling on are one thing done, not many.
+      const did = (what, about = {}) => {
+        const key = JSON.stringify([what, about]);
+        if (key === last && (what === 'type' || what === 'scroll')) return;
+        last = key;
+        this.post({ type: 'moment', did: what, ...about });
+      };
+      const hear = (type, act) => addEventListener(type, (e) => { if (e.isTrusted) act(e); }, { capture: true, passive: true, signal: this.watching.signal });
+      const named = (e) => {
+        const target = e.composedPath()[0];
+        const whole = target instanceof Element ? this.whole(target) : document.body;
+        return { tag: whole.localName, text: textOf(whole), selector: selectorFor(whole) };
+      };
+      hear('pointerdown', (e) => did('tap', named(e)));
+      hear('input', (e) => did('type', named(e)));
+      // Not `scroll`: pages scroll themselves.
+      hear('wheel', () => did('scroll'));
+      hear('keydown', (e) => { if (KEYS.has(e.key) && !e.repeat) did('press', { key: e.key }); });
     }
 
     // MARK: Following the page
@@ -396,7 +436,7 @@
       for (const [index, { id }] of this.picks.entries()) {
         const pin = this.pins.children[index];
         const target = this.held.get(id)?.el;
-        pin.hidden = !target?.isConnected;
+        pin.hidden = !target?.isConnected || Boolean(this.watching);
         if (pin.hidden) continue;
         const box = target.getBoundingClientRect();
         // On the corner, and never off the side of the page.
@@ -425,6 +465,7 @@
       if (this.ended) return;
       this.ended = true;
       removeEventListener('keydown', this.onKey, true);
+      this.watching?.abort();
       this.host.remove();
       for (const held of this.held.values()) {
         try { held.restore(); } catch { /* one element the page has made odd doesn't stop the rest */ }
@@ -437,7 +478,7 @@
     start() { current?.end(); current = new Pointing(); },
     // Settles with the next thing the page has to say, as JSON: its `place`,
     // or that the user `picked` an element, `pressed` a pin, or pressed
-    // Escape.
+    // Escape; and while `recording`, each `moment` of what they do.
     next: () => current?.next(),
     // Draws the app's `picks`, with `selected` ringed.
     show: (state) => current?.show(state),

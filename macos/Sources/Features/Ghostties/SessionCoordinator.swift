@@ -1061,10 +1061,23 @@ final class SessionCoordinator: ObservableObject {
     /// Gives `note` to the thread's agent, or puts it on the clipboard when
     /// the user was told it would go there. It always ends up somewhere:
     /// `done` gets where, for the user, or nil when it went as they expect.
-    func deliver(_ note: PointNote, toThread id: UUID?, copies: Bool, done: @escaping (String?) -> Void) {
+    func deliver(
+        _ note: PointNote, frames: [PointRecorder.Frame], toThread id: UUID?, copies: Bool,
+        done: @escaping (String?) -> Void
+    ) {
+        guard let clip = note.clip else {
+            return deliver(note.message(), toThread: id, copies: copies, done: done)
+        }
+        _Concurrency.Task {
+            let pictures = await _Concurrency.Task.detached { PointClipSheet.write(frames, for: clip) }.value
+            deliver(note.message(pictures: pictures), toThread: id, copies: copies, done: done)
+        }
+    }
+
+    private func deliver(_ message: String, toThread id: UUID?, copies: Bool, done: @escaping (String?) -> Void) {
         func copy() {
             NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(note.message, forType: .string)
+            NSPasteboard.general.setString(message, forType: .string)
         }
         guard !copies, let id else {
             copy()
@@ -1075,7 +1088,7 @@ final class SessionCoordinator: ObservableObject {
             copy()
             return done("Claude may be waiting for your answer in the terminal, so this is on your clipboard.")
         case .type(let submit):
-            let typed = terminals.type(note.message, atAgentOf: id, submit: submit) { [weak self] in
+            let typed = terminals.type(message, atAgentOf: id, submit: submit) { [weak self] in
                 self?.pointDelivery(for: id) == .type(submit: true)
             } done: { pressedReturn in
                 done(pressedReturn ? nil : "It’s typed in the terminal. Press Return there to send it.")

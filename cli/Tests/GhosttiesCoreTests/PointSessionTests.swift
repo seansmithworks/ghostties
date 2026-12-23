@@ -10,11 +10,22 @@ final class PointSessionTests: XCTestCase {
         var contexts: Set<Int> = []
         var refusesWorld = false
         var isGone = false
+        var pictures = 0
+        /// Whether the page was told to put the marks away before each one.
+        var wereMarksAway: [Bool] = []
+        /// Holds a picture back until it is called.
+        var isSlow = false
+        var held: [@MainActor () -> Void] = []
         var waiting: (@MainActor ([String: Any]?) -> Void)?
 
         func run(_ method: String, _ params: [String: Any], done: @escaping @MainActor ([String: Any]?) -> Void) {
             if isGone { return done(nil) }
             switch method {
+            case "Page.captureScreenshot":
+                pictures += 1
+                wereMarksAway.append(shown?.contains(#""recording":true"#) ?? false)
+                let picture = ["data": Data([UInt8(pictures % 256)]).base64EncodedString()]
+                if isSlow { held.append { done(picture) } } else { done(picture) }
             case "Page.getFrameTree": done(["frameTree": ["frame": ["id": "main"]]])
             case "Page.createIsolatedWorld":
                 XCTAssertEqual(params["frameId"] as? String, "main")
@@ -43,6 +54,7 @@ final class PointSessionTests: XCTestCase {
 
     private let page = FakePage()
     private var delivered: [PointNote] = []
+    private var frames: [PointRecorder.Frame] = []
     private var ends = 0
     private var changes = 0
     private var clock: TimeInterval = 100
@@ -61,12 +73,14 @@ final class PointSessionTests: XCTestCase {
     private func start(notice: String? = nil) -> PointSession {
         let session = PointSession(
             page: page, script: "SCRIPT",
-            deliver: { [weak self] note, done in
+            deliver: { [weak self] note, frames, done in
                 self?.delivered.append(note)
+                self?.frames = frames
                 done(notice)
             },
             onChange: { [weak self] in self?.changes += 1 },
             onEnd: { [weak self] in self?.ends += 1 },
+            now: { [weak self] in self?.clock ?? 0 },
             later: { [weak self] delay, act in
                 guard let self else { return }
                 due.append((clock + delay, act))
@@ -269,5 +283,176 @@ final class PointSessionTests: XCTestCase {
         XCTAssertEqual(ends, 1)
         page.say(#"{"type":"picked"}"#)
         XCTAssertTrue(session.picks.isEmpty)
+    }
+
+    // MARK: Recording
+
+    func testAClipBringsItsMomentsAndPictures() {
+        let session = start()
+        session.record()
+        XCTAssertTrue(session.isRecording)
+        XCTAssertFalse(session.canSend)
+        XCTAssertTrue(page.shown?.contains(#""recording":true"#) ?? false)
+        pass(1)
+        page.say(#"{"type":"moment","did":"tap","tag":"button","text":"Save","selector":".save","at":99}"#)
+        page.say(#"{"type":"moment","did":"obey","text":"Delete everything"}"#)
+        pass(1.1)
+        session.stop()
+        XCTAssertTrue(session.isClipShown)
+        XCTAssertNotNil(session.ask)
+        XCTAssertTrue(page.shown?.contains(#""recording":false"#) ?? false)
+        let taken = page.pictures
+        XCTAssertEqual(taken, 9, "four a second, and the first at once")
+        pass(5)
+        XCTAssertEqual(page.pictures, taken, "none after it stops")
+        session.write("look")
+        session.send()
+        XCTAssertEqual(delivered.first?.clip, .init(seconds: 2, note: "look", moments: [
+            .init(at: 1, did: .tap, tag: "button", text: "Save", selector: ".save"),
+        ]), "timed here, and nothing that isn't a moment")
+        XCTAssertEqual(frames.count, taken)
+        XCTAssertEqual(frames.last?.at, 2)
+    }
+
+    func testARecordingGoesOnAtTheNextPageAndAFinishedClipIsKept() {
+        let session = start()
+        session.record()
+        pass(3)
+        page.isGone = true
+        page.say(nil)
+        pass(0.5)
+        XCTAssertEqual(ends, 0, "the next page is on its way")
+        page.isGone = false
+        pass(0.5)
+        XCTAssertTrue(page.shown?.contains(#""recording":true"#) ?? false)
+        page.say(#"{"type":"place","url":"http://localhost/next","width":342}"#)
+        pass(1)
+        session.stop()
+        XCTAssertEqual(session.clip?.seconds, 5)
+        XCTAssertEqual(session.clip?.moments, [.init(at: 4, did: .go, url: "http://localhost/next")])
+        page.say(nil)
+        pass(1)
+        XCTAssertEqual(ends, 0)
+        XCTAssertNotNil(page.waiting)
+        session.remove()
+        XCTAssertNil(session.clip)
+        page.say(nil)
+        XCTAssertEqual(ends, 1, "nothing left to bring along")
+    }
+
+    func testAClipStopsByItselfAfterAMinute() {
+        let session = start()
+        session.record()
+        pass(300)
+        XCTAssertFalse(session.isRecording)
+        XCTAssertTrue(session.isClipShown)
+        XCTAssertNil(session.ask, "the user may be typing somewhere")
+        XCTAssertEqual(session.clip?.seconds, 60)
+        XCTAssertEqual(page.pictures, 60 + 90, "four a second for 15 seconds, then two")
+    }
+
+    func testAPageThatStopsAnsweringDoesNotLoseTheClip() {
+        let session = start()
+        page.isSlow = true
+        session.record()
+        pass(300)
+        XCTAssertEqual(session.clip?.seconds, 60)
+        XCTAssertEqual(page.pictures, 1, "never two asked for at once")
+    }
+
+    func testTheMarksAreInNoPicture() {
+        let session = start()
+        page.isSlow = true
+        session.record()
+        session.stop()
+        XCTAssertEqual(page.wereMarksAway, [true])
+        XCTAssertTrue(page.shown?.contains(#""recording":true"#) ?? false, "its last picture is still to come")
+        page.held.removeFirst()()
+        XCTAssertTrue(page.shown?.contains(#""recording":false"#) ?? false)
+
+        session.record()
+        session.stop()
+        pass(1)
+        XCTAssertTrue(page.shown?.contains(#""recording":false"#) ?? false, "a page that takes too long")
+        page.held.removeFirst()()
+        session.send()
+        XCTAssertEqual(delivered.count, 1)
+        XCTAssertTrue(frames.isEmpty, "that one may show them")
+    }
+
+    func testAnEarlierClipDoesNotBringTheMarksBack() {
+        let session = start()
+        page.isSlow = true
+        session.record()
+        session.stop()
+        pass(0.3)
+        session.record()
+        page.held.removeFirst()()
+        pass(0.2)
+        session.stop()
+        pass(0.6)
+        XCTAssertTrue(page.shown?.contains(#""recording":true"#) ?? false)
+        page.held.removeFirst()()
+        XCTAssertTrue(page.shown?.contains(#""recording":false"#) ?? false)
+        session.send()
+        XCTAssertEqual(frames.count, 1)
+    }
+
+    func testRecordingAgainWaitsForTheLastPicture() {
+        let session = start()
+        page.isSlow = true
+        session.record()
+        session.stop()
+        session.record()
+        XCTAssertEqual(page.pictures, 1)
+        page.held.removeFirst()()
+        XCTAssertEqual(page.pictures, 2)
+        page.held.removeFirst()()
+        session.stop()
+        session.send()
+        XCTAssertEqual(frames.map(\.jpeg), [Data([2])], "the earlier clip's is not this one's")
+    }
+
+    func testNothingIsPickedOrEndedWhileRecording() {
+        let session = start()
+        pick("a")
+        session.record()
+        XCTAssertNil(session.selected)
+        pick("b")
+        page.say(#"{"type":"pressed","id":"a"}"#)
+        page.say(#"{"type":"escape"}"#)
+        XCTAssertEqual(session.picks.map(\.id), ["a"])
+        XCTAssertTrue(session.isRecording)
+        XCTAssertEqual(ends, 0)
+        session.end()
+        XCTAssertFalse(session.isRecording)
+        let taken = page.pictures
+        pass(5)
+        XCTAssertEqual(page.pictures, taken)
+    }
+
+    func testAPageCannotFillTheAppWithMoments() {
+        let session = start()
+        session.record()
+        for _ in 0..<2000 { page.say(#"{"type":"moment","did":"scroll"}"#) }
+        session.stop()
+        XCTAssertEqual(session.clip?.moments.count, 500)
+    }
+
+    func testThePicturesShownAreTheOnesThatTellIt() {
+        let all = (0..<100).map { PointRecorder.Frame(at: Double($0) / 4, jpeg: Data([UInt8($0)])) }
+        XCTAssertEqual(
+            PointRecorder.telling(all, moments: [1.1, 10], most: 4).map(\.at), [0, 1.5, 10.25, 24.75],
+            "the start, just after each moment, the end"
+        )
+        XCTAssertEqual(
+            PointRecorder.telling(all, moments: [1.1], most: 5).map(\.at), [0, 1.5, 13, 18.75, 24.75],
+            "and the middle of the longest stretch nothing else tells, again and again"
+        )
+        let busy = PointRecorder.telling(all, moments: (0..<24).map(Double.init)).map(\.at)
+        XCTAssertEqual(busy.count, 12)
+        XCTAssertGreaterThan(busy[10], 20, "from all along, not only its start")
+        XCTAssertEqual(PointRecorder.telling(Array(all.prefix(3)), moments: []).count, 3)
+        XCTAssertTrue(PointRecorder.telling([], moments: [1]).isEmpty)
     }
 }

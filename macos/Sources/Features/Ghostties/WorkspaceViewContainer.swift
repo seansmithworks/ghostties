@@ -2852,7 +2852,7 @@ class WorkspaceViewContainer: NSView {
             return
         }
         // The note is about to go, and would take the keys with it.
-        if session.selected == nil, (window?.firstResponder as? NSView)?.isDescendant(of: pointCard) == true {
+        if session.selected == nil, !session.isClipShown, (window?.firstResponder as? NSView)?.isDescendant(of: pointCard) == true {
             focusBrowserPage()
         }
         if pointCard.superview !== area {
@@ -2878,8 +2878,8 @@ class WorkspaceViewContainer: NSView {
         }
         let thread = coordinator.activeThreadWithBrowser
         let copies = coordinator.pointNotesAreCopied
-        browserPointing.start(on: view, copies: copies) { [weak self] note, done in
-            self?.coordinator.deliver(note, toThread: thread, copies: copies, done: done)
+        browserPointing.start(on: view, copies: copies) { [weak self] note, frames, done in
+            self?.coordinator.deliver(note, frames: frames, toThread: thread, copies: copies, done: done)
         }
         focusBrowserPage()
     }

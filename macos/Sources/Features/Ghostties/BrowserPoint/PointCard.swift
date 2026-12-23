@@ -3,11 +3,14 @@ import GhosttiesCore
 import SwiftUI
 
 /// The card over the page while pointing: what is picked, its dials, a note
-/// for the agent, and Send. It is the app's own and not the page's, so a page
-/// can't type in it, press its buttons or hear its keys.
+/// for the agent, a clip of what happens there, and Send. It is the app's own
+/// and not the page's, so a page can't type in it, press its buttons or hear
+/// its keys.
 struct PointCard: View {
     /// Fits the browser at its narrowest.
     static let width: CGFloat = WorkspaceLayout.browserMinWidth - 2 * Space.s8
+    /// Out of the page's way, which works as usual then.
+    static let recordingWidth: CGFloat = 128
 
     @ObservedObject var pointing: BrowserPointing
     @ChromeScheme private var scheme
@@ -17,30 +20,44 @@ struct PointCard: View {
     var body: some View {
         if let session = pointing.session {
             VStack(alignment: .leading, spacing: Space.s8) {
-                if let pick = session.selected {
-                    head(pick, session)
-                    if !pick.dials.isEmpty { dials(pick, session) }
-                    note(pick, session)
-                    if let notice = session.notice { said(notice) }
-                    HStack {
-                        Spacer()
-                        send(session)
+                if session.isRecording {
+                    stop(session)
+                } else if session.isClipShown, let clip = session.clip {
+                    head("Clip \(PointNote.clock(clip.seconds))", session) { Image(systemName: "film").font(.icon(10)) }
+                    note(clip.note, session)
+                    if session.phase == .open {
+                        Text("Sends pictures of the page as it was.")
+                            .typeRamp(.label)
+                            .foregroundStyle(theme.inkSecondaryColor)
                     }
+                    foot(session)
+                } else if let pick = session.selected {
+                    head(pick.title, session) {
+                        Text("\((session.picks.firstIndex(of: pick) ?? 0) + 1)").typeRamp(.label, .medium)
+                    }
+                    if !pick.dials.isEmpty { dials(pick, session) }
+                    note(pick.note, session)
+                    foot(session)
                 } else {
                     HStack(spacing: Space.s8) {
-                        Text(session.picks.isEmpty ? "Click anything on the page" : "Click another")
-                            .typeRamp(.body)
-                            .foregroundStyle(theme.inkSecondaryColor)
-                            .lineLimit(1)
-                        Spacer(minLength: 0)
-                        if !session.picks.isEmpty { send(session) }
+                        // No room for it beside a clip, and by then it is known.
+                        if session.clip == nil {
+                            Text(session.picks.isEmpty ? "Click anything on the page" : "Click another")
+                                .typeRamp(.body)
+                                .foregroundStyle(theme.inkSecondaryColor)
+                                .lineLimit(1)
+                            Spacer(minLength: 0)
+                        }
+                        record(session)
+                        if session.clip != nil { Spacer(minLength: 0) }
+                        if session.canSend || session.phase == .sent { send(session) }
                     }
                     if let notice = session.notice { said(notice) }
                 }
             }
             .foregroundStyle(Color(theme.ink))
             .padding(Space.s12)
-            .frame(width: Self.width)
+            .frame(width: session.isRecording ? Self.recordingWidth : Self.width)
             .background {
                 // DESIGN.md section 4: a card that floats free. On the shape, or each part inside casts its own.
                 shape.fill(Color(theme.canvas)).shadow(
@@ -58,15 +75,14 @@ struct PointCard: View {
 
     private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: Radius.r12, style: .continuous) }
 
-    private func head(_ pick: PointPick, _ session: PointSession) -> some View {
+    private func head(_ title: String, _ session: PointSession, @ViewBuilder badge: () -> some View) -> some View {
         HStack(spacing: Space.s8) {
-            Text("\((session.picks.firstIndex(of: pick) ?? 0) + 1)")
-                .typeRamp(.label, .medium)
+            badge()
                 .foregroundStyle(.black)
                 .frame(width: 24, height: 24)
                 .background(WorkspaceLayout.composerSelectionAccent, in: Circle())
                 .accessibilityHidden(true)
-            Text(verbatim: pick.title)
+            Text(verbatim: title)
                 .typeRamp(.body, .medium)
                 .lineLimit(1)
                 .truncationMode(.tail)
@@ -88,9 +104,9 @@ struct PointCard: View {
         .opacity(session.phase == .open ? 1 : 0.5)
     }
 
-    private func note(_ pick: PointPick, _ session: PointSession) -> some View {
+    private func note(_ text: String, _ session: PointSession) -> some View {
         PointNoteField(
-            text: pick.note, isOpen: session.phase == .open, ask: session.ask, hint: theme.inkSecondary,
+            text: text, isOpen: session.phase == .open, ask: session.ask, hint: theme.inkSecondary,
             onChange: { session.write($0) }, onReturn: { session.send() }, onEscape: { session.escape() },
             onKeys: { session.tookKeys() }
         )
@@ -107,6 +123,45 @@ struct PointCard: View {
             .fixedSize(horizontal: false, vertical: true)
     }
 
+    private func foot(_ session: PointSession) -> some View {
+        VStack(alignment: .leading, spacing: Space.s8) {
+            if let notice = session.notice { said(notice) }
+            HStack {
+                record(session)
+                Spacer()
+                send(session)
+            }
+        }
+    }
+
+    /// Records, or shows the clip there is.
+    private func record(_ session: PointSession) -> some View {
+        let isAgain = session.isClipShown || session.clip == nil
+        return Button {
+            if isAgain { session.record() } else { session.showClip() }
+        } label: {
+            HStack(spacing: Space.s4) {
+                Circle().fill(Color(nsColor: .systemRed)).frame(width: 8, height: 8)
+                Text(session.clip.map { isAgain ? "Record again" : "Clip \(PointNote.clock($0.seconds))" } ?? "Record")
+            }
+        }
+        .buttonStyle(PointButtonStyle(theme: theme))
+        .disabled(session.phase != .open)
+    }
+
+    private func stop(_ session: PointSession) -> some View {
+        Button { session.stop() } label: {
+            HStack(spacing: Space.s4) {
+                Image(systemName: "stop.fill").font(.icon(10)).foregroundStyle(Color(nsColor: .systemRed))
+                TimelineView(.periodic(from: .now, by: 0.25)) { _ in
+                    Text("Stop \(PointNote.clock(session.elapsed))").monospacedDigit()
+                }
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(PointButtonStyle(theme: theme))
+    }
+
     private func send(_ session: PointSession) -> some View {
         Button(sendLabel(session)) { session.send() }
             .buttonStyle(PointButtonStyle(theme: theme, isMain: true))
@@ -115,7 +170,11 @@ struct PointCard: View {
 
     private func sendLabel(_ session: PointSession) -> String {
         if session.phase == .sent { return session.notice != nil ? "Done" : pointing.copies ? "Copied" : "Sent" }
-        return pointing.copies ? "Copy \(session.picks.count)" : "Send \(session.picks.count) ⏎"
+        var what: [String] = []
+        if !session.picks.isEmpty { what.append("\(session.picks.count)") }
+        if session.clip != nil { what.append("clip") }
+        let all = what.joined(separator: " + ")
+        return pointing.copies ? "Copy \(all)" : "Send \(all) ⏎"
     }
 }
 

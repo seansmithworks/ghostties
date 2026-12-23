@@ -125,7 +125,7 @@ const point = async (picks = []) => {
   })().catch(() => { mine.left = true; });
   await wait(60);
 };
-const show = () => run(`ghosttiesPoint.show(${JSON.stringify({ picks: app.picks, selected: app.selected ?? undefined })})`);
+const show = () => run(`ghosttiesPoint.show(${JSON.stringify({ picks: app.picks, selected: app.selected ?? undefined, recording: Boolean(app.recording) })})`);
 const chosen = () => app.picks.find((pick) => pick.id === app.selected);
 const turn = async (name, to) => {
   const dial = chosen().dials.find((each) => each.name === name);
@@ -391,6 +391,44 @@ const tests = {
     await clickOn('nav a');
     await clickOn('.body');
     assert.deepEqual(said('picked').map((m) => m.low), [false, true]);
+  },
+
+  async 'recording: the page works, and what is done is said'() {
+    await open();
+    await clickOn('.save');
+    app.recording = true;
+    app.selected = null;
+    await show();
+    await wait(60);
+    assert.equal((await classed('pin')).length, 0);
+    await inPage('(() => { const i = document.createElement("input"); i.type = "password"; i.className = "secret"; i.setAttribute("aria-label", "Password"); document.querySelector(".body").replaceWith(i); const w = document.createElement("div"); w.className = "composer"; w.style.padding = "12px"; const e = document.createElement("div"); e.contentEditable = "true"; e.className = "edit"; e.textContent = "private words"; w.append(e); i.after(w); })()');
+    await clickOn('.save');
+    await clickOn('.save');
+    assert.deepEqual(await inPage('seen'), ['pointerdown', 'click', 'pointerdown', 'click'], 'the page gets its clicks');
+    await clickOn('.secret');
+    await type('hunter2');
+    await key('Enter', 13);
+    await clickOn('.edit');
+    await type('more');
+    const [left, top] = await inPage('(() => { const b = document.querySelector(".composer").getBoundingClientRect(); return [b.left, b.top]; })()');
+    await click(left + 40, top + 4);
+    await key('Escape', 27);
+    await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 100, y: 200, deltaX: 0, deltaY: 10 });
+    await wait(60);
+    await inPage('scrollTo(0, 0)');
+    await wait(60);
+    assert.deepEqual(said('moment').map(({ did, tag, text, selector, key: pressed }) => [did, ...(tag ? [tag, text || selector] : []), pressed].filter(Boolean).join(' ')), [
+      'tap button Save offline', 'tap button Save offline', 'tap input Password', 'type input Password', 'press Enter', 'tap div div.edit', 'type div div.edit', 'tap div div.composer', 'press Escape', 'scroll',
+    ]);
+    assert.ok(!JSON.stringify(app.heard).match(/hunter|private words/), 'nothing typed is passed on');
+    const { length } = await inPage('seen');
+    app.recording = false;
+    await show();
+    await wait(60);
+    assert.equal((await classed('pin')).length, 1);
+    await clickOn('h1');
+    assert.equal(app.picks.length, 2, 'back to pointing');
+    assert.equal((await inPage('seen')).length, length, 'and the page gets no more of them');
   },
 
   async 'a page that leaves drops the call'() {
