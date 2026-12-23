@@ -41,14 +41,15 @@ struct PointCard: View {
             .foregroundStyle(Color(theme.ink))
             .padding(Space.s12)
             .frame(width: Self.width)
-            .background(Color(theme.canvas), in: shape)
+            .background {
+                // DESIGN.md section 4: a card that floats free. On the shape, or each part inside casts its own.
+                shape.fill(Color(theme.canvas)).shadow(
+                    color: Color.black.opacity(WorkspaceLayout.composerModalShadowOpacity),
+                    radius: WorkspaceLayout.composerModalShadowRadius,
+                    y: WorkspaceLayout.composerModalShadowYOffset
+                )
+            }
             .overlay { shape.stroke(theme.ink(.composerRow), lineWidth: 1) }
-            // DESIGN.md section 4: a card that floats free. The page under it can be any colour.
-            .shadow(
-                color: Color.black.opacity(WorkspaceLayout.composerModalShadowOpacity),
-                radius: WorkspaceLayout.composerModalShadowRadius,
-                y: WorkspaceLayout.composerModalShadowYOffset
-            )
             .onExitCommand { session.escape() }
             .accessibilityElement(children: .contain)
             .accessibilityLabel("What to change on the page")
