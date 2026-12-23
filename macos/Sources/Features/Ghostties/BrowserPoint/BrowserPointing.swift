@@ -13,11 +13,11 @@ final class BrowserPointing: ObservableObject {
     private(set) var session: PointSession?
     /// Whether a note goes on the clipboard, since no agent is listening.
     private(set) var copies = false
-    private weak var page: CEFBrowserView?
+    private weak var page: NSView?
 
     var isOn: Bool { session != nil }
 
-    func start(on page: CEFBrowserView, copies: Bool, deliver: @escaping PointSession.Delivery) {
+    func start(on page: NSView & PageDevTools, copies: Bool, deliver: @escaping PointSession.Delivery) {
         end()
         guard let script = Self.script else {
             assertionFailure("browser-point.js is missing from the app")
