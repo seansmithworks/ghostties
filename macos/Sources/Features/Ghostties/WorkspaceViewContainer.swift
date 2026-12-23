@@ -2526,6 +2526,8 @@ class WorkspaceViewContainer: NSView {
         navBar.reloadButton.action = #selector(browserReload)
         navBar.devToolsButton.target = self
         navBar.devToolsButton.action = #selector(browserToggleDevTools)
+        navBar.pointButton.target = self
+        navBar.pointButton.action = #selector(browserTogglePointing)
         navBar.fullCanvasButton.target = self
         navBar.fullCanvasButton.action = #selector(browserToggleFullCanvas)
         navBar.urlField.delegate = self
@@ -2563,6 +2565,7 @@ class WorkspaceViewContainer: NSView {
     /// shortcut sees them. A browser that had the keys gives them to the page
     /// it now shows.
     private func embedBrowserTab(_ tabId: UUID?, of manager: BrowserTabManager) {
+        browserPointing.end(unlessOn: tabId.flatMap { manager.browserViews[$0] })
         let browserHadKeys = browserHasKeyboardFocus
         for subview in browserPanelView.contentArea.subviews {
             subview.removeFromSuperview()
@@ -2781,6 +2784,7 @@ class WorkspaceViewContainer: NSView {
     func showTerminalContent() {
         // Collapses a split; a full-canvas browser gives the canvas back.
         applyBrowserPresentation(nil)
+        browserPointing.end()
         _activeBrowserManager = nil
         #if DEBUG
         refreshBrowserDrivenBy()
@@ -2816,6 +2820,30 @@ class WorkspaceViewContainer: NSView {
         } else {
             view.reload()
         }
+    }
+
+    private lazy var browserPointing: BrowserPointing = {
+        let pointing = BrowserPointing()
+        pointing.onChange = { [weak self] isOn in
+            self?.browserPanelView.navigationBar.setPointing(isOn)
+        }
+        return pointing
+    }()
+
+    /// The Point button: click things on the page, turn their dials, and
+    /// send the agent what you want of them.
+    @objc private func browserTogglePointing() {
+        guard !browserPointing.isOn, let view = activeCEFView else {
+            browserPointing.end()
+            browserPanelView.navigationBar.setPointing(false)
+            return
+        }
+        let thread = coordinator.activeThreadWithBrowser
+        let copies = coordinator.pointNotesAreCopied
+        browserPointing.start(on: view, options: .init(dark: chromeScheme == .dark, copies: copies)) { [weak self] note in
+            self?.coordinator.deliver(note, toThread: thread, copies: copies)
+        }
+        focusBrowserPage()
     }
 
     @objc private func browserToggleDevTools() {

@@ -1041,6 +1041,50 @@ final class SessionCoordinator: ObservableObject {
         }
     }
 
+    // MARK: - Notes about a page
+
+    private func pointDelivery(for id: UUID) -> PointDelivery {
+        PointDelivery.decide(
+            isAgentRunning: ownsTerminalSession(id) && claudeStateStore.isClaudeAlive(for: id),
+            reported: claudeStateStore.state(for: id)?.state,
+            paneCount: terminals.paneCount(of: id)
+        )
+    }
+
+    /// Whether a note about the page on the canvas would go on the clipboard:
+    /// the browser is its own session, or no agent is listening beside it.
+    var pointNotesAreCopied: Bool {
+        guard let id = activeThreadWithBrowser else { return true }
+        return pointDelivery(for: id) == .copy
+    }
+
+    /// Gives `note` to the thread's agent, or puts it on the clipboard when
+    /// the user was told it would go there. Returns why it went nowhere, or
+    /// somewhere else, in the user's words; nil when it went as they expect.
+    func deliver(_ note: PointNote, toThread id: UUID?, copies: Bool) -> String? {
+        func copy() {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(note.message, forType: .string)
+        }
+        guard !copies, let id else {
+            copy()
+            return nil
+        }
+        switch pointDelivery(for: id) {
+        case .answerFirst:
+            return "The agent is waiting for an answer in the terminal. Answer it, then send."
+        case .type(let submit):
+            let sent = terminals.type(note.message, into: id, submit: submit) { [weak self] in
+                self?.pointDelivery(for: id) == .type(submit: true)
+            }
+            if sent { return nil }
+            fallthrough
+        case .copy:
+            copy()
+            return "No agent is listening in the terminal now, so this is on your clipboard."
+        }
+    }
+
     // MARK: - A thread's canvas
 
     /// Whether the terminal thread `id` has a browser.

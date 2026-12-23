@@ -207,7 +207,7 @@ final class TerminalSessionHost {
     /// Whether the session has more than one pane, so an inline answer has no
     /// single surface to go to.
     func isSplit(_ sessionId: UUID) -> Bool {
-        (liveTree(for: sessionId)?.map(\.id).count ?? 0) > 1
+        paneCount(of: sessionId) > 1
     }
 
     /// Sends an Approve/Deny answer to the one surface with this id. The
@@ -216,6 +216,30 @@ final class TerminalSessionHost {
     func sendApproval(_ decision: ApprovalDecision, toSurface surfaceId: UUID) -> Bool {
         let view = trees.keys.lazy.compactMap { self.liveTree(for: $0)?.first(where: { $0.id == surfaceId }) }.first
         return ApprovalKeys.deliver(decision, to: view?.surfaceModel)
+    }
+
+    // MARK: - Notes
+
+    func paneCount(of sessionId: UUID) -> Int {
+        liveTree(for: sessionId)?.map(\.id).count ?? 0
+    }
+
+    /// Types `text` at the session's prompt as a paste, then Return if
+    /// `submit`. False when there is no single live pane to type into.
+    /// `isStillFine` is asked again just before Return, which would answer
+    /// yes to a question that came up in between.
+    func type(_ text: String, into sessionId: UUID, submit: Bool, isStillFine: @escaping () -> Bool) -> Bool {
+        guard paneCount(of: sessionId) == 1,
+              let surface = liveTree(for: sessionId)?.first?.surfaceModel else { return false }
+        surface.sendText(text)
+        guard submit else { return true }
+        // A Return that arrives with a paste is taken as part of it.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+            guard isStillFine() else { return }
+            surface.sendKeyEvent(.init(key: .enter, action: .press))
+            surface.sendKeyEvent(.init(key: .enter, action: .release))
+        }
+        return true
     }
 
     // MARK: - What happens in the surfaces
