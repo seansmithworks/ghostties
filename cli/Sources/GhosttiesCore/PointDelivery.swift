@@ -24,14 +24,15 @@ public enum PointDelivery: Equatable, Sendable {
     ///     long ago; nil when it never said.
     public static func decide(agentPaneCount: Int, paneCount: Int, reported: AgentReportedState?) -> PointDelivery {
         guard agentPaneCount == 1 else { return .copy }
-        guard paneCount == 1 else { return .type(submit: false) }
         switch reported {
         case .needsInput, .needsPermission: return .answerFirst
-        case .idle: return .type(submit: true)
+        case .idle where paneCount == 1: return .type(submit: true)
         // At work, it can be asking about one thing while it reports another.
-        // And if it hasn't said, it may be asking something. Return is the
-        // user's then.
-        case .busy, .ended, nil: return .type(submit: false)
+        // Return is the user's then.
+        case .idle, .busy: return .type(submit: false)
+        // One that has said nothing may still be asking whether to trust the
+        // folder, where even a line break is a yes.
+        case .ended, nil: return .copy
         }
     }
 }
