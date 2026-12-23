@@ -23,21 +23,24 @@ public final class PointRecorder {
     private let later: PointSession.Later
     /// Told when a clip has gone on for as long as one can.
     private let onFull: () -> Void
+    /// Told when a stopped clip's last picture is in.
+    private let onLast: () -> Void
     private var startedAt: TimeInterval = 0
-    private var isAsking = false
+    /// Whether a picture is on its way, also after the clip stopped.
+    private(set) var isAsking = false
     /// Which clip a picture belongs to: one from an earlier clip is dropped.
     private var clip = 0
 
     init(
         page: PageDevTools, now: @escaping () -> TimeInterval, later: @escaping PointSession.Later,
-        onFull: @escaping () -> Void
+        onFull: @escaping () -> Void, onLast: @escaping () -> Void
     ) {
-        (self.page, self.now, self.later, self.onFull) = (page, now, later, onFull)
+        (self.page, self.now, self.later, self.onFull, self.onLast) = (page, now, later, onFull, onLast)
     }
 
     var elapsed: TimeInterval { now() - startedAt }
 
-    /// Starts over.
+    /// Starts over. The first picture waits for `begin()`.
     func start() {
         discard()
         startedAt = now()
@@ -46,8 +49,10 @@ public final class PointRecorder {
         later(Self.longest) { [weak self] in
             if let self, clip == self.clip, isRunning { onFull() }
         }
-        take(clip)
     }
+
+    /// Takes the first picture, and the rest after it.
+    func begin() { take(clip) }
 
     /// Takes no more. One already asked for still counts: it may show what
     /// the user stopped for.
@@ -69,6 +74,7 @@ public final class PointRecorder {
         page.run("Page.captureScreenshot", ["format": "jpeg", "quality": 70]) { [weak self] result in
             guard let self else { return }
             isAsking = false
+            defer { if !isRunning { onLast() } }
             guard clip == self.clip else { return take(self.clip) }
             // A page on its way to the next one has no picture to give.
             if let encoded = result?["data"] as? String, let jpeg = Data(base64Encoded: encoded) {

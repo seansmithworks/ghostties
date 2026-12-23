@@ -11,6 +11,8 @@ final class PointSessionTests: XCTestCase {
         var refusesWorld = false
         var isGone = false
         var pictures = 0
+        /// Whether the page was told to put the marks away before each one.
+        var wereMarksAway: [Bool] = []
         /// Holds a picture back until it is called.
         var isSlow = false
         var held: [@MainActor () -> Void] = []
@@ -21,6 +23,7 @@ final class PointSessionTests: XCTestCase {
             switch method {
             case "Page.captureScreenshot":
                 pictures += 1
+                wereMarksAway.append(shown?.contains(#""recording":true"#) ?? false)
                 let picture = ["data": Data([UInt8(pictures % 256)]).base64EncodedString()]
                 if isSlow { held.append { done(picture) } } else { done(picture) }
             case "Page.getFrameTree": done(["frameTree": ["frame": ["id": "main"]]])
@@ -355,6 +358,26 @@ final class PointSessionTests: XCTestCase {
         pass(300)
         XCTAssertEqual(session.clip?.seconds, 60)
         XCTAssertEqual(page.pictures, 1, "never two asked for at once")
+    }
+
+    func testTheMarksAreInNoPicture() {
+        let session = start()
+        page.isSlow = true
+        session.record()
+        session.stop()
+        XCTAssertEqual(page.wereMarksAway, [true])
+        XCTAssertTrue(page.shown?.contains(#""recording":true"#) ?? false, "its last picture is still to come")
+        page.held.removeFirst()()
+        XCTAssertTrue(page.shown?.contains(#""recording":false"#) ?? false)
+
+        session.record()
+        session.stop()
+        pass(1)
+        XCTAssertTrue(page.shown?.contains(#""recording":false"#) ?? false, "a page that never sends it")
+        session.end()
+        let told = page.evaluated.count
+        page.held.removeFirst()()
+        XCTAssertEqual(page.evaluated.count, told)
     }
 
     func testRecordingAgainWaitsForTheLastPicture() {

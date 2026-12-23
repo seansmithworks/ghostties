@@ -72,7 +72,10 @@ public final class PointSession {
     private let onEnd: () -> Void
     private let later: Later
     private let now: () -> TimeInterval
-    private lazy var recorder = PointRecorder(page: page, now: now, later: later) { [weak self] in self?.cut() }
+    private lazy var recorder = PointRecorder(
+        page: page, now: now, later: later, onFull: { [weak self] in self?.cut() }, onLast: { [weak self] in self?.showMarks() })
+    /// A clip's last picture is on its way, and the marks aren't to be in it.
+    private var isLastPictureDue = false
     private var moments: [PointNote.Clip.Moment] = []
     /// A page can make things happen all by itself.
     private static let mostMoments = 500
@@ -139,6 +142,8 @@ public final class PointSession {
         moments = []
         recorder.start()
         changed()
+        // Asked for after the page has put the marks away, so none is in it.
+        recorder.begin()
     }
 
     /// The user is done, and says what about it next.
@@ -153,9 +158,18 @@ public final class PointSession {
     private func cut() {
         clip = PointNote.Clip(seconds: max(1, recorder.elapsed.rounded(.down)), moments: moments)
         recorder.stop()
+        isLastPictureDue = recorder.isAsking
+        // A page that never sends it gets the marks back all the same.
+        if isLastPictureDue { later(1) { [weak self] in self?.showMarks() } }
         select(nil)
         isClipShown = true
         onChange()
+    }
+
+    private func showMarks() {
+        guard isLastPictureDue else { return }
+        isLastPictureDue = false
+        if state != .ended { show() }
     }
 
     public func showClip() {
@@ -276,7 +290,7 @@ public final class PointSession {
 
     private func clear() { evaluate("globalThis.ghosttiesPoint?.end()") { _, _ in } }
 
-    /// Has the page draw what is picked.
+    /// Has the page draw what is picked, once no picture of it is due.
     private func show() {
         struct Shown: Encodable {
             var picks: [PointPick]
@@ -285,7 +299,7 @@ public final class PointSession {
         }
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
-        guard let json = try? encoder.encode(Shown(picks: picks, selected: selectedID, recording: isRecording)) else { return }
+        guard let json = try? encoder.encode(Shown(picks: picks, selected: selectedID, recording: isRecording || isLastPictureDue)) else { return }
         evaluate("ghosttiesPoint.show(\(String(decoding: json, as: UTF8.self)))") { _, _ in }
     }
 
