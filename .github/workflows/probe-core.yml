@@ -1,0 +1,27 @@
+# PROBE ONLY, never for merge: does the MCP suite hang on Intel without these changes too?
+name: Probe (MCP tests)
+on:
+  push:
+    branches: ["claude/ci-probe-core"]
+permissions:
+  contents: read
+jobs:
+  mcp:
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: [main, feat/browser-record]
+    runs-on: macos-26-intel
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref }}
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: "26.3"
+      - working-directory: cli
+        run: swift build --build-tests 2>&1 | tail -3
+      - working-directory: cli
+        timeout-minutes: 4
+        run: swift test --filter GhosttiesMCP 2>&1 | grep -vE "passed \("
