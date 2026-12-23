@@ -144,6 +144,10 @@ final class SessionCoordinator: ObservableObject {
 
     var browserManagers: [UUID: BrowserTabManager] { browsers.managers }
 
+    /// What each thread with a browser was last showing. Not published: the
+    /// container is told when the selected thread's changes.
+    private var canvases = SessionCanvases()
+
     /// Every session ID that has ever had a live surface (terminal tree or
     /// browser manager) during this process's lifetime. Inserted into wherever
     /// a terminal or a browser is first established; never
@@ -868,6 +872,7 @@ final class SessionCoordinator: ObservableObject {
             browserId = session.id
             NSLog("[BrowserAgent] opened browser session %@ for terminal %@", session.id.uuidString, sessionId.uuidString)
         }
+        canvases[sessionId] = canvases[sessionId].revealingBrowser
         syncBrowserPanelToActiveSession()
         if let server { browsers.contentServers[browserId, default: []].append(server) }
         let shownName = sessionStore.sessions.first(where: { $0.id == browserId })?.name ?? AgentTemplate.browser.name
@@ -884,8 +889,8 @@ final class SessionCoordinator: ObservableObject {
     /// caller keeps its own path.
     func showPairedBrowserForActiveTerminal() -> Bool {
         guard let id = activeSessionId, ownsTerminalSession(id) else { return false }
-        if let pairedId = pairedBrowserByTerminal[id], browserManagers[pairedId] != nil {
-            syncBrowserPanelToActiveSession()
+        if hasPairedBrowser(id) {
+            setCanvas(canvases[id].revealingBrowser, for: id)
         } else {
             if case .failed(let response) = openAgentBrowserTarget(sessionId: id, target: .url(Self.defaultBrowserStartURL)) {
                 NSLog("[Browser] Cmd+B could not open the thread's browser: %@", String(describing: response))
@@ -1013,9 +1018,10 @@ final class SessionCoordinator: ObservableObject {
     }
 
     /// The one rule for what the container shows, derived from the active
-    /// session: a standalone browser row shows itself; a terminal shows its
-    /// paired browser (`gt browser open`) if it has one; anything else shows
-    /// the terminal alone. Call after every change to `activeSessionId`.
+    /// session: a standalone browser row shows itself; a terminal with a
+    /// paired browser (`gt browser open`) shows what it was last showing
+    /// (`SessionCanvas`); anything else shows the terminal alone. Call after
+    /// every change to `activeSessionId`.
     func syncBrowserPanelToActiveSession() {
         guard let id = activeSessionId else {
             showTerminalInContainer()
@@ -1025,9 +1031,61 @@ final class SessionCoordinator: ObservableObject {
             let made = sessionStore.sessions.first { $0.id == id }?.browserPresentation
             showBrowserInContainer(manager, route: .browserRow(created: made))
         } else if let pairedId = pairedBrowserByTerminal[id], let manager = browserManagers[pairedId] {
-            showBrowserInContainer(manager, route: .terminalRowWithPairedBrowser)
+            if let presentation = BrowserPresentation(canvases[id]) {
+                showBrowserInContainer(manager, presentation: presentation)
+            } else {
+                showTerminalInContainer()
+            }
         } else {
             showTerminalInContainer()
+        }
+    }
+
+    // MARK: - A thread's canvas
+
+    /// Whether the terminal thread `id` has a browser.
+    private func hasPairedBrowser(_ id: UUID) -> Bool {
+        pairedBrowserByTerminal[id].map(isSessionBrowser) ?? false
+    }
+
+    /// What the thread `id` shows. Its terminal alone until it has a browser.
+    func canvas(for id: UUID) -> SessionCanvas {
+        hasPairedBrowser(id) ? canvases[id] : .terminal
+    }
+
+    /// The selected session, when it is a terminal thread with a browser and
+    /// so has a canvas to change. Nil for a browser that is its own session.
+    var activeThreadWithBrowser: UUID? {
+        activeSessionId.flatMap { hasPairedBrowser($0) ? $0 : nil }
+    }
+
+    /// Puts `canvas` up for the thread `id`, now if it is selected and when
+    /// it next is otherwise. A browser that takes the whole canvas takes the
+    /// keys; the container hands them back when it leaves.
+    func setCanvas(_ canvas: SessionCanvas, for id: UUID) {
+        guard hasPairedBrowser(id) else { return }
+        canvases[id] = canvas
+        guard id == activeSessionId else { return }
+        syncBrowserPanelToActiveSession()
+        if canvas == .browser {
+            (containerView as? WorkspaceViewContainer)?.focusBrowserPage()
+        }
+    }
+
+    /// Selects the thread `id` with its terminal on the canvas, for "Answer
+    /// in terminal": a browser filling the canvas moves beside it.
+    func focusTerminal(id: UUID) {
+        if canvas(for: id) == .browser { canvases[id] = .both }
+        focusSession(id: id)
+    }
+
+    /// Puts the selected thread's terminal in its card, and the keys in the
+    /// view its canvas shows: never in a terminal its browser covers.
+    private func presentTerminal(_ tree: TerminalSessionHost.Tree, of id: UUID) {
+        let browserHasCanvas = canvas(for: id) == .browser
+        terminals.show(tree, takingKeys: !browserHasCanvas)
+        if browserHasCanvas {
+            (containerView as? WorkspaceViewContainer)?.focusBrowserPage()
         }
     }
 
@@ -1118,7 +1176,7 @@ final class SessionCoordinator: ObservableObject {
 
         activeSessionId = id
         syncBrowserPanelToActiveSession()
-        terminals.show(tree)
+        presentTerminal(tree, of: id)
 
         // Record this session as the last active one for its project.
         if let session = sessionStore.sessions.first(where: { $0.id == id }) {
@@ -1386,6 +1444,7 @@ final class SessionCoordinator: ObservableObject {
             browsers.close(id)
             let pairedTerminal = PairedBrowserRows.rowId(for: id, pairedBrowsers: pairedBrowserByTerminal)
             pairedBrowserByTerminal = pairedBrowserByTerminal.filter { $0.value != id }
+            canvases.forget(pairedTerminal)
             setStatus(.killed, for: id)
             #if DEBUG
             NSLog("[BrowserAgent] closed browser session %@", id.uuidString)
@@ -1421,6 +1480,7 @@ final class SessionCoordinator: ObservableObject {
     /// terminal's own close already asked.
     private func closePairedBrowser(ofTerminal id: UUID) {
         guard let browserId = pairedBrowserByTerminal.removeValue(forKey: id) else { return }
+        canvases.forget(id)
         if browserManagers[browserId] != nil {
             closeSession(id: browserId)
         }
@@ -1540,7 +1600,7 @@ final class SessionCoordinator: ObservableObject {
         if let nextId = terminals.trees.keys.first(where: { statuses[$0] == .running }) {
             activeSessionId = nextId
             syncBrowserPanelToActiveSession()
-            terminals.show(sessionId: nextId)
+            if let tree = terminals.trees[nextId] { presentTerminal(tree, of: nextId) }
             return
         }
         // Try browser sessions.
@@ -1590,7 +1650,7 @@ final class SessionCoordinator: ObservableObject {
         }
         activeSessionId = nextId
         syncBrowserPanelToActiveSession()
-        terminals.show(sessionId: nextId)
+        if let tree = terminals.trees[nextId] { presentTerminal(tree, of: nextId) }
     }
 
     /// The store session records are read from. `.shared` in production.

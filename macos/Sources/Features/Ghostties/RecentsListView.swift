@@ -1282,7 +1282,7 @@ struct RecentsListView: View {
             onTap: { coordinator.focusSession(id: session.id) },
             onCommitRename: { commitRename(session: session) },
             onCancelRename: { cancelRename() },
-            onAnswerInTerminal: { coordinator.focusSession(id: session.id) },
+            onAnswerInTerminal: { coordinator.focusTerminal(id: session.id) },
             onApprovalDecision: { decision, approval in
                 coordinator.sessionPopover.respond(decision, sessionId: session.id, prompt: approval)
             },

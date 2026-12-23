@@ -1,4 +1,5 @@
 import Foundation
+import GhosttiesCore
 
 /// How a browser sits on the canvas.
 enum BrowserPresentation: String, Codable, Equatable {
@@ -8,7 +9,30 @@ enum BrowserPresentation: String, Codable, Equatable {
     case fullCanvas
 }
 
-/// Every way a browser reaches the canvas.
+extension BrowserPresentation {
+    /// How a thread's browser sits for `canvas`; nil when it is put away.
+    init?(_ canvas: SessionCanvas) {
+        switch canvas {
+        case .terminal: return nil
+        case .both: self = .split
+        case .browser: self = .fullCanvas
+        }
+    }
+}
+
+extension SessionCanvas {
+    /// What a canvas with a browser at `presentation` (nil: hidden) shows.
+    init(_ presentation: BrowserPresentation?) {
+        switch presentation {
+        case nil: self = .terminal
+        case .split: self = .both
+        case .fullCanvas: self = .browser
+        }
+    }
+}
+
+/// Every way a browser reaches the canvas. A thread's own browser is not
+/// here: it shows as the thread last had it (`SessionCanvas`).
 enum BrowserEntryRoute: Equatable {
     /// The composer's "Embedded Chromium browser" template.
     case composer
@@ -23,8 +47,6 @@ enum BrowserEntryRoute: Equatable {
     /// is the presentation the session was made with; nil for a session
     /// saved before presentations were recorded.
     case browserRow(created: BrowserPresentation?)
-    /// A terminal's sidebar row, for a terminal whose agent opened a browser.
-    case terminalRowWithPairedBrowser
 }
 
 /// The one place that decides where a browser goes.
@@ -33,7 +55,7 @@ enum BrowserPlacement {
         switch route {
         case .composer, .quickCreate:
             return .fullCanvas
-        case .toggleShortcut, .agentOpen, .terminalRowWithPairedBrowser:
+        case .toggleShortcut, .agentOpen:
             return .split
         case .browserRow(let created):
             return created ?? .split

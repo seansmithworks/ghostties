@@ -2110,7 +2110,11 @@ class WorkspaceViewContainer: NSView {
     /// Shows the browser as a side panel next to the terminal (Dia Browser style).
     /// If no browser session exists yet, creates one via the coordinator.
     @objc func toggleBrowser() {
-        if browserPresentation == .fullCanvas {
+        if let thread = coordinator.activeThreadWithBrowser {
+            // From what is on screen, not what the thread remembers: the
+            // sidebar overlay puts a split away without asking.
+            coordinator.setCanvas(SessionCanvas(browserPresentation).togglingBrowser, for: thread)
+        } else if browserPresentation == .fullCanvas {
             // A full-canvas browser is the selected session, so hiding it
             // selects the terminal that takes the canvas: the sidebar row
             // and the canvas stay in step. With no terminal to show, the
@@ -2120,7 +2124,7 @@ class WorkspaceViewContainer: NSView {
             // Collapse the side panel.
             applyBrowserPresentation(nil)
         } else if coordinator.showPairedBrowserForActiveTerminal() {
-            // A terminal thread is selected: its paired browser is up.
+            // A terminal thread with no browser yet: it has one now.
         } else {
             // No terminal thread selected (a browser-only session).
             // Check for an existing live browser session first.
@@ -2203,7 +2207,26 @@ class WorkspaceViewContainer: NSView {
         browserShadowHost.castsShadow = target != nil
 
         updateCanvasOccupant()
+        updateFullCanvasButton()
         invalidateIntrinsicContentSize()
+    }
+
+    /// The browser bar's expand button is a thread's: a browser that is its
+    /// own session has no terminal to sit beside.
+    private func updateFullCanvasButton() {
+        let isThreads = coordinator.activeThreadWithBrowser != nil
+        browserPanelView.navigationBar.setFullCanvas(isThreads ? browserPresentation == .fullCanvas : nil)
+    }
+
+    @objc private func browserToggleFullCanvas() {
+        guard let thread = coordinator.activeThreadWithBrowser else { return }
+        coordinator.setCanvas(SessionCanvas(browserPresentation).togglingFullCanvas, for: thread)
+    }
+
+    /// Gives the keys to the page on the canvas.
+    func focusBrowserPage() {
+        guard isBrowserVisible, let page = _activeBrowserManager?.activeBrowserView else { return }
+        window?.makeFirstResponder(page)
     }
 
     /// A full-canvas browser takes the terminal card's frame, so only one of
@@ -2483,6 +2506,8 @@ class WorkspaceViewContainer: NSView {
         navBar.reloadButton.action = #selector(browserReload)
         navBar.devToolsButton.target = self
         navBar.devToolsButton.action = #selector(browserToggleDevTools)
+        navBar.fullCanvasButton.target = self
+        navBar.fullCanvasButton.action = #selector(browserToggleFullCanvas)
         navBar.urlField.delegate = self
 
         // Wire the tab bar to this manager.
@@ -2697,6 +2722,8 @@ class WorkspaceViewContainer: NSView {
         }
 
         applyBrowserPresentation(presentation)
+        // The same place can now hold another session's browser.
+        updateFullCanvasButton()
     }
 
     /// Width of the browser side panel as laid out right now; 0 while it is

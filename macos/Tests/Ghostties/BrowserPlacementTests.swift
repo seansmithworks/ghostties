@@ -7,7 +7,8 @@ import GhosttiesCore
 /// Where a browser goes is one decision, `BrowserPlacement.presentation(for:)`:
 /// a browser made as a session (the composer, an Option-click "+", the tray)
 /// fills the canvas, Cmd+B and `gt browser open` split beside the terminal,
-/// and a sidebar row shows what its session was made as.
+/// and a browser's own sidebar row shows what its session was made as. (A
+/// thread's browser shows as the thread last had it: `ThreadCanvasTests`.)
 /// Every store is the injected persistence-disabled kind, never
 /// `WorkspaceStore.shared`, and no test needs CEF.
 @MainActor
@@ -63,10 +64,6 @@ final class BrowserPlacementTests: XCTestCase {
         )
     }
 
-    func testSidebarRowRouteForATerminalWithAPairedBrowserSplits() {
-        XCTAssertEqual(BrowserPlacement.presentation(for: .terminalRowWithPairedBrowser), .split)
-    }
-
     // The four sources of a new browser, by name. Option-click and the tray
     // both call `createQuickSession(for:template:)` with no route, which is
     // `.quickCreate`; these pin where that route goes, not the call sites.
@@ -114,8 +111,9 @@ final class BrowserPlacementTests: XCTestCase {
 
     func testSelectingATerminalWithAPairedBrowserShowsTheSplit() {
         let race = terminal("reconnect race")
-        // Even a pairing whose browser record says full canvas: beside its
-        // terminal, a paired browser is always the split.
+        // Even a pairing whose browser record says full canvas: how a
+        // browser was made says nothing about its thread's canvas, which
+        // starts with both (`ThreadCanvasTests` has the rest).
         let paired = browser("Browser 2", made: .fullCanvas)
         let (coordinator, _) = makeCoordinator([race, paired])
         coordinator.seedPairedBrowserForTesting(terminal: race.id, browser: paired.id)

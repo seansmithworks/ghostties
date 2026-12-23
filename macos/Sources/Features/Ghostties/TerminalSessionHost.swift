@@ -154,21 +154,24 @@ final class TerminalSessionHost {
     }
 
     /// Replace the terminal area with a session's full split tree, focusing
-    /// its first surface.
+    /// its first surface unless something covers it (`takingKeys: false`).
     ///
     /// Uses `replaceSurfaceTree` (the canonical safe setter) instead of direct
     /// `surfaceTree` assignment to avoid bypassing undo registration.
     /// We pass `undoAction: nil` because session switching is a sidebar navigation
     /// action, not an undoable edit.
-    func show(_ tree: Tree) {
+    func show(_ tree: Tree, takingKeys: Bool = true) {
         guard let controller else { return }
         let oldFocused = controller.focusedSurface
 
         controller.replaceSurfaceTree(
             tree,
-            moveFocusTo: tree.first,
+            moveFocusTo: takingKeys ? tree.first : nil,
             moveFocusFrom: oldFocused
         )
+        // Without the keys, still the terminal they go to when the browser
+        // over it leaves: not the last session's.
+        if !takingKeys { controller.focusedSurfaceDidChange(to: tree.first) }
     }
 
     /// Shows a session's stored tree. Nothing when it has no terminal.
