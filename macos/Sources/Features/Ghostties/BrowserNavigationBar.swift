@@ -41,7 +41,7 @@ final class BrowserNavigationBar: NSView {
         pointButton.toolTip = "Point at the Page"
         pointButton.setButtonType(.pushOnPushOff)
         pointButton.wantsLayer = true
-        pointButton.layer?.cornerRadius = 6
+        pointButton.layer?.cornerRadius = Radius.r6
         fullCanvasButton = Self.makeSymbolButton(
             symbolName: Self.fullCanvasSymbol(isFull: false),
             accessibilityDescription: Self.fullCanvasLabel(isFull: false)
@@ -53,7 +53,7 @@ final class BrowserNavigationBar: NSView {
             accessibilityDescription: "Developer Tools"
         )
         trailingButtons = NSStackView(views: [pointButton, fullCanvasButton, devToolsButton])
-        trailingButtons.spacing = 4
+        trailingButtons.spacing = Space.s4
         trailingButtons.translatesAutoresizingMaskIntoConstraints = false
 
         urlField = NSTextField()
