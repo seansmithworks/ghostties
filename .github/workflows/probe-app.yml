@@ -1,0 +1,163 @@
+# PROBE ONLY, never for merge: an app to download with all four drafts in it.
+name: Probe (app to download)
+on:
+  push:
+    branches: ["claude/ci-probe-app"]
+permissions:
+  contents: read
+jobs:
+  compile:
+    name: Compile for Apple silicon, with the browser
+    if: github.repository != 'ghostty-org/ghostty'
+    # Pinned to macos-15 (not macos-latest): the macos-latest image moved to
+    # macOS 26 / Xcode 26.6, whose SDK Zig 0.15.2 cannot link against —
+    # `zig build` fails with undefined libSystem symbols (compiler_rt + the
+    # Zig build runner) when producing GhosttyKit.xcframework. macos-15's
+    # Xcode/SDK is within Zig 0.15.2's supported range. Revisit when the
+    # pinned Zig version gains macOS 26 SDK support.
+    runs-on: ${{ matrix.mac }}
+    strategy:
+      fail-fast: false
+      matrix:
+        mac: [macos-26-intel]
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: "26.3"
+
+      - name: Xcode version
+        run: xcodebuild -version
+
+      # Install Zig 0.17.1 (build.zig.zon requires 0.17).
+      # Required to build GhosttyKit.xcframework from source — the
+      # xcframework is gitignored, not vendored.
+      - uses: actions/cache/restore@v4
+        id: kit
+        with:
+          path: |
+            macos/GhosttyKit.xcframework
+            zig-out
+          key: kit-universal-1
+      - uses: mlugg/setup-zig@v2
+        if: steps.kit.outputs.cache-hit != 'true'
+        with:
+          version: 0.17.1
+      - name: Build GhosttyKit.xcframework
+        if: steps.kit.outputs.cache-hit != 'true'
+        run: zig build -Demit-macos-app=false
+      - uses: actions/cache/save@v4
+        if: steps.kit.outputs.cache-hit != 'true'
+        with:
+          path: |
+            macos/GhosttyKit.xcframework
+            zig-out
+          key: kit-universal-1
+
+      - name: Cache CEF
+        id: cache-cef
+        uses: actions/cache@v4
+        with:
+          path: |
+            vendor/cef
+            vendor/cef-build
+          key: cef-${{ runner.os }}-${{ hashFiles('scripts/download-cef.sh', 'scripts/build-cef-wrapper.sh') }}-v1
+
+      - name: Download CEF
+        if: steps.cache-cef.outputs.cache-hit != 'true'
+        run: bash scripts/download-cef.sh
+
+      - name: Build CEF wrapper
+        if: steps.cache-cef.outputs.cache-hit != 'true'
+        run: bash scripts/build-cef-wrapper.sh
+
+      - name: Clear stale SwiftPM artifact cache (runner image ships a conflicting Sparkle artifact)
+        run: rm -rf ~/Library/Caches/org.swift.swiftpm/artifacts
+
+      # Pin arm64 — GhosttyKit.xcframework is arm64-only. Without this the
+      # Xcode CLI will try to build universal and fail on linker misses.
+      # (Xcode GUI masks this by defaulting ONLY_ACTIVE_ARCH=NO for Debug.)
+      #
+      # We compile-verify with `build-for-testing`, not `test`. Running the
+      # app-hosted `GhosttyTests` requires launching `Ghostties Dev.app` as the
+      # XCTest host, and that host reliably hangs ~6 min on headless GitHub
+      # runners — "test runner hung before establishing connection" — then
+      # times out (exit 65). The three-layer XCTest short-circuit
+      # (main.swift skips `ghostty_cli_try_action`, AppDelegate's
+      # `ghostty` / `updateController` are `lazy`, and both launch hooks return
+      # early when `XCTestConfigurationFilePath` is set) makes the host launch
+      # fast *locally* (Cmd+U / `xcodebuild test` runs in seconds) but does not
+      # resolve the headless-runner connection hang. Rather than burn CI on a
+      # GUI-launch hang, we build the app AND every test bundle here — which
+      # catches compile-level regressions in both app and test code — while the
+      # `swift-package` job above runs the real pure-Swift logic suites
+      # (GhosttiesCore + ghostties-mcp) that don't need an app host. Local
+      # Cmd+U remains the gate for app-hosted test *execution*. Re-enabling
+      # `xcodebuild test` here is deferred until the headless host-launch hang
+      # is solved (e.g. a non-app-hosted logic test bundle).
+      - name: Build Ghostties (app + tests)
+        working-directory: macos
+        run: |
+          set -o pipefail
+          xcodebuild build-for-testing \
+            -scheme Ghostties -configuration Debug \
+            -destination 'generic/platform=macOS' -derivedDataPath build \
+            ONLY_ACTIVE_ARCH=NO ARCHS=arm64 \
+            GHOSTTIES_DEV_BUNDLE_SUFFIX=.draft \
+            -skipPackagePluginValidation \
+            CODE_SIGNING_ALLOWED=NO > /tmp/build.log 2>&1 || { grep -E "error:" /tmp/build.log | sort -u | head -40; tail -30 /tmp/build.log; exit 1; }
+
+      - name: Package the app to try
+        run: bash scripts/package-draft-app.sh "macos/build/Build/Products/Debug/Ghostties Dev.app" "$RUNNER_TEMP/Ghostties Draft.zip" "all-four-drafts"
+
+      - name: Sizes
+        if: always()
+        run: |
+          du -sh macos/build vendor/cef vendor/cef-build .zig-cache zig-out ~/.cache/zig macos/GhosttyKit.xcframework .git || true
+          du -sh "macos/build/Build/Products/Debug/Ghostties Dev.app" || true
+          mkdir /tmp/x && ditto -xk "$RUNNER_TEMP/Ghostties Draft.zip" /tmp/x && du -sh /tmp/x/*/Contents/* && du -ah /tmp/x | sort -rh | head -40
+          ls -la "$RUNNER_TEMP"/*.zip
+          tar -C /tmp/x -cJf /tmp/x.tar.xz . && ls -la /tmp/x.tar.xz
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ghostties-draft-app
+          path: ${{ runner.temp }}/Ghostties Draft.zip
+          retention-days: 3
+          compression-level: 0
+          if-no-files-found: error
+
+  open:
+    name: Open it on Apple silicon
+    needs: compile
+    strategy:
+      fail-fast: false
+      matrix:
+        mac: [macos-15, macos-26]
+    runs-on: ${{ matrix.mac }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: extra
+      - uses: actions/download-artifact@v4
+        with:
+          name: ghostties-draft-app
+          path: got
+      - name: Open it, as a person would
+        run: |
+          ditto -xk "got/Ghostties Draft.zip" app
+          A="app/Ghostties Draft.app"
+          codesign --verify --deep --strict --verbose=1 "$A" || true
+          codesign -dv "$A" 2>&1 | head; spctl --assess --type execute -vv "$A" || true
+          open "$A"; sleep 20
+          pgrep -lf "Ghostties Draft" | cut -c1-160 || echo "NOT RUNNING"
+          ls ~/Library/Application\ Support | grep -i ghostties || true
+          screencapture -x /tmp/shot-a-open.png || true
+          pkill -x ghostty; sleep 3
+          ls ~/Library/Logs/DiagnosticReports | grep -i ghost || true
+      - name: Pictures
+        if: always()
+        run: cd /tmp && for f in shot-*.png; do echo "@@BEGIN $f"; sips -s format jpeg -s formatOptions 80 "$f" --out /tmp/o.jpg >/dev/null; base64 -i /tmp/o.jpg | fold -w 4000; echo; echo "@@END"; done
