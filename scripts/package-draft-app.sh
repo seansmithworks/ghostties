@@ -42,6 +42,7 @@ plist() {
   /usr/libexec/PlistBuddy -c "Add :$1 $2 $3" "$PLIST"
 }
 plist CFBundleDisplayName string "Ghostties Draft"
+plist CFBundleName string "Ghostties Draft"
 # An update would replace the draft with the release.
 plist SUEnableAutomaticChecks bool false
 # The build badge says which draft this is.
