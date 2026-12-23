@@ -4720,7 +4720,7 @@ class WorkspaceViewContainer: NSView {
     private func focusedSurfaceForActiveSession() -> Ghostty.SurfaceView? {
         guard let activeId = coordinator.activeSessionId else { return nil }
         // Browser sessions have no surface (and no theme).
-        if coordinator.browserManagers[activeId] != nil { return nil }
+        if coordinator.isSessionBrowser(activeId) { return nil }
         // Prefer the controller's live focused surface — that's what
         // TerminalWindow.syncAppearance uses too, so our chrome stays aligned
         // with the window background even when the user moves focus across
@@ -4730,7 +4730,7 @@ class WorkspaceViewContainer: NSView {
             return focused
         }
         // Fall back to the first surface in the stored tree.
-        return coordinator.sessionTrees[activeId]?.first
+        return coordinator.terminals.trees[activeId]?.first
     }
 
     /// Repaint the chrome/canvas layers and the reveal overlay panel. The

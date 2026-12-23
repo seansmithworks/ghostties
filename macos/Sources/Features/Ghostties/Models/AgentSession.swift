@@ -33,10 +33,10 @@ struct AgentResume: Codable, Hashable {
     var launcher: String?
 }
 
-/// Persistent metadata for a terminal session.
+/// Persistent metadata for a session.
 ///
 /// This is the Codable record stored in workspace.json. Runtime state (the actual
-/// SurfaceView reference, live status) lives in SessionCoordinator and is NOT persisted.
+/// surfaces, live status) lives in TerminalSessionHost and SessionCoordinator and is NOT persisted.
 ///
 /// On app restart, previously active sessions appear as "Exited" with a relaunch option.
 struct AgentSession: Identifiable, Codable, Hashable {
@@ -263,7 +263,7 @@ extension SessionBucket {
     /// deliberately `status.isAlive` (i.e. `status == .running`), NOT
     /// `SessionIndicatorState != .inactive` — indicator state reports
     /// `.error` as "not inactive" for a session whose surface has ALREADY
-    /// closed (`SessionCoordinator.handleSurfaceClose` sets
+    /// closed (`TerminalSessionHost.handleSurfaceClose` sets
     /// `.error`/`.exited`/`.completed` only AFTER removing the surface from
     /// `sessionTrees`), which would leave a closed, errored session stuck in
     /// Active forever. `status.isAlive` is true only while a live surface
