@@ -397,7 +397,9 @@ const tests = {
 
 let failed = 0;
 for (const [name, test] of Object.entries(tests)) {
-  try { await test(); console.log(`ok    ${name}`); } catch (error) { failed++; console.log(`FAIL  ${name}\n${error.stack}`); await shoot(`failed-${failed}`).catch(() => {}); }
+  // Waiting for something that never comes is a failure too.
+  const late = wait(20_000).then(() => { throw new Error('took more than 20 seconds'); });
+  try { await Promise.race([test(), late]); console.log(`ok    ${name}`); } catch (error) { failed++; console.log(`FAIL  ${name}\n${error.stack}`); await shoot(`failed-${failed}`).catch(() => {}); }
 }
 browser.removeAllListeners('exit');
 await cdp('Browser.close').catch(() => {});
