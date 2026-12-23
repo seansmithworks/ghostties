@@ -104,6 +104,18 @@ final class PointCardTests: XCTestCase {
         XCTAssertEqual(delivered.map { $0.picks.map(\.note) }, [["Rounder", ""]])
     }
 
+    /// In the app the note can be made some turns before it is in the window.
+    func testTheNoteTakesTheKeysOnceItIsInTheWindow() {
+        start()
+        window.contentView = NSView()
+        page.pick("a", "Save")
+        settle()
+        XCTAssertNil(editor)
+        window.contentView = page
+        settle()
+        XCTAssertNotNil(editor)
+    }
+
     func testEscapeInTheNotePutsTheCardAway() {
         start()
         page.pick("a", "Save")
