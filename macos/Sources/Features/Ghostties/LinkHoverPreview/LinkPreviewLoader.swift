@@ -91,12 +91,19 @@ final class LinkPreviewLoader {
     nonisolated static func local(_ target: LinkPreviewTarget) -> LinkPreviewContent? {
         let url = target.url
         guard FileManager.default.fileExists(atPath: url.path) else { return nil }
-        if case .image = target,
+        if case .image = target, isRegularFile(url),
            let source = CGImageSourceCreateWithURL(url as CFURL, nil),
            let image = decode(source) {
             return .image(image)
         }
         return fileCard(url)
+    }
+
+    /// Follows symlinks. Opening a pipe or a device can wait forever, and
+    /// every other card with it.
+    private nonisolated static func isRegularFile(_ url: URL) -> Bool {
+        var info = stat()
+        return stat(url.path, &info) == 0 && info.st_mode & S_IFMT == S_IFREG
     }
 
     // MARK: Fetching (off the main actor)
