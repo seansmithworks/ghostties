@@ -238,6 +238,8 @@ private struct PointNoteField: NSViewRepresentable {
             string: "Add a note", attributes: [.font: TypeRole.body.nsFont(), .foregroundColor: hint]
         )
         field.onKeys = onKeys
+        guard coordinator.asked != ask else { return }
+        coordinator.asked = ask
         field.wantsKeys = ask != nil
     }
 
@@ -268,6 +270,8 @@ private struct PointNoteField: NSViewRepresentable {
     @MainActor
     final class Coordinator: NSObject, NSTextFieldDelegate {
         var parent: PointNoteField
+        /// The ask the field was last told of: SwiftUI can bring an old one again.
+        var asked: Int?
 
         init(_ parent: PointNoteField) { self.parent = parent }
 

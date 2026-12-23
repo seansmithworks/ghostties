@@ -115,6 +115,19 @@ final class PointCardTests: XCTestCase {
         }
     }
 
+    func testDrawingTheCardAgainLeavesTheKeysAlone() {
+        start()
+        page.pick("a", "Save")
+        settle()
+        XCTAssertNotNil(editor)
+        window.makeFirstResponder(nil)
+        window.appearance = NSAppearance(named: .darkAqua)
+        settle()
+        window.appearance = NSAppearance(named: .aqua)
+        settle()
+        XCTAssertNil(editor)
+    }
+
     /// In the app the note can be made some turns before it is in the window.
     func testTheNoteTakesTheKeysOnceItIsInTheWindow() {
         start()
