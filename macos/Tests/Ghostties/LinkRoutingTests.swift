@@ -166,19 +166,29 @@ final class LinkRoutingTests: XCTestCase {
     }
 
     /// `dir` stands in for the home folder.
-    func testHiddenFoldersInHomeStayTheTerminals() throws {
-        for name in [".ssh/id_rsa", ".aws/credentials", ".config/gh/hosts.yml", ".claude/settings.json"] {
+    func testSecretsInHomesHiddenFoldersStayTheTerminals() throws {
+        for name in [".ssh/id_rsa", ".aws/credentials", ".config/gh/hosts.yml"] {
             try makeFile(name)
             let path = dir + "/" + name
             let top = dir + "/" + name.prefix { $0 != "/" }
             XCTAssertFalse(LocalContentServer.canShow(path, pwd: dir, home: dir), name)
             XCTAssertFalse(LocalContentServer.canShow(path, pwd: nil, home: dir), name)
-            XCTAssertFalse(LocalContentServer.canShow(top, pwd: dir, home: dir), name)
             XCTAssertTrue(LocalContentServer.canShow(path, pwd: top, home: dir), "thread inside: " + name)
         }
         XCTAssertFalse(LocalContentServer.canShow(dir + "/.ssh/id_rsa", pwd: dir + "/.aws", home: dir))
         try FileManager.default.createSymbolicLink(atPath: dir + "/keys", withDestinationPath: dir + "/.ssh")
         XCTAssertFalse(LocalContentServer.canShow(dir + "/keys/id_rsa", pwd: dir, home: dir), "a link into ~/.ssh")
+    }
+
+    func testListedTypesInHomesHiddenFoldersStillOpen() throws {
+        for name in [".claude/settings.json", ".claude/plans/plan.md", ".claude/plans/plan.html",
+                     ".ghostties-evidence/shot.png", ".ghostties-evidence/report.pdf"] {
+            try makeFile(name)
+            XCTAssertTrue(LocalContentServer.canShow(dir + "/" + name, pwd: dir, home: dir), name)
+        }
+        XCTAssertTrue(LocalContentServer.canShow(dir + "/.claude", pwd: dir, home: dir), "the folder itself")
+        try makeFile(".claude/.env")
+        XCTAssertFalse(LocalContentServer.canShow(dir + "/.claude/.env", pwd: dir, home: dir))
     }
 
     func testAFileThatIsNotHereIsJudgedByNameAlone() {

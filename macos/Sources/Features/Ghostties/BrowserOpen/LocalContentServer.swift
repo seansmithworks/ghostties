@@ -249,13 +249,12 @@ final class LocalContentServer: @unchecked Sendable {
 
     /// Whether a click on `path` may open it in the browser.
     ///
-    /// Never if `isPrivate`, judging the path both as named and with symlinks
-    /// resolved.
-    ///
-    /// Otherwise a folder always may. A file may if the server would serve it
-    /// and it is a type the browser displays or readable text. This runs on
-    /// the click, so at most `sniffLength` bytes are read, and none unless
-    /// `mayRead` says the file is here; then its name decides.
+    /// A folder always may. A file may not if its name starts with a dot or
+    /// the server would refuse it. A type in `mimeTypes` then may if the
+    /// browser displays it. Anything else may if it is readable text and not
+    /// `isPrivate`, judging the path as named and with symlinks resolved.
+    /// This runs on the click, so at most `sniffLength` bytes are read, and
+    /// none unless `mayRead` says the file is here; then its name decides.
     static func canShow(
         _ path: String,
         pwd: String? = nil,
@@ -265,18 +264,13 @@ final class LocalContentServer: @unchecked Sendable {
         var isDirectory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) else { return false }
 
-        let url = URL(fileURLWithPath: path).standardizedFileURL
-        let resolved = url.resolvingSymlinksInPath().standardizedFileURL
-        let homeURL = URL(fileURLWithPath: home).standardizedFileURL
-        let pwdURL = pwd.map { URL(fileURLWithPath: $0).standardizedFileURL }
-        let real = { (url: URL) in url.resolvingSymlinksInPath().standardizedFileURL }
-        guard !isPrivate(url, isDirectory: isDirectory.boolValue, home: homeURL, pwd: pwdURL),
-              !isPrivate(resolved, isDirectory: isDirectory.boolValue, home: real(homeURL), pwd: pwdURL.map(real))
-        else { return false }
         if isDirectory.boolValue { return true }
 
+        let url = URL(fileURLWithPath: path).standardizedFileURL
+        let resolved = url.resolvingSymlinksInPath().standardizedFileURL
         let root = url.deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL
-        guard isServable(resolved, in: root),
+        guard !url.lastPathComponent.hasPrefix("."), !resolved.lastPathComponent.hasPrefix("."),
+              isServable(resolved, in: root),
               let values = try? resolved.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
               values.isRegularFile == true
         else { return false }
@@ -285,6 +279,14 @@ final class LocalContentServer: @unchecked Sendable {
         if let type = mimeTypes[resolved.pathExtension.lowercased()] {
             return !type.hasPrefix("font/") && type != "application/wasm"
         }
+        // Only listed types could be shown before text was; a secret in home
+        // (`~/.ssh/id_rsa`) is not newly put on screen.
+        let homeURL = URL(fileURLWithPath: home, isDirectory: true).standardizedFileURL
+        let folder = { pwd.map { URL(fileURLWithPath: $0, isDirectory: true).standardizedFileURL } }
+        guard !isPrivate(url, home: homeURL, pwd: folder),
+              !isPrivate(resolved, home: homeURL.resolvingSymlinksInPath().standardizedFileURL,
+                         pwd: { folder()?.resolvingSymlinksInPath().standardizedFileURL })
+        else { return false }
         // The page renders all of it, so a huge log is left to the terminal.
         guard (values.fileSize ?? 0) <= maxClickableTextBytes else { return false }
         guard mayRead(resolved) else {
@@ -307,17 +309,15 @@ final class LocalContentServer: @unchecked Sendable {
         return values.volumeIsLocal == true && values.ubiquitousItemDownloadingStatus != .notDownloaded
     }
 
-    /// A hidden file, or anything in a hidden folder directly in `home`
-    /// (`~/.ssh`, `~/.aws`) unless the thread's folder `pwd` is in that same
-    /// folder. Hidden folders elsewhere (`.github`, `.claude` in a project)
-    /// are not private.
-    private static func isPrivate(_ url: URL, isDirectory: Bool, home: URL, pwd: URL?) -> Bool {
-        if !isDirectory && url.lastPathComponent.hasPrefix(".") { return true }
+    /// In a hidden folder directly in `home` (`~/.ssh`, `~/.aws`) that the
+    /// thread's folder `pwd` is not also in. `pwd` is only looked at then:
+    /// resolving it can hang on a dead network mount.
+    private static func isPrivate(_ url: URL, home: URL, pwd: () -> URL?) -> Bool {
         guard isContained(url, in: home),
               let top = url.path.dropFirst(home.path.count).split(separator: "/").first,
               top.hasPrefix(".")
         else { return false }
-        guard let pwd else { return true }
+        guard let pwd = pwd() else { return true }
         return !isContained(pwd, in: home.appendingPathComponent(String(top)))
     }
 
