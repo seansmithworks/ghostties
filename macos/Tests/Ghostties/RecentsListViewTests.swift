@@ -586,11 +586,6 @@ final class RecentsListViewTests: XCTestCase {
     /// surfaces for `a` and `c` but not `b`, so the production filter must
     /// drop `b` from the cycle.
     ///
-    /// Asserts on `coordinator.activeSessionId`, not on
-    /// `focusAdjacentLiveSession`'s return value: `focusSession` bails via
-    /// `guard let tree = sessionTrees[id] else { return }` when the target
-    /// has no live surface, but the caller still returns the target
-    /// non-nil, so the return value alone can't tell success from a no-op.
     @MainActor
     func testSessionsTabCycleSkipsActiveZoneEntriesWithoutLiveSurface() {
         let project = Project(name: "p", rootPath: "~/p")
@@ -625,6 +620,21 @@ final class RecentsListViewTests: XCTestCase {
 
         _ = coordinator.focusAdjacentLiveSession(offset: 1, in: liveSessions)
         XCTAssertEqual(coordinator.activeSessionId, c.id, "cycling forward from a must skip b and land on c")
+    }
+
+    /// A target with no live surface is not focused, so it is not returned:
+    /// the caller expands and selects the project of whatever comes back.
+    @MainActor
+    func testFocusAdjacentReturnsNilWhenTheTargetCannotBeFocused() {
+        let project = Project(name: "p", rootPath: "~/p")
+        let a = AgentSession(name: "a", templateId: UUID(), projectId: project.id)
+        let b = AgentSession(name: "b", templateId: UUID(), projectId: project.id)
+        let coordinator = SessionCoordinator()
+        coordinator.seedEmptySessionTreeForTesting(id: a.id)
+        XCTAssertEqual(coordinator.focusAdjacentLiveSession(offset: 1, in: [a, b])?.name, "a")
+
+        XCTAssertNil(coordinator.focusAdjacentLiveSession(offset: 1, in: [a, b]))
+        XCTAssertEqual(coordinator.activeSessionId, a.id)
     }
 
     // MARK: - Cmd+1-9 positional session focus (index mapping)

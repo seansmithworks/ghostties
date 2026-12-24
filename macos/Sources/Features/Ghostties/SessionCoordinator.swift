@@ -1454,25 +1454,25 @@ final class SessionCoordinator: ObservableObject {
     }
 
     /// Focuses the next/previous session in `sessions` relative to
-    /// `activeSessionId`, wrapping at both ends. No-ops (returns `nil`, no
-    /// beep, no crash) when `sessions` is empty. Shared by
+    /// `activeSessionId`, wrapping at both ends. Returns the session that was
+    /// focused; `nil` (no beep, no crash) when `sessions` is empty or the
+    /// target has nothing to show. Shared by
     /// `WorkspaceSidebarView` (Projects + Sessions tabs) and `TaskSidebarView`
     /// (task-first mode) so Cmd+Shift+[/] cycles the active terminal
     /// identically in all three sidebar views.
     func focusAdjacentLiveSession(offset: Int, in sessions: [AgentSession]) -> AgentSession? {
         guard !sessions.isEmpty else { return nil }
 
-        guard let currentId = activeSessionId.map({ PairedBrowserRows.rowId(for: $0, pairedBrowsers: pairedBrowserByTerminal) }),
-              let currentIndex = sessions.firstIndex(where: { $0.id == currentId }) else {
-            let target = offset > 0 ? sessions[0] : sessions[sessions.count - 1]
-            focusSession(id: target.id)
-            return target
+        let currentId = activeSessionId.map { PairedBrowserRows.rowId(for: $0, pairedBrowsers: pairedBrowserByTerminal) }
+        let target: AgentSession
+        if let currentIndex = sessions.firstIndex(where: { $0.id == currentId }) {
+            target = sessions[(currentIndex + offset + sessions.count) % sessions.count]
+        } else {
+            target = offset > 0 ? sessions[0] : sessions[sessions.count - 1]
         }
 
-        let newIndex = (currentIndex + offset + sessions.count) % sessions.count
-        let target = sessions[newIndex]
         focusSession(id: target.id)
-        return target
+        return activeSessionId == target.id ? target : nil
     }
 
     /// Close a session's surface tree. All processes in the tree are terminated.
