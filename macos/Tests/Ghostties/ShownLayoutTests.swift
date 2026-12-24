@@ -184,6 +184,61 @@ final class ShownLayoutTests: XCTestCase {
         XCTAssertFalse(pane.processExited)
     }
 
+    /// Returns once the close has been handled, a main-queue turn later.
+    private func closeHandled() async {
+        let handled = expectation(description: "close handled")
+        DispatchQueue.main.async { handled.fulfill() }
+        await fulfillment(of: [handled], timeout: 5)
+    }
+
+    /// The thread is over and the other one has the screen, as after closing it.
+    private func assertThreadEnded(file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertNil(coordinator.sessionTrees[thread.id], file: file, line: line)
+        XCTAssertNotEqual(coordinator.statuses[thread.id], .running, file: file, line: line)
+        XCTAssertEqual(coordinator.activeSessionId, other.id, file: file, line: line)
+        XCTAssertEqual(onScreen, ids([otherPane]), "a blank canvas", file: file, line: line)
+    }
+
+    /// `exit` in the selected thread's only pane.
+    func testExitingTheOnlyPaneEndsTheThread() async throws {
+        try makeWindow()
+
+        NotificationCenter.default.post(
+            name: Ghostty.Notification.ghosttyCloseSurface, object: threadPane,
+            userInfo: ["process_alive": false])
+        await closeHandled()
+
+        assertThreadEnded()
+    }
+
+    /// What a confirmed "Close Terminal?", AppleScript and Shortcuts run: no
+    /// close notification says the pane went.
+    func testClosingTheOnlyPaneWithoutANotificationEndsTheThread() async throws {
+        try makeWindow()
+
+        controller.closeSurface(threadPane, withConfirmation: false)
+        await closeHandled()
+
+        assertThreadEnded()
+        XCTAssertEqual(coordinator.statuses[thread.id], .killed)
+    }
+
+    func testExitingOneOfTwoPanesKeepsTheThread() async throws {
+        try makeWindow()
+        let pane = try split(threadPane)
+        coordinator.focusSession(id: thread.id)
+
+        NotificationCenter.default.post(
+            name: Ghostty.Notification.ghosttyCloseSurface, object: threadPane,
+            userInfo: ["process_alive": false])
+        await closeHandled()
+
+        XCTAssertEqual(coordinator.activeSessionId, thread.id)
+        XCTAssertEqual(coordinator.statuses[thread.id], .running)
+        XCTAssertEqual(onScreen, ids([pane]))
+        XCTAssertEqual(stored(thread), ids([pane]))
+    }
+
     func testAClosedThreadIsNeverSavedBack() throws {
         try makeWindow()
         coordinator.focusSession(id: browser.id)
