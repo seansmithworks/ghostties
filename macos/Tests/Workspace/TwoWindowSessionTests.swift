@@ -94,4 +94,29 @@ struct TwoWindowSessionTests {
         #expect(!asked)
         #expect(fixture.store.projects.isEmpty)
     }
+
+    @Test(arguments: [true, false])
+    func aLaunchingThreadCannotBeRelaunchedOrDeleted(launchSucceeds: Bool) async {
+        let fixture = makeFixture()
+        fixture.first.closeSession(id: fixture.thread.id)
+        var launches = 0
+        fixture.second.launchOverrideForTesting = {
+            launches += 1
+            return true
+        }
+        fixture.first.launchOverrideForTesting = {
+            // The first window is still resolving the command here.
+            #expect(fixture.second.isRunningInAnyWindow(id: fixture.thread.id))
+            await fixture.second.relaunch(session: fixture.thread, mode: .fresh)
+            fixture.second.deleteSession(id: fixture.thread.id, from: fixture.store)
+            #expect(fixture.store.sessions.count == 1)
+            return launchSucceeds
+        }
+
+        await fixture.first.relaunch(session: fixture.thread, mode: .fresh)
+
+        #expect(launches == 0)
+        // Cleared whether the launch worked or not.
+        #expect(!fixture.second.isRunningInAnyWindow(id: fixture.thread.id))
+    }
 }

@@ -365,6 +365,14 @@ final class SessionCoordinator: ObservableObject {
             return createBrowserSession(session: session, template: template, project: project, activate: takesFocus, route: browserRoute)
         }
 
+        // Counts as running from here, in every window: `.running` is only set
+        // once the command below has resolved, seconds later.
+        Self.launchingIds.insert(session.id)
+        defer { Self.launchingIds.remove(session.id) }
+        #if DEBUG
+        if let launchOverrideForTesting { return await launchOverrideForTesting() }
+        #endif
+
         guard let ghosttyApp = ghostty?.app else { return false }
 
         // Register Ghostties' status hook with Codex on the first Codex
@@ -380,6 +388,8 @@ final class SessionCoordinator: ObservableObject {
             // this run.
             codexSessionLaunchTimes[session.id] = Date()
         }
+
+        let hadRecord = sessionStore.sessions.contains { $0.id == session.id }
 
         // Build the full command string and resolve the binary path, both off
         // the main thread. buildCommand() may write prompt cache files and
@@ -417,6 +427,10 @@ final class SessionCoordinator: ObservableObject {
             timeoutTask.cancel()
             return result
         }()
+
+        // The project may have been removed while the command resolved; a
+        // surface now would be a process with no record.
+        if hadRecord, !sessionStore.sessions.contains(where: { $0.id == session.id }) { return false }
 
         // Every resolved command (agent or otherwise) is written to a wrapper
         // script, not `exec`'d directly. Direct `&&` chaining breaks because
@@ -1389,6 +1403,15 @@ final class SessionCoordinator: ObservableObject {
 
     // MARK: - Lifecycle
 
+    /// Threads between a launch request and their surface, in any window.
+    private static var launchingIds: Set<UUID> = []
+
+    #if DEBUG
+    /// Test-only: stands in for the rest of a terminal launch, which needs
+    /// GhosttyKit. Runs while the thread counts as launching. nil in production.
+    var launchOverrideForTesting: (() async -> Bool)?
+    #endif
+
     /// Every window's coordinator, held weakly.
     private static let allWindows = NSHashTable<SessionCoordinator>.weakObjects()
 
@@ -1398,9 +1421,9 @@ final class SessionCoordinator: ObservableObject {
     }
 
     /// Ask this, not `isRunning`, before anything that would orphan or
-    /// duplicate a running process.
+    /// duplicate a running process. A thread still launching counts.
     func isRunningInAnyWindow(id: UUID) -> Bool {
-        windowRunning(id: id) != nil
+        Self.launchingIds.contains(id) || windowRunning(id: id) != nil
     }
 
     /// Delete a stopped thread's record. A menu can be stale, so this checks
