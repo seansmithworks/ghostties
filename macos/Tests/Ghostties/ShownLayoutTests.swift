@@ -400,6 +400,52 @@ final class ShownLayoutTests: XCTestCase {
         assertUndoLeaves([], undo)
     }
 
+    /// Stop, with nothing else to show: the thread's panes must stay gone.
+    func testUndoAfterStoppingASplitThreadBringsNothingBack() throws {
+        try makeWindow()
+        coordinator.closeSession(id: other.id)
+        let undo = try startUndoHistory()
+        _ = try event(undo) { try split(threadPane) }
+        // No event group: a stop registers nothing.
+        coordinator.stopSessionWithConfirmation(id: thread.id)
+        XCTAssertEqual(onScreen, [])
+
+        assertUndoLeaves([], undo)
+    }
+
+    /// Moving it would end the thread while its process ran on elsewhere.
+    func testAThreadsOnlyPaneCannotBeDraggedToAnotherWindow() throws {
+        try makeWindow()
+        let destination = Ghostty.SurfaceView(try XCTUnwrap(app.app), baseConfig: config)
+        let second = try makeSecondWindow(destination)
+
+        second.performSplitAction(.drop(.init(payload: threadPane, destination: destination, zone: .right)))
+
+        XCTAssertEqual(onScreen, ids([threadPane]))
+        XCTAssertEqual(coordinator.statuses[thread.id], .running)
+        XCTAssertEqual(ids(Array(second.surfaceTree)), ids([destination]))
+    }
+
+    /// Stop while the command is still being found: no terminal opens.
+    func testStoppingALaunchingThreadCallsItOff() async throws {
+        try makeWindow()
+        coordinator.closeSession(id: other.id)
+        // Not a real program, so finding it asks the login shell.
+        let template = AgentTemplate(name: "slow", kind: .custom, command: "ghostties-no-such-program")
+        let launch = _Concurrency.Task { [coordinator, other, project] in
+            await coordinator!.createSession(session: other!, template: template, project: project!, takesFocus: false)
+        }
+        while !coordinator.isRunningInAnyWindow(id: other.id) { await _Concurrency.Task.yield() }
+        XCTAssertFalse(coordinator.isRunning(id: other.id), "precondition: still launching")
+
+        coordinator.stopSessionWithConfirmation(id: other.id)
+        XCTAssertFalse(coordinator.isRunningInAnyWindow(id: other.id), "it can be deleted or started again")
+        let opened = await launch.value
+
+        XCTAssertFalse(opened)
+        XCTAssertNil(coordinator.sessionTrees[other.id])
+    }
+
     private func makeSecondWindow(_ pane: Ghostty.SurfaceView) throws -> TerminalController {
         let second = TerminalController(app, withSurfaceTree: SplitTree(view: pane))
         tearDownWindow(try XCTUnwrap(second.window))

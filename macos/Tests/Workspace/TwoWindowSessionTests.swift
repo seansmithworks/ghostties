@@ -119,4 +119,33 @@ struct TwoWindowSessionTests {
         // Cleared whether the launch worked or not.
         #expect(!fixture.second.isRunningInAnyWindow(id: fixture.thread.id))
     }
+
+    /// A thread stopped in one window and started in another keeps its status
+    /// when the first window closes.
+    @Test func closingAWindowKeepsTheStatusOfAThreadRunningElsewhere() {
+        let fixture = makeFixture()
+        var closing: SessionCoordinator? = SessionCoordinator()
+        closing?.agentKindLookupStoreForTesting = fixture.store
+        closing?.setStatusForTesting(.killed, for: fixture.thread.id)
+        fixture.first.setStatusForTesting(.running, for: fixture.thread.id)
+
+        weak var closed = closing
+        closing = nil
+
+        #expect(closed == nil, "precondition: the window is gone")
+        #expect(fixture.store.globalStatuses[fixture.thread.id] == .running)
+    }
+
+    /// Deleted while it waited its turn to reopen at launch.
+    @Test func aDeletedThreadIsNotRelaunched() async {
+        let fixture = makeFixture()
+        fixture.first.closeSession(id: fixture.thread.id)
+        fixture.first.deleteSession(id: fixture.thread.id, from: fixture.store)
+        var launches = 0
+        fixture.first.launchOverrideForTesting = { launches += 1; return true }
+
+        await fixture.first.relaunch(session: fixture.thread, mode: .resume)
+
+        #expect(launches == 0)
+    }
 }

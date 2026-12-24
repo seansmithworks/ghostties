@@ -1031,6 +1031,12 @@ class BaseTerminalController: NSWindowController,
             return
         }
 
+        // Ghostties: a thread keeps its last pane. Moving it away would end the
+        // thread while its process runs on here. Dragging it to a new window is
+        // already refused the same way.
+        if !sourceController.surfaceTree.isSplit,
+           sourceController.window?.contentView is WorkspaceViewContainer { return }
+
         // Remove from source controller's tree and add it to our tree.
         // We do this first because if there is an error then we can
         // abort.
