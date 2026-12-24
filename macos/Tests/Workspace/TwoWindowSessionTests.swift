@@ -124,13 +124,15 @@ struct TwoWindowSessionTests {
     /// when the first window closes.
     @Test func closingAWindowKeepsTheStatusOfAThreadRunningElsewhere() {
         let fixture = makeFixture()
-        var closing: SessionCoordinator? = SessionCoordinator()
-        closing?.agentKindLookupStoreForTesting = fixture.store
-        closing?.setStatusForTesting(.killed, for: fixture.thread.id)
-        fixture.first.setStatusForTesting(.running, for: fixture.thread.id)
-
-        weak var closed = closing
-        closing = nil
+        weak var closed: SessionCoordinator?
+        // The pool lets go of anything still holding the window on return.
+        autoreleasepool {
+            let closing = SessionCoordinator()
+            closed = closing
+            closing.agentKindLookupStoreForTesting = fixture.store
+            closing.setStatusForTesting(.killed, for: fixture.thread.id)
+            fixture.first.setStatusForTesting(.running, for: fixture.thread.id)
+        }
 
         #expect(closed == nil, "precondition: the window is gone")
         #expect(fixture.store.globalStatuses[fixture.thread.id] == .running)
