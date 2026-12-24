@@ -6,7 +6,8 @@
 #
 # Key differences from upstream Ghostty's release workflow:
 #   - Builds GhosttyKit.xcframework from source via Zig (gitignored — not committed)
-#   - Uses standard macos-latest runners instead of Namespace Labs runners
+#   - Uses GitHub-hosted runners (macos-26 to build the app and appcast,
+#     ubuntu-latest for the other jobs) instead of Namespace Labs runners
 #   - Uploads to GitHub Releases instead of Cloudflare R2
 #   - Produces stable and beta appcast files for Sparkle auto-updates
 #
