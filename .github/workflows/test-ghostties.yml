@@ -90,6 +90,10 @@ jobs:
           gh api -X POST "$RUN/cancel"
           sleep 120 # so this job ends as cancelled too, and a re-run includes it
 
+      - name: swift test (cloud/contract)
+        working-directory: cloud/contract
+        run: swift test --parallel
+
   # ---------------------------------------------------------------------------
   # macOS App — Ghostties Xcode project tests
   # ---------------------------------------------------------------------------
