@@ -3,9 +3,9 @@ import GhosttiesCore
 import XCTest
 @testable import Ghostty
 
-/// A terminal can stay on screen, and be split, while a browser session is the
-/// selection. Its layout is filed under the thread on screen, never lost and
-/// never filed under another.
+/// The layout on screen is filed under the thread it belongs to, never lost
+/// and never filed under another: across reselection, browser sessions (a
+/// terminal stays on screen beside one and can be split) and Cmd+Z.
 @MainActor
 final class ShownLayoutTests: XCTestCase {
     /// A surface must never outlive the `ghostty_app_t` it was created from.
@@ -29,7 +29,7 @@ final class ShownLayoutTests: XCTestCase {
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         addTeardownBlock { try? FileManager.default.removeItem(at: dir) }
         let configURL = dir.appendingPathComponent("config.ghostty")
-        try "confirm-close-surface = false\n".write(to: configURL, atomically: true, encoding: .utf8)
+        try "confirm-close-surface = false\nundo-timeout = 60s\n".write(to: configURL, atomically: true, encoding: .utf8)
         app = Ghostty.App(configPath: configURL.path)
         Self.apps.append(app)
         try XCTSkipIf(app.app == nil, "libghostty app failed to load")
@@ -82,6 +82,19 @@ final class ShownLayoutTests: XCTestCase {
         XCTAssertEqual(onScreen, ids([threadPane, pane]), "every pane is still there", file: file, line: line)
         XCTAssertFalse(threadPane.processExited, file: file, line: line)
         XCTAssertFalse(pane.processExited, file: file, line: line)
+    }
+
+    /// As a click on its own row or leaving History does.
+    func testASplitSurvivesSelectingItsOwnThreadAgain() throws {
+        try makeWindow()
+        let pane = try split(threadPane)
+
+        coordinator.focusSession(id: thread.id)
+
+        assertThreadIntact(pane)
+        coordinator.focusSession(id: other.id)
+        XCTAssertEqual(stored(thread), ids([threadPane, pane]))
+        XCTAssertEqual(stored(other), ids([otherPane]))
     }
 
     func testASplitBesideABrowserSurvivesSelectingItsThread() throws {
@@ -220,5 +233,124 @@ final class ShownLayoutTests: XCTestCase {
 
         XCTAssertEqual(onScreen, newTerminal, "the old screen was saved over the new terminal")
         XCTAssertEqual(stored(thread), newTerminal)
+    }
+
+    // MARK: Undo
+
+    /// The window's undo manager, grouped by hand so that each `event` is one
+    /// Cmd+Z, as each user event is in the app.
+    private func startUndoHistory() throws -> UndoManager {
+        let undo = try XCTUnwrap(controller.undoManager)
+        undo.removeAllActions()
+        undo.groupsByEvent = false
+        addTeardownBlock { @MainActor in
+            undo.removeAllActions()
+            undo.groupsByEvent = true
+        }
+        XCTAssertEqual(undo.groupingLevel, 0)
+        return undo
+    }
+
+    private func event<T>(_ undo: UndoManager, _ action: () throws -> T) rethrows -> T {
+        undo.beginUndoGrouping()
+        defer { undo.endUndoGrouping() }
+        return try action()
+    }
+
+    /// Cmd+Z until there is nothing left; the screen never changes.
+    private func assertUndoLeaves(
+        _ views: [Ghostty.SurfaceView], _ undo: UndoManager,
+        file: StaticString = #filePath, line: UInt = #line
+    ) {
+        while undo.canUndo {
+            undo.undo()
+            XCTAssertEqual(onScreen, ids(views), "Cmd+Z moved another thread's panes here", file: file, line: line)
+        }
+    }
+
+    func testUndoAfterSwitchingFromABrowserNeverCrossesThreads() throws {
+        try makeWindow()
+        let undo = try startUndoHistory()
+        event(undo) { coordinator.focusSession(id: other.id) }
+        coordinator.focusSession(id: browser.id)
+
+        assertUndoLeaves([otherPane], undo)
+
+        event(undo) { coordinator.focusSession(id: thread.id) }
+        XCTAssertEqual(onScreen, ids([threadPane]))
+        XCTAssertEqual(stored(other), ids([otherPane]))
+    }
+
+    func testUndoAfterSwitchingThreadsNeverCrossesThem() throws {
+        try makeWindow()
+        let undo = try startUndoHistory()
+        event(undo) { coordinator.focusSession(id: other.id) }
+        event(undo) { coordinator.focusSession(id: thread.id) }
+
+        assertUndoLeaves([threadPane], undo)
+
+        event(undo) { coordinator.focusSession(id: other.id) }
+        XCTAssertEqual(onScreen, ids([otherPane]))
+        XCTAssertEqual(stored(thread), ids([threadPane]))
+    }
+
+    func testUndoAfterClosingAThreadDoesNotPutItUnderTheNext() throws {
+        try makeWindow()
+        let undo = try startUndoHistory()
+        _ = try event(undo) { try split(threadPane) }
+        event(undo) { coordinator.closeSession(id: thread.id) }
+
+        assertUndoLeaves([otherPane], undo)
+
+        XCTAssertEqual(coordinator.approvalSurfaceId(forSession: other.id), otherPane.id)
+        coordinator.focusSession(id: browser.id)
+        event(undo) { coordinator.focusSession(id: other.id) }
+        XCTAssertEqual(stored(other), ids([otherPane]))
+    }
+
+    func testUndoingASplitDoesNothingInAnotherThread() throws {
+        try makeWindow()
+        let undo = try startUndoHistory()
+        let pane = try event(undo) { try split(threadPane) }
+        event(undo) { coordinator.focusSession(id: other.id) }
+
+        assertUndoLeaves([otherPane], undo)
+
+        event(undo) { coordinator.focusSession(id: thread.id) }
+        assertThreadIntact(pane)
+        XCTAssertEqual(stored(other), ids([otherPane]))
+    }
+
+    func testUndoAndRedoStillWorkWithinAThread() throws {
+        try makeWindow()
+        let undo = try startUndoHistory()
+        let pane = try event(undo) { try split(threadPane) }
+
+        undo.undo()
+        XCTAssertEqual(onScreen, ids([threadPane]))
+        undo.redo()
+        XCTAssertEqual(onScreen, ids([threadPane, pane]))
+
+        event(undo) { controller.closeSurface(pane, withConfirmation: false) }
+        XCTAssertEqual(onScreen, ids([threadPane]))
+        undo.undo()
+        assertThreadIntact(pane)
+    }
+
+    func testUndoSurvivesSelectingTheSameThreadAgain() throws {
+        try makeWindow()
+        let undo = try startUndoHistory()
+        // One group: a selection that registers nothing must not leave an
+        // empty one on top.
+        let pane = try event(undo) {
+            let pane = try split(threadPane)
+            coordinator.focusSession(id: thread.id)
+            return pane
+        }
+        assertThreadIntact(pane)
+
+        undo.undo()
+
+        XCTAssertEqual(onScreen, ids([threadPane]))
     }
 }
