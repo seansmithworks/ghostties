@@ -5,6 +5,7 @@ import Foundation
 ///
 /// The callback coalesces bursts of filesystem activity (e.g. a bulk rewrite
 /// touching several fixtures) into one reload ~150 ms after the last event.
+/// Steady traffic can't hold the reload back past `maxWait`.
 ///
 /// If the watched directory itself is deleted, the watcher cancels the source
 /// and periodically retries until the directory reappears, so a one-shot
@@ -16,12 +17,15 @@ import Foundation
 final class TaskFileWatcher {
     private let url: URL
     private let debounceInterval: DispatchTimeInterval
+    private let maxWait: DispatchTimeInterval
     private let onChange: () -> Void
 
     private let queue = DispatchQueue(label: "com.ghostties.taskfilewatcher", qos: .utility)
     private var source: DispatchSourceFileSystemObject?
     private var fd: Int32 = -1
     private var pendingReload: DispatchWorkItem?
+    /// Latest time the current burst may fire; nil between bursts.
+    private var burstDeadline: DispatchTime?
     private var retryItem: DispatchWorkItem?
     private var isRunning = false
 
@@ -29,12 +33,16 @@ final class TaskFileWatcher {
     ///   - url: Directory to watch.
     ///   - debounceInterval: How long to wait after the last event before
     ///     firing `onChange`. Defaults to 150 ms.
+    ///   - maxWait: Longest a run of events can postpone `onChange`, counted
+    ///     from its first event. Defaults to 1 s.
     ///   - onChange: Invoked on the main queue after a debounced change event.
     init(url: URL,
          debounceInterval: DispatchTimeInterval = .milliseconds(150),
+         maxWait: DispatchTimeInterval = .seconds(1),
          onChange: @escaping () -> Void) {
         self.url = url
         self.debounceInterval = debounceInterval
+        self.maxWait = maxWait
         self.onChange = onChange
     }
 
@@ -104,9 +112,18 @@ final class TaskFileWatcher {
     }
 
     private func scheduleDebouncedFire() {
+        let now = DispatchTime.now()
+        let deadline = burstDeadline ?? now + maxWait
+        burstDeadline = deadline
+        // Near the cap, leave the pending fire alone: rescheduling it again
+        // is what would let steady traffic starve it.
+        if pendingReload != nil, now + debounceInterval >= deadline { return }
+
         pendingReload?.cancel()
         let work = DispatchWorkItem { [weak self] in
             guard let self = self else { return }
+            self.pendingReload = nil
+            self.burstDeadline = nil
             let callback = self.onChange
             DispatchQueue.main.async { callback() }
         }
@@ -124,6 +141,7 @@ final class TaskFileWatcher {
     private func stopInternal() {
         pendingReload?.cancel()
         pendingReload = nil
+        burstDeadline = nil
         retryItem?.cancel()
         retryItem = nil
         // Invariant: exactly one path ever closes `fd`, and `fd` is cleared

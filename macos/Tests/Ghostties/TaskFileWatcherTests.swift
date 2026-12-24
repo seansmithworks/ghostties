@@ -159,6 +159,28 @@ final class TaskFileWatcherTests: XCTestCase {
         XCTAssertEqual(fdAfterSecondStop, -1)
     }
 
+    func testSteadyWritesStillFireWithinMaxWait() throws {
+        var count = 0
+        let lock = NSLock()
+        let watcher = TaskFileWatcher(url: tmp, debounceInterval: .milliseconds(300),
+                                      maxWait: .milliseconds(600)) {
+            lock.lock(); count += 1; lock.unlock()
+        }
+        let getCount = { () -> Int in lock.lock(); defer { lock.unlock() }; return count }
+        watcher.start()
+        defer { watcher.stop() }
+        XCTAssertTrue(waitForCondition(timeout: 2.0) { getCount() >= 1 })
+        let before = getCount()
+
+        // Writes closer together than the debounce, for several caps' worth.
+        for i in 0..<30 {
+            try writeFile("steady-\(i).md")
+            RunLoop.main.run(until: Date().addingTimeInterval(0.08))
+        }
+
+        XCTAssertGreaterThan(getCount(), before, "steady writes held the reload back")
+    }
+
     func testBurstOfWritesDebouncesToOneFire() throws {
         // Use a longer debounce so the burst clearly falls inside one window.
         let (watcher, getCount) = makeWatcher(debounce: .milliseconds(300))
