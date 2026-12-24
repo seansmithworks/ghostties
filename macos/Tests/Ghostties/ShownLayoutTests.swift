@@ -40,10 +40,7 @@ final class ShownLayoutTests: XCTestCase {
         otherPane = Ghostty.SurfaceView(try XCTUnwrap(app.app), baseConfig: config)
         controller = TerminalController(app, withSurfaceTree: SplitTree(view: threadPane))
         let window = try XCTUnwrap(controller.window)
-        addTeardownBlock { @MainActor in
-            window.orderOut(nil)
-            window.windowController = nil
-        }
+        tearDownWindow(window)
         coordinator = try XCTUnwrap(window.contentView as? WorkspaceViewContainer).coordinatorForTesting
         coordinator.sessionDraftStore = nil
 
@@ -223,6 +220,27 @@ final class ShownLayoutTests: XCTestCase {
         XCTAssertEqual(coordinator.statuses[thread.id], .killed)
     }
 
+    func testSwitchingAsTheLastPaneClosesStillEndsTheThread() throws {
+        try makeWindow()
+
+        controller.closeSurface(threadPane, withConfirmation: false)
+        coordinator.focusSession(id: other.id)
+
+        assertThreadEnded()
+    }
+
+    /// Closing a window with tabs empties each tab's tree on the way out; the
+    /// thread must still be open at the next launch.
+    func testTearingDownTheWindowNeverEndsAThread() async throws {
+        try makeWindow()
+
+        controller.surfaceTree = .init()
+        await closeHandled()
+
+        XCTAssertEqual(coordinator.statuses[thread.id], .running)
+        XCTAssertNotNil(coordinator.sessionTrees[thread.id])
+    }
+
     func testExitingOneOfTwoPanesKeepsTheThread() async throws {
         try makeWindow()
         let pane = try split(threadPane)
@@ -361,6 +379,65 @@ final class ShownLayoutTests: XCTestCase {
         coordinator.focusSession(id: browser.id)
         event(undo) { coordinator.focusSession(id: other.id) }
         XCTAssertEqual(stored(other), ids([otherPane]))
+    }
+
+    func testUndoAfterClosingTheLastThreadsPaneBringsNothingBack() async throws {
+        try makeWindow()
+        coordinator.closeSession(id: other.id)
+        let undo = try startUndoHistory()
+        event(undo) { controller.closeSurface(threadPane, withConfirmation: false) }
+        await closeHandled()
+
+        assertUndoLeaves([], undo)
+    }
+
+    private func makeSecondWindow(_ pane: Ghostty.SurfaceView) throws -> TerminalController {
+        let second = TerminalController(app, withSurfaceTree: SplitTree(view: pane))
+        tearDownWindow(try XCTUnwrap(second.window))
+        return second
+    }
+
+    private func tearDownWindow(_ window: NSWindow) {
+        addTeardownBlock { @MainActor in
+            window.orderOut(nil)
+            window.windowController = nil
+        }
+    }
+
+    func testUndoAfterDraggingAPaneToAnotherWindowKeepsItThere() throws {
+        try makeWindow()
+        let pane = try split(threadPane)
+        let destination = Ghostty.SurfaceView(try XCTUnwrap(app.app), baseConfig: config)
+        let second = try makeSecondWindow(destination)
+        let undo = try startUndoHistory()
+        event(undo) {
+            second.performSplitAction(.drop(.init(payload: pane, destination: destination, zone: .right)))
+        }
+        coordinator.focusSession(id: other.id)
+
+        assertUndoLeaves([otherPane], undo)
+
+        XCTAssertEqual(ids(Array(second.surfaceTree)), ids([destination, pane]))
+    }
+
+    func testUndoAfterDraggingAPaneToANewWindowKeepsThatWindow() async throws {
+        try makeWindow()
+        let pane = try split(threadPane)
+        let undo = try startUndoHistory()
+        event(undo) {
+            NotificationCenter.default.post(name: .ghosttySurfaceDragEndedNoTarget, object: pane)
+        }
+        let moved = try XCTUnwrap(TerminalController.all.first { $0 !== controller && $0.surfaceTree.contains(pane) })
+        let window = try XCTUnwrap(moved.window)
+        tearDownWindow(window)
+        coordinator.focusSession(id: other.id)
+        let closed = XCTNSNotificationExpectation(name: NSWindow.willCloseNotification, object: window)
+        closed.isInverted = true
+
+        assertUndoLeaves([otherPane], undo)
+
+        await fulfillment(of: [closed], timeout: 1)
+        XCTAssertEqual(ids(Array(moved.surfaceTree)), ids([pane]))
     }
 
     func testUndoingASplitDoesNothingInAnotherThread() throws {
