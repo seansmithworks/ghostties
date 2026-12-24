@@ -1670,21 +1670,30 @@ final class SessionCoordinator: ObservableObject {
     /// outgoing one first. The only place a stored tree goes on screen, and it
     /// reads the store after saving: `id` may be the session already shown.
     ///
-    /// Uses `replaceSurfaceTree` (the canonical safe setter) instead of direct
-    /// `surfaceTree` assignment to avoid bypassing undo registration.
-    /// We pass `undoAction: nil` because session switching is a sidebar navigation
-    /// action, not an undoable edit.
+    /// A switch is navigation, not an edit, and an undo entry holds a bare tree
+    /// with no record of its session: Cmd+Z would put it on screen under
+    /// whichever session is shown by then. `replaceSurfaceTree` registers one
+    /// even without an `undoAction`, so registration is off for the switch, and
+    /// changing sessions drops the entries made in the outgoing one (splits,
+    /// pane closes). Those target the controller; reopening a closed window or
+    /// tab targets `ghostty` and is kept.
     private func showSession(_ id: UUID) {
         guard let controller = terminalController else { return }
         snapshotShownTree()
         guard let tree = sessionTrees[id] else { return }
         let oldFocused = controller.focusedSurface
+        let undoManager = controller.undoManager
 
+        undoManager?.disableUndoRegistration()
         controller.replaceSurfaceTree(
             tree,
             moveFocusTo: tree.first,
             moveFocusFrom: oldFocused
         )
+        undoManager?.enableUndoRegistration()
+        if id != shownTerminalId {
+            undoManager?.removeAllActions(withTarget: controller)
+        }
         shownTerminalId = id
     }
 
