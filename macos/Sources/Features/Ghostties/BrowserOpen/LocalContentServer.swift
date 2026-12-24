@@ -249,11 +249,8 @@ final class LocalContentServer: @unchecked Sendable {
 
     /// Whether a click on `path` may open it in the browser.
     ///
-    /// Never if it is hidden: a dot-prefixed name anywhere below `pwd` (the
-    /// thread's folder), else below `home`, else in the whole path. So a
-    /// project under `.claude/worktrees` works from its own thread, and
-    /// `~/.ssh/id_rsa` stays the terminal's. The path is judged both as
-    /// named and with symlinks resolved.
+    /// Never if `isPrivate`, judging the path both as named and with symlinks
+    /// resolved.
     ///
     /// Otherwise a folder always may. A file may if the server would serve it
     /// and it is a type the browser displays or readable text. This runs on
@@ -270,9 +267,11 @@ final class LocalContentServer: @unchecked Sendable {
 
         let url = URL(fileURLWithPath: path).standardizedFileURL
         let resolved = url.resolvingSymlinksInPath().standardizedFileURL
-        let folders = [pwd, home].compactMap { $0 }.map { URL(fileURLWithPath: $0).standardizedFileURL }
-        guard !isHidden(url, below: folders),
-              !isHidden(resolved, below: folders.map { $0.resolvingSymlinksInPath().standardizedFileURL })
+        let homeURL = URL(fileURLWithPath: home).standardizedFileURL
+        let pwdURL = pwd.map { URL(fileURLWithPath: $0).standardizedFileURL }
+        let real = { (url: URL) in url.resolvingSymlinksInPath().standardizedFileURL }
+        guard !isPrivate(url, isDirectory: isDirectory.boolValue, home: homeURL, pwd: pwdURL),
+              !isPrivate(resolved, isDirectory: isDirectory.boolValue, home: real(homeURL), pwd: pwdURL.map(real))
         else { return false }
         if isDirectory.boolValue { return true }
 
@@ -308,11 +307,18 @@ final class LocalContentServer: @unchecked Sendable {
         return values.volumeIsLocal == true && values.ubiquitousItemDownloadingStatus != .notDownloaded
     }
 
-    /// Whether a name below the first of `folders` holding `url` (else any
-    /// name in its path) starts with a dot.
-    private static func isHidden(_ url: URL, below folders: [URL]) -> Bool {
-        let base = folders.first { isContained(url, in: $0) }?.path ?? "/"
-        return url.path.dropFirst(base.count).split(separator: "/").contains { $0.hasPrefix(".") }
+    /// A hidden file, or anything in a hidden folder directly in `home`
+    /// (`~/.ssh`, `~/.aws`) unless the thread's folder `pwd` is in that same
+    /// folder. Hidden folders elsewhere (`.github`, `.claude` in a project)
+    /// are not private.
+    private static func isPrivate(_ url: URL, isDirectory: Bool, home: URL, pwd: URL?) -> Bool {
+        if !isDirectory && url.lastPathComponent.hasPrefix(".") { return true }
+        guard isContained(url, in: home),
+              let top = url.path.dropFirst(home.path.count).split(separator: "/").first,
+              top.hasPrefix(".")
+        else { return false }
+        guard let pwd else { return true }
+        return !isContained(pwd, in: home.appendingPathComponent(String(top)))
     }
 
     /// The plain-text content type for `data`, or nil when it is not text,

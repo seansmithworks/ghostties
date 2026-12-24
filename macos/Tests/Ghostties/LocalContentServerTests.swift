@@ -104,6 +104,22 @@ struct LocalContentServerTests {
         }
     }
 
+    /// The served folder is the file's own, so hidden folders above it do
+    /// not count against it.
+    @Test func aFileUnderAHiddenFolderInAProjectIsServed() throws {
+        let f = try Fixture(); defer { f.cleanup() }
+        for name in [".claude/worktrees/x/README.md", ".github/workflows/ci.yml"] {
+            let file = f.site.appendingPathComponent(name)
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data("hi".utf8).write(to: file)
+            let plan = try LocalContentServer.plan(for: file.path).get()
+            let server = LocalContentServer(root: plan.root, prefix: "abc123")
+            let response = get(server, "/abc123/" + plan.entry)
+            #expect(response.status == 200, "\(name)")
+            #expect(response.contentType == "text/plain; charset=utf-8", "\(name)")
+        }
+    }
+
     @Test func binariesImagesHtmlAndHiddenFilesKeepTheirAnswers() throws {
         let f = try Fixture(); defer { f.cleanup() }
         let binary = Data([0xCF, 0xFA, 0xED, 0xFE, 0x0C, 0x00, 0x00, 0x01])

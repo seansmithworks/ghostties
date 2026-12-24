@@ -152,26 +152,33 @@ final class LinkRoutingTests: XCTestCase {
         XCTAssertNil(route("huge.log"))
     }
 
-    func testFilesInHiddenFoldersStayTheTerminals() throws {
-        try FileManager.default.createDirectory(atPath: dir + "/.ssh", withIntermediateDirectories: true)
-        write(".ssh/id_rsa")
-        XCTAssertNil(route(".ssh/id_rsa"))
-        XCTAssertNil(route(dir + "/.ssh/id_rsa"))
-        XCTAssertNil(route(".ssh/"))
-        try FileManager.default.createSymbolicLink(atPath: dir + "/keys", withDestinationPath: dir + "/.ssh")
-        XCTAssertNil(route("keys/id_rsa"), "a link into a hidden folder")
-        // Outside the thread's folder it is judged below home.
-        XCTAssertFalse(LocalContentServer.canShow(dir + "/.ssh/id_rsa", pwd: "/usr", home: dir))
-        XCTAssertFalse(LocalContentServer.canShow(dir + "/.ssh/id_rsa", pwd: nil, home: "/usr"))
+    private func makeFile(_ relative: String) throws {
+        let parent = (dir + "/" + relative as NSString).deletingLastPathComponent
+        try FileManager.default.createDirectory(atPath: parent, withIntermediateDirectories: true)
+        write(relative)
     }
 
-    func testAThreadInsideAHiddenFolderStillOpensItsFiles() throws {
-        let project = dir + "/.claude/worktrees/x"
-        try FileManager.default.createDirectory(atPath: project, withIntermediateDirectories: true)
-        write(".claude/worktrees/x/README.md")
-        XCTAssertEqual(
-            LinkRouting.route(link: "README.md", modifiers: [], sessionId: thread, browserAvailable: true, pwd: project)?.target,
-            file(".claude/worktrees/x/README.md"))
+    func testHiddenFoldersInAProjectStillOpen() throws {
+        for name in [".claude/worktrees/x/README.md", ".github/workflows/ci.yml"] {
+            try makeFile(name)
+            XCTAssertEqual(route(name)?.target, file(name), name)
+        }
+    }
+
+    /// `dir` stands in for the home folder.
+    func testHiddenFoldersInHomeStayTheTerminals() throws {
+        for name in [".ssh/id_rsa", ".aws/credentials", ".config/gh/hosts.yml", ".claude/settings.json"] {
+            try makeFile(name)
+            let path = dir + "/" + name
+            let top = dir + "/" + name.prefix { $0 != "/" }
+            XCTAssertFalse(LocalContentServer.canShow(path, pwd: dir, home: dir), name)
+            XCTAssertFalse(LocalContentServer.canShow(path, pwd: nil, home: dir), name)
+            XCTAssertFalse(LocalContentServer.canShow(top, pwd: dir, home: dir), name)
+            XCTAssertTrue(LocalContentServer.canShow(path, pwd: top, home: dir), "thread inside: " + name)
+        }
+        XCTAssertFalse(LocalContentServer.canShow(dir + "/.ssh/id_rsa", pwd: dir + "/.aws", home: dir))
+        try FileManager.default.createSymbolicLink(atPath: dir + "/keys", withDestinationPath: dir + "/.ssh")
+        XCTAssertFalse(LocalContentServer.canShow(dir + "/keys/id_rsa", pwd: dir, home: dir), "a link into ~/.ssh")
     }
 
     func testAFileThatIsNotHereIsJudgedByNameAlone() {
