@@ -287,7 +287,11 @@ final class WorkspaceStore: ObservableObject {
     // MARK: - Load Failure
 
     /// Tells the user, once at launch, that this session won't be saved.
-    func presentLoadFailureAlertIfNeeded() {
+    /// Tests inject both closures: the real ones block and quit the app.
+    func presentLoadFailureAlertIfNeeded(
+        runAlert: @MainActor (NSAlert) -> NSApplication.ModalResponse = { $0.runModal() },
+        terminate: @MainActor () -> Void = { NSApp.terminate(nil) }
+    ) {
         guard let file = unpreservedWorkspaceFile else { return }
         let alert = NSAlert()
         alert.messageText = "Ghostties can't read your saved threads"
@@ -300,8 +304,8 @@ final class WorkspaceStore: ObservableObject {
         alert.addButton(withTitle: "Quit Ghostties")
         alert.addButton(withTitle: "Continue Without Saving")
         alert.alertStyle = .warning
-        if alert.runModal() == .alertFirstButtonReturn {
-            NSApp.terminate(nil)
+        if runAlert(alert) == .alertFirstButtonReturn {
+            terminate()
         }
     }
 

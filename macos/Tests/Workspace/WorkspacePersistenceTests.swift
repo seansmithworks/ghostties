@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Testing
 import GhosttiesCore
@@ -827,5 +828,62 @@ struct WorkspacePersistenceTests {
 
         #expect(result.unpreservedFile == file)
         #expect(try Data(contentsOf: file) == Data("first".utf8))
+    }
+
+    // MARK: - Load-failure alert
+
+    @MainActor
+    @Test func noLoadFailureAlertWhenTheFileWasRead() throws {
+        let directory = try makeStateDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = WorkspaceStore(testingStateDirectory: directory)
+
+        var alerts = 0
+        var quits = 0
+        store.presentLoadFailureAlertIfNeeded(
+            runAlert: { _ in
+                alerts += 1
+                return .alertFirstButtonReturn
+            },
+            terminate: { quits += 1 })
+
+        #expect(alerts == 0)
+        #expect(quits == 0)
+    }
+
+    /// Answers the alert with each button in turn; nothing modal runs.
+    @MainActor
+    @Test(arguments: ["Quit Ghostties", "Continue Without Saving"])
+    func loadFailureAlertButtons(button: String) async throws {
+        let directory = try makeStateDirectory()
+        let file = directory.appendingPathComponent("workspace.json")
+        defer {
+            try? setPermissions(0o600, of: file)
+            try? FileManager.default.removeItem(at: directory)
+        }
+        WorkspacePersistence.save(
+            WorkspacePersistence.State(projects: [makeProject()], hasShownPinMigrationNotice: true),
+            to: directory)
+        let original = try Data(contentsOf: file)
+        try setPermissions(0o000, of: file)
+        let store = WorkspaceStore(testingStateDirectory: directory)
+
+        var titles: [String] = []
+        var quits = 0
+        store.presentLoadFailureAlertIfNeeded(
+            runAlert: { alert in
+                titles = alert.buttons.map(\.title)
+                let index = titles.firstIndex(of: button) ?? 0
+                return NSApplication.ModalResponse(rawValue: NSApplication.ModalResponse.alertFirstButtonReturn.rawValue + index)
+            },
+            terminate: { quits += 1 })
+
+        #expect(titles == ["Quit Ghostties", "Continue Without Saving"])
+        #expect(quits == (button == "Quit Ghostties" ? 1 : 0))
+
+        store.updateSidebarMode(.closed)
+        await store.flushPersistenceForTesting()
+        try setPermissions(0o600, of: file)
+        #expect(try Data(contentsOf: file) == original)
     }
 }
