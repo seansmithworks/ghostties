@@ -44,10 +44,23 @@ struct CaptureFixtureDefaultsTests {
         defaults.set("x", forKey: probeKey)
         #expect(defaults.string(forKey: probeKey) == "x")
         CaptureFixture.cleanUpDefaults(fixtureActive: true)
+        let path = CaptureFixture.defaultsPlistURL.path
+        #expect(!FileManager.default.fileExists(atPath: path))
         #expect(UserDefaults(suiteName: suiteName)!.string(forKey: probeKey) == nil)
         #expect(defaults.string(forKey: probeKey) == nil)
-        // cfprefsd flushes asynchronously; nothing may reappear after a beat.
-        Thread.sleep(forTimeInterval: 0.5)
-        #expect(!FileManager.default.fileExists(atPath: CaptureFixture.defaultsPlistURL.path))
+        #expect(UserDefaults.standard.persistentDomain(forName: suiteName)?.isEmpty ?? true)
+        // cfprefsd can write the emptied domain back as an empty plist (see
+        // `cleanUpDefaults`), so a file may return; it must never hold a key.
+        let deadline = Date().addingTimeInterval(3)
+        while Date() < deadline {
+            if let data = FileManager.default.contents(atPath: path) {
+                let plist = try? PropertyListSerialization.propertyList(from: data, format: nil)
+                guard (plist as? [String: Any])?.isEmpty == true else {
+                    Issue.record("the plist came back holding \(String(describing: plist))")
+                    return
+                }
+            }
+            Thread.sleep(forTimeInterval: 0.05)
+        }
     }
 }
