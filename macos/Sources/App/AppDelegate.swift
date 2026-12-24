@@ -3,6 +3,7 @@ import SwiftUI
 import UserNotifications
 import OSLog
 import MetricKit
+import QuickLookUI
 import Sparkle
 import GhosttyKit
 import GhosttiesCore
@@ -288,6 +289,8 @@ class AppDelegate: NSObject,
 
         // Store our start time
         applicationLaunchTime = ProcessInfo.processInfo.systemUptime
+
+        DispatchQueue.global(qos: .utility).async { LinkQuickLook.removeOldCopies() }
 
         #if DEBUG
         CaptureFixture.applySidebarTabOverride()
@@ -1154,22 +1157,21 @@ class AppDelegate: NSObject,
     /// would report `{`/`}` for this exact chord, not `[`/`]`.
     private func setupSessionCyclingShortcut() {
         _ = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            guard event.modifierFlags.intersection([.command, .shift, .control, .option])
-                    == [.command, .shift]
-            else { return event }
+            guard let action = Self.sessionCyclingAction(for: event) else { return event }
+            NSApp.sendAction(action, to: nil, from: nil)
+            return nil
+        }
+    }
 
-            switch event.characters(byApplyingModifiers: []) {
-            case "]":
-                NSApp.sendAction(#selector(TerminalController.selectNextSession(_:)), to: nil, from: nil)
-                return nil
-
-            case "[":
-                NSApp.sendAction(#selector(TerminalController.selectPreviousSession(_:)), to: nil, from: nil)
-                return nil
-
-            default:
-                return event
-            }
+    /// Nil in the Quick Look panel: the sessions are behind it.
+    static func sessionCyclingAction(for event: NSEvent) -> Selector? {
+        guard event.modifierFlags.intersection([.command, .shift, .control, .option]) == [.command, .shift],
+              !(event.window is QLPreviewPanel)
+        else { return nil }
+        return switch event.characters(byApplyingModifiers: []) {
+        case "]": #selector(TerminalController.selectNextSession(_:))
+        case "[": #selector(TerminalController.selectPreviousSession(_:))
+        default: nil
         }
     }
 

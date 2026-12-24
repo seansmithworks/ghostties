@@ -39,6 +39,32 @@ enum LinkRouting {
         return Open(target: target, placement: placement)
     }
 
+    /// The link a click opens and the hover card previews, or nil when there
+    /// is none: what the engine found, else the word there. Either may be one
+    /// row's piece of a path the program wrapped, and then the whole path
+    /// wins: `README.md` under `/repo/docs/` is `/repo/docs/README.md`, even
+    /// with a `README.md` in the working directory.
+    static func find(_ query: LinkPreviewQuery, fileManager: FileManager = .default) -> Found? {
+        var found: Found?
+        for (text, isWord) in [(query.link, false), (query.word, true)] where found == nil {
+            guard let text = text?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  target(for: text, pwd: query.pwd, fileManager: fileManager) != nil else { continue }
+            found = Found(link: text, isWord: isWord)
+        }
+        for whole in query.wrapped where found.map({ whole.contains($0.link) }) ?? true {
+            if resolvePath(whole, pwd: query.pwd, fileManager: fileManager) != nil {
+                return Found(link: whole, isWord: false)
+            }
+        }
+        return found
+    }
+
+    struct Found: Equatable {
+        let link: String
+        /// A bare word that names a file.
+        let isWord: Bool
+    }
+
     /// No modifier opens in front, Command alone behind. Shift, Option and
     /// Control keep their terminal meanings (extend selection, rectangle
     /// select, context menu).
@@ -50,15 +76,19 @@ enum LinkRouting {
         }
     }
 
+    static func isWeb(_ link: String) -> Bool {
+        let lowered = link.lowercased()
+        return lowered.hasPrefix("http://") || lowered.hasPrefix("https://")
+    }
+
     /// An http(s) link `UntrustedURL` allows, a `file://` URL, or a path,
     /// resolved by `resolvePath`. Mail, ssh and other schemes are nil.
     static func target(for link: String, pwd: String?, fileManager: FileManager = .default) -> AgentBrowserTarget? {
-        let lowered = link.lowercased()
-        if lowered.hasPrefix("http://") || lowered.hasPrefix("https://") {
+        if isWeb(link) {
             guard case .allow = UntrustedURL(link).decision else { return nil }
             return .url(link)
         }
-        if lowered.hasPrefix("file://") {
+        if link.lowercased().hasPrefix("file://") {
             guard let url = URL(string: link), url.isFileURL,
                   url.host.map({ $0.isEmpty || $0 == "localhost" }) ?? true
             else { return nil }
@@ -67,12 +97,17 @@ enum LinkRouting {
         return resolvePath(link, pwd: pwd, fileManager: fileManager).map { .path($0) }
     }
 
+    /// `text` less a trailing `:line` or `:line:col`.
+    static func withoutLineNumber(_ text: String) -> String {
+        text.replacingOccurrences(of: #"(?::\d+){1,2}$"#, with: "", options: .regularExpression)
+    }
+
     /// A path as a terminal prints it, made absolute: a trailing `:line` or
     /// `:line:col` comes off, `~/` is home, and a relative path is under
     /// `pwd`. Nil unless it exists. A bare name (no `/`) must be a file, so a
     /// click on a word that happens to name a folder stays the terminal's.
     static func resolvePath(_ text: String, pwd: String?, fileManager: FileManager = .default) -> String? {
-        var path = text.replacingOccurrences(of: #"(?::\d+){1,2}$"#, with: "", options: .regularExpression)
+        var path = withoutLineNumber(text)
         guard !path.isEmpty else { return nil }
         let bare = !path.contains("/")
         if path.hasPrefix("~/") {

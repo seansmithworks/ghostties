@@ -229,6 +229,9 @@ extension Ghostty {
         // terminal until release opens it (see `PendingLinkClick`).
         private var pendingLinkClick: PendingLinkClick?
 
+        // Ghostties: the hover preview card for the link under the pointer.
+        private(set) lazy var linkPreview = LinkHoverPreviewModel()
+
         // A small delay that is introduced before a title change to avoid flickers
         private var titleChangeTimer: Timer?
 
@@ -408,10 +411,22 @@ extension Ghostty {
                 name: NSWindow.didChangeScreenNotification,
                 object: nil)
 
+            // Ghostties: the hover card goes when the user leaves (Cmd+Tab).
+            center.addObserver(
+                self,
+                selector: #selector(dismissLinkPreview(_:)),
+                name: NSApplication.didResignActiveNotification,
+                object: nil)
+            center.addObserver(
+                self,
+                selector: #selector(dismissLinkPreview(_:)),
+                name: NSWindow.didResignKeyNotification,
+                object: nil)
+
             // Listen for local events that we need to know of outside of
             // single surface handlers.
             self.eventMonitor = NSEvent.addLocalMonitorForEvents(
-                matching: [
+                matching: Self.linkPreviewEvents.union([
                     // We need keyUp because command+key events don't trigger keyUp.
                     .keyUp,
 
@@ -421,7 +436,7 @@ extension Ghostty {
                     // event and encode the event to the pty which we want to avoid.
                     // (Issue 2595)
                     .leftMouseDown,
-                ]
+                ])
             ) { [weak self] event in self?.localEventHandler(event) }
 
             // Setup our surface. This will also initialize all the terminal IO.
@@ -737,6 +752,9 @@ extension Ghostty {
         // MARK: Local Events
 
         private func localEventHandler(_ event: NSEvent) -> NSEvent? {
+            // Ghostties: the hover card closes on these, and takes some.
+            if linkPreviewConsumes(event) { return nil }
+
             return switch event.type {
             case .keyUp:
                 localEventKeyUp(event)
@@ -813,6 +831,11 @@ extension Ghostty {
         }
 
         // MARK: - Notifications
+
+        @objc private func dismissLinkPreview(_ notification: SwiftUI.Notification) {
+            if let resigned = notification.object as? NSWindow, resigned !== window { return }
+            linkPreview.dismiss()
+        }
 
         @objc private func onUpdateRendererHealth(notification: SwiftUI.Notification) {
             guard let healthAny = notification.userInfo?["health"] else { return }
@@ -1112,6 +1135,9 @@ extension Ghostty {
             let pos = self.convert(event.locationInWindow, from: nil)
             mouseLocationInSurface = pos
 
+            // Ghostties: over the hover card the pointer isn't the terminal's.
+            if linkPreview.pointerEntersCard(at: event.locationInWindow) { return }
+
             guard let surfaceModel else { return }
 
             // On mouse enter we need to reset our cursor position. This is
@@ -1129,6 +1155,7 @@ extension Ghostty {
         override func mouseExited(with event: NSEvent) {
             mouseOverSurface = false
             mouseLocationInSurface = nil
+            linkPreview.pointerLeft()
             guard let surfaceModel else { return }
 
             // If the mouse is being dragged then we don't have to emit
@@ -1151,6 +1178,9 @@ extension Ghostty {
             let pos = self.convert(event.locationInWindow, from: nil)
             mouseLocationInSurface = pos
 
+            // Ghostties: over the hover card the pointer isn't the terminal's.
+            if linkPreview.pointerEntersCard(at: event.locationInWindow) { return }
+
             guard let surfaceModel else { return }
 
             // Convert window position to view position. Note (0, 0) is bottom left.
@@ -1160,6 +1190,12 @@ extension Ghostty {
                 mods: .init(nsFlags: event.modifierFlags)
             )
             surfaceModel.sendMousePos(mouseEvent)
+
+            if NSEvent.pressedMouseButtons == 0 {
+                linkPreviewPointerMoved(to: pos, modifiers: event.modifierFlags)
+            } else {
+                linkPreview.dismiss()
+            }
 
             // Handle focus-follows-mouse
             if let window,
@@ -1193,6 +1229,7 @@ extension Ghostty {
         }
 
         override func scrollWheel(with event: NSEvent) {
+            linkPreview.dismiss()
             guard let surfaceModel else { return }
 
             var x = event.scrollingDeltaX
