@@ -585,7 +585,6 @@ final class RecentsListViewTests: XCTestCase {
     /// `hasLiveSurface` filter as a belt-and-suspenders guard). Seeds live
     /// surfaces for `a` and `c` but not `b`, so the production filter must
     /// drop `b` from the cycle.
-    ///
     @MainActor
     func testSessionsTabCycleSkipsActiveZoneEntriesWithoutLiveSurface() {
         let project = Project(name: "p", rootPath: "~/p")
