@@ -305,6 +305,7 @@ final class SessionCoordinator: ObservableObject {
     init(ghostty: Ghostty.App, notificationCenter: NotificationCenter = .default) {
         self.ghostty = ghostty
         self.notificationCenter = notificationCenter
+        Self.allWindows.add(self)
         #if DEBUG
         // Before any session spawns, so restored terminals get the control
         // endpoint in their environment. Idempotent across windows. Never
@@ -336,6 +337,7 @@ final class SessionCoordinator: ObservableObject {
     init() {
         self.ghostty = nil
         self.notificationCenter = .default
+        Self.allWindows.add(self)
     }
     #endif
 
@@ -609,7 +611,9 @@ final class SessionCoordinator: ObservableObject {
 
     @discardableResult
     func relaunch(session: AgentSession, mode: RelaunchMode, takesFocus: Bool = true) async -> Bool {
-        let store = WorkspaceStore.shared
+        // Never a second process under one id, whichever window has the first.
+        guard !isRunningInAnyWindow(id: session.id) else { return false }
+        let store = sessionStore
         guard let project = store.projects.first(where: { $0.id == session.projectId }),
               let template = store.templates.first(where: { $0.id == session.templateId }) else {
             Self.logger.warning("Cannot relaunch '\(session.name, privacy: .public)': template or project not found")
@@ -1385,7 +1389,29 @@ final class SessionCoordinator: ObservableObject {
 
     // MARK: - Lifecycle
 
-    /// Check if a session has a live surface.
+    /// Every window's coordinator, held weakly.
+    private static let allWindows = NSHashTable<SessionCoordinator>.weakObjects()
+
+    /// The window running `id`'s process, if any.
+    private func windowRunning(id: UUID) -> SessionCoordinator? {
+        Self.allWindows.allObjects.first { $0.isRunning(id: id) }
+    }
+
+    /// Ask this, not `isRunning`, before anything that would orphan or
+    /// duplicate a running process.
+    func isRunningInAnyWindow(id: UUID) -> Bool {
+        windowRunning(id: id) != nil
+    }
+
+    /// Delete a stopped thread's record. A menu can be stale, so this checks
+    /// again at the time of the click.
+    func deleteSession(id: UUID, from store: WorkspaceStore) {
+        guard !isRunningInAnyWindow(id: id) else { return }
+        clearRuntime(id: id)
+        store.removeSession(id: id)
+    }
+
+    /// Check if a session has a live surface in this window.
     func isRunning(id: UUID) -> Bool {
         (sessionTrees[id] != nil || browserManagers[id] != nil) && statuses[id] == .running
     }
@@ -1590,6 +1616,11 @@ final class SessionCoordinator: ObservableObject {
     /// immediately, as before. Closing one tab inside the browser never
     /// comes through here, so it never prompts.
     func stopSessionWithConfirmation(id: UUID) {
+        // Another window's thread is stopped (and confirmed) by that window.
+        if let owner = windowRunning(id: id), owner !== self {
+            owner.stopSessionWithConfirmation(id: id)
+            return
+        }
         guard let manager = browserManagers[id] else {
             closeSession(id: id)
             return

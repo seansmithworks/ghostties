@@ -239,7 +239,7 @@ private struct ProjectDisclosureRowContent: View, Equatable {
             if index > 0 || index < bucketSessions.count - 1 {
                 Divider()
             }
-            if coordinator.isRunning(id: session.id) {
+            if coordinator.isRunningInAnyWindow(id: session.id) {
                 Button("Stop") {
                     coordinator.stopSessionWithConfirmation(id: session.id)
                 }
@@ -253,8 +253,7 @@ private struct ProjectDisclosureRowContent: View, Equatable {
                     relaunchSession(session, mode: .fresh)
                 }
                 Button("Delete", role: .destructive) {
-                    coordinator.clearRuntime(id: session.id)
-                    store.removeSession(id: session.id)
+                    coordinator.deleteSession(id: session.id, from: store)
                 }
             }
         }

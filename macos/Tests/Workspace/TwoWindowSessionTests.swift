@@ -1,0 +1,65 @@
+import Foundation
+import Testing
+import GhosttiesCore
+@testable import Ghostty
+
+/// Two coordinators stand in for two windows.
+@MainActor
+struct TwoWindowSessionTests {
+    @MainActor
+    private struct Fixture {
+        let store: WorkspaceStore
+        let thread: AgentSession
+        let first = SessionCoordinator()
+        let second = SessionCoordinator()
+    }
+
+    /// A thread running in the first window only.
+    private func makeFixture() -> Fixture {
+        let project = Project(name: "Fixture", rootPath: "/tmp/fixture")
+        let thread = AgentSession(name: "Thread", templateId: AgentTemplate.shell.id, projectId: project.id)
+        let store = WorkspaceStore(testingProjects: [project], testingSessions: [thread])
+        let fixture = Fixture(store: store, thread: thread)
+        fixture.first.agentKindLookupStoreForTesting = store
+        fixture.second.agentKindLookupStoreForTesting = store
+        fixture.first.seedEmptySessionTreeForTesting(id: thread.id)
+        fixture.first.seedRunningSessionForTesting(id: thread.id)
+        return fixture
+    }
+
+    @Test func runningIsSeenFromTheOtherWindow() {
+        let fixture = makeFixture()
+
+        #expect(!fixture.second.isRunning(id: fixture.thread.id))
+        #expect(fixture.second.isRunningInAnyWindow(id: fixture.thread.id))
+    }
+
+    @Test func otherWindowCannotDeleteARunningThread() {
+        let fixture = makeFixture()
+
+        fixture.second.deleteSession(id: fixture.thread.id, from: fixture.store)
+        #expect(fixture.store.sessions.map(\.id) == [fixture.thread.id])
+
+        fixture.first.closeSession(id: fixture.thread.id)
+        fixture.second.deleteSession(id: fixture.thread.id, from: fixture.store)
+        #expect(fixture.store.sessions.isEmpty)
+    }
+
+    @Test func otherWindowCannotRelaunchARunningThread() async {
+        let fixture = makeFixture()
+        // A relaunch begins by clearing this window's runtime state.
+        fixture.second.setStatusForTesting(.killed, for: fixture.thread.id)
+
+        await fixture.second.relaunch(session: fixture.thread, mode: .fresh)
+
+        #expect(fixture.second.statuses[fixture.thread.id] == .killed)
+    }
+
+    @Test func stopFromTheOtherWindowStopsTheThread() {
+        let fixture = makeFixture()
+
+        fixture.second.stopSessionWithConfirmation(id: fixture.thread.id)
+
+        #expect(!fixture.first.isRunningInAnyWindow(id: fixture.thread.id))
+    }
+}
