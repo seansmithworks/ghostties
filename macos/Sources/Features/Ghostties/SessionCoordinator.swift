@@ -1178,12 +1178,14 @@ final class SessionCoordinator: ObservableObject {
             return
         }
 
+        // Snapshot the outgoing session's tree first: it may be this one, as
+        // when History is dismissed or its own row is clicked, and its stored
+        // tree is older than the screen.
+        snapshotActiveTree()
+
         guard let tree = sessionTrees[id] else { return }
 
         isHistoryPresented = false
-
-        // Snapshot the outgoing session's tree first.
-        snapshotActiveTree()
 
         activeSessionId = id
         syncBrowserPanelToActiveSession()
