@@ -1912,19 +1912,17 @@ final class SessionCoordinator: ObservableObject {
 
     /// The window's last pane is gone. Not every way of closing one posts a
     /// close notification (a confirmed close, AppleScript, Shortcuts), so the
-    /// shown thread ends on the empty tree itself.
+    /// shown thread ends on the empty tree itself, before anything else can
+    /// take the screen.
     func shownTerminalEmptied(_ closed: SplitTree<Ghostty.SurfaceView>) {
         // Nil when the thread was closed or relaunched: already dealt with.
         guard let sessionId = shownTerminalId, let surface = closed.first else { return }
-        // A turn later: we are inside the controller's tree change, which
-        // still has its undo entry to register.
-        DispatchQueue.main.async { [weak self] in
-            guard let self,
-                  shownTerminalId == sessionId,
-                  terminalController?.surfaceTree.isEmpty == true else { return }
-            terminalSurfacesEnded(
-                sessionId: sessionId,
-                status: surface.processExited ? exitedStatus(of: surface) : .killed)
+        terminalSurfacesEnded(
+            sessionId: sessionId,
+            status: surface.processExited ? exitedStatus(of: surface) : .killed)
+        // Cmd+Z would bring the pane back with no thread to belong to.
+        if let controller = terminalController {
+            controller.undoManager?.removeAllActions(withTarget: controller)
         }
     }
 

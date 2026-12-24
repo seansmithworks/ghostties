@@ -177,12 +177,10 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
         }
 
         // If our surface tree is now empty, close the window — unless a
-        // workspace sidebar is present, in which case the thread on screen
-        // ends and the window stays.
+        // workspace sidebar is present, in which case the user can still
+        // interact with exited sessions from the sidebar.
         if to.isEmpty {
-            if let container = window?.contentView as? WorkspaceViewContainer {
-                if !from.isEmpty { container.shownTerminalEmptied(from) }
-            } else {
+            if !(window?.contentView is WorkspaceViewContainer) {
                 self.window?.close()
             }
         }
@@ -198,8 +196,12 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
         // This makes it so that undo is handled properly. However, if a workspace
         // sidebar is present, allow the empty tree — the sidebar is still usable.
         if newTree.isEmpty {
-            if window?.contentView is WorkspaceViewContainer {
+            if let container = window?.contentView as? WorkspaceViewContainer {
+                let closed = surfaceTree
                 super.replaceSurfaceTree(newTree, moveFocusTo: newView, moveFocusFrom: oldView, undoAction: undoAction)
+                // Pane removals come through here. Window teardown assigns
+                // `surfaceTree` directly, and must not end a thread.
+                container.shownTerminalEmptied(closed)
                 return
             }
             closeTabImmediately()
