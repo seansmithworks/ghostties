@@ -162,7 +162,9 @@ final class TaskFileWatcherTests: XCTestCase {
 
     /// A watcher on a hand-cranked clock: nothing fires until `advance`.
     private final class Rig {
-        private var time = DispatchTime.now()
+        private let start = DispatchTime.now()
+        private var elapsed = 0
+        private var time: DispatchTime { start + .milliseconds(elapsed) }
         private var scheduled: [(deadline: DispatchTime, item: DispatchWorkItem)] = []
         private(set) var fires = 0
         var watcher: TaskFileWatcher?
@@ -177,7 +179,7 @@ final class TaskFileWatcherTests: XCTestCase {
         }
 
         func advance(milliseconds: Int) {
-            time = time + .milliseconds(milliseconds)
+            elapsed += milliseconds
             let due = scheduled.filter { $0.deadline <= time }
             scheduled.removeAll { $0.deadline <= time }
             due.forEach { watcher?.debugRun($0.item) }
