@@ -36,7 +36,7 @@ enum LinkRouting {
               let placement = placement(for: modifiers),
               let target = target(for: link, pwd: pwd, fileManager: fileManager)
         else { return nil }
-        if case .path(let path) = target, !LocalContentServer.canShow(path) { return nil }
+        if case .path(let path) = target, !LocalContentServer.canShow(path, pwd: pwd) { return nil }
         return Open(target: target, placement: placement)
     }
 

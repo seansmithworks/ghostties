@@ -140,7 +140,7 @@ final class LinkRoutingTests: XCTestCase {
     func testBinariesAndArchivesStayTheTerminals() {
         write("tool", Data([0xCF, 0xFA, 0xED, 0xFE, 0x0C, 0x00, 0x00, 0x01]))
         write("a.zip", Data([0x50, 0x4B, 0x03, 0x04, 0x14, 0x00, 0x00, 0x00]))
-        write("a.gz", Data([0x1F, 0x8B, 0x08, 0x08]))
+        write("a.gz", Data([0x1F, 0x8B, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00]))
         write("font.woff2")
         for name in ["./tool", "a.zip", "a.gz", "font.woff2"] {
             XCTAssertNil(route(name), name)
@@ -150,6 +150,53 @@ final class LinkRoutingTests: XCTestCase {
     func testALargeTextFileStaysTheTerminals() {
         write("huge.log", Data(repeating: UInt8(ascii: "a"), count: LocalContentServer.maxClickableTextBytes + 1))
         XCTAssertNil(route("huge.log"))
+    }
+
+    func testFilesInHiddenFoldersStayTheTerminals() throws {
+        try FileManager.default.createDirectory(atPath: dir + "/.ssh", withIntermediateDirectories: true)
+        write(".ssh/id_rsa")
+        XCTAssertNil(route(".ssh/id_rsa"))
+        XCTAssertNil(route(dir + "/.ssh/id_rsa"))
+        XCTAssertNil(route(".ssh/"))
+        try FileManager.default.createSymbolicLink(atPath: dir + "/keys", withDestinationPath: dir + "/.ssh")
+        XCTAssertNil(route("keys/id_rsa"), "a link into a hidden folder")
+        // Outside the thread's folder it is judged below home.
+        XCTAssertFalse(LocalContentServer.canShow(dir + "/.ssh/id_rsa", pwd: "/usr", home: dir))
+        XCTAssertFalse(LocalContentServer.canShow(dir + "/.ssh/id_rsa", pwd: nil, home: "/usr"))
+    }
+
+    func testAThreadInsideAHiddenFolderStillOpensItsFiles() throws {
+        let project = dir + "/.claude/worktrees/x"
+        try FileManager.default.createDirectory(atPath: project, withIntermediateDirectories: true)
+        write(".claude/worktrees/x/README.md")
+        XCTAssertEqual(
+            LinkRouting.route(link: "README.md", modifiers: [], sessionId: thread, browserAvailable: true, pwd: project)?.target,
+            file(".claude/worktrees/x/README.md"))
+    }
+
+    func testAFileThatIsNotHereIsJudgedByNameAlone() {
+        let binary = Data([0x00, 0x01])
+        write("code.swift", binary)
+        write("Notes")
+        write("a.zip", binary)
+        let unread: (URL) -> Bool = { _ in false }
+        XCTAssertTrue(LocalContentServer.canShow(dir + "/code.swift", mayRead: unread))
+        XCTAssertFalse(LocalContentServer.canShow(dir + "/Notes", mayRead: unread))
+        XCTAssertFalse(LocalContentServer.canShow(dir + "/a.zip", mayRead: unread))
+    }
+
+    func testTextInOtherEncodingsIsClaimed() {
+        write("wide.log", Data([0xFF, 0xFE, 0x68, 0x00, 0x69, 0x00]))
+        write("latin.log", Data([0x63, 0x61, 0x66, 0xE9]))
+        XCTAssertEqual(route("wide.log")?.target, file("wide.log"))
+        XCTAssertEqual(route("latin.log")?.target, file("latin.log"))
+    }
+
+    func testPipesAndLinksOutOfTheFolderStayTheTerminals() throws {
+        XCTAssertEqual(mkfifo(dir + "/pipe.log", 0o600), 0)
+        XCTAssertNil(route("pipe.log"))
+        try FileManager.default.createSymbolicLink(atPath: dir + "/docs/out.txt", withDestinationPath: dir + "/notes.txt")
+        XCTAssertNil(route("docs/out.txt"))
     }
 
     // MARK: Fallbacks

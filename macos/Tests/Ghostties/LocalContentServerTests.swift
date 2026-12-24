@@ -77,6 +77,33 @@ struct LocalContentServerTests {
         }
     }
 
+    @Test func textSaysWhichEncodingItIs() throws {
+        let f = try Fixture(); defer { f.cleanup() }
+        let cases: [(String, Data, String)] = [
+            ("le.log", Data([0xFF, 0xFE, 0x68, 0x00]), "text/plain; charset=utf-16le"),
+            ("be.txt", Data([0xFE, 0xFF, 0x00, 0x68]), "text/plain; charset=utf-16be"),
+            ("latin.log", Data([0x63, 0x61, 0x66, 0xE9]), "text/plain"),
+            ("latin.txt", Data([0x63, 0x61, 0x66, 0xE9]), "text/plain"),
+            ("latin.md", Data([0x93, 0x68, 0x69, 0x94]), "text/plain"),
+            ("plain.md", Data("# hi".utf8), "text/plain; charset=utf-8"),
+        ]
+        for (name, body, type) in cases {
+            try body.write(to: f.site.appendingPathComponent(name))
+            #expect(get(f.server, "/abc123/" + name).contentType == type, "\(name)")
+        }
+    }
+
+    /// 64 KB falls one byte into a euro sign, and three into an emoji.
+    @Test func aCharacterCutByTheSniffIsStillUTF8() throws {
+        let f = try Fixture(); defer { f.cleanup() }
+        let three = String(repeating: "\u{20AC}", count: 30_000)
+        let four = "a" + String(repeating: "\u{1F600}", count: 20_000)
+        for (name, body) in [("three.log", three), ("four.log", four)] {
+            try Data(body.utf8).write(to: f.site.appendingPathComponent(name))
+            #expect(get(f.server, "/abc123/" + name).contentType == "text/plain; charset=utf-8", "\(name)")
+        }
+    }
+
     @Test func binariesImagesHtmlAndHiddenFilesKeepTheirAnswers() throws {
         let f = try Fixture(); defer { f.cleanup() }
         let binary = Data([0xCF, 0xFA, 0xED, 0xFE, 0x0C, 0x00, 0x00, 0x01])
