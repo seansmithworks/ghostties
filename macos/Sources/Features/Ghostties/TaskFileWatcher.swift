@@ -13,12 +13,25 @@ import Foundation
 /// break the watch.
 ///
 /// The `onChange` closure is always invoked on the main queue so callers can
-/// mutate `@MainActor` state without hopping themselves.
+/// mutate `@MainActor` state without hopping themselves. `stop()` is final:
+/// called on the main thread, no `onChange` runs after it returns.
 final class TaskFileWatcher {
+    /// Set by `stop()` and `deinit`. A callback already queued on main holds
+    /// this rather than the watcher, and checks it before firing.
+    private final class StopFlag {
+        private let lock = NSLock()
+        private var stopped = false
+        var isSet: Bool { lock.lock(); defer { lock.unlock() }; return stopped }
+        func set() { lock.lock(); stopped = true; lock.unlock() }
+    }
+
     private let url: URL
     private let debounceInterval: DispatchTimeInterval
     private let maxWait: DispatchTimeInterval
     private let onChange: () -> Void
+    private let now: () -> DispatchTime
+    private let schedule: (DispatchQueue, DispatchTime, DispatchWorkItem) -> Void
+    private let stopFlag = StopFlag()
 
     private let queue = DispatchQueue(label: "com.ghostties.taskfilewatcher", qos: .utility)
     private var source: DispatchSourceFileSystemObject?
@@ -35,18 +48,27 @@ final class TaskFileWatcher {
     ///     firing `onChange`. Defaults to 150 ms.
     ///   - maxWait: Longest a run of events can postpone `onChange`, counted
     ///     from its first event. Defaults to 1 s.
+    ///   - now, schedule: The clock and timer behind the debounce; tests
+    ///     replace them.
     ///   - onChange: Invoked on the main queue after a debounced change event.
     init(url: URL,
          debounceInterval: DispatchTimeInterval = .milliseconds(150),
          maxWait: DispatchTimeInterval = .seconds(1),
+         now: @escaping () -> DispatchTime = { .now() },
+         schedule: @escaping (DispatchQueue, DispatchTime, DispatchWorkItem) -> Void = {
+             $0.asyncAfter(deadline: $1, execute: $2)
+         },
          onChange: @escaping () -> Void) {
         self.url = url
         self.debounceInterval = debounceInterval
         self.maxWait = maxWait
+        self.now = now
+        self.schedule = schedule
         self.onChange = onChange
     }
 
     deinit {
+        stopFlag.set()
         stopInternal()
     }
 
@@ -55,13 +77,14 @@ final class TaskFileWatcher {
     }
 
     func stop() {
+        stopFlag.set()
         queue.async { [weak self] in self?.stopInternal() }
     }
 
     // MARK: - Private
 
     private func openAndWatch() {
-        guard !isRunning else { return }
+        guard !isRunning, !stopFlag.isSet else { return }
 
         let path = url.path
         let descriptor = open(path, O_EVTONLY)
@@ -112,12 +135,12 @@ final class TaskFileWatcher {
     }
 
     private func scheduleDebouncedFire() {
-        let now = DispatchTime.now()
-        let deadline = burstDeadline ?? now + maxWait
+        let current = now()
+        let deadline = burstDeadline ?? current + maxWait
         burstDeadline = deadline
         // Near the cap, leave the pending fire alone: rescheduling it again
         // is what would let steady traffic starve it.
-        if pendingReload != nil, now + debounceInterval >= deadline { return }
+        if pendingReload != nil, current + debounceInterval >= deadline { return }
 
         pendingReload?.cancel()
         let work = DispatchWorkItem { [weak self] in
@@ -125,10 +148,14 @@ final class TaskFileWatcher {
             self.pendingReload = nil
             self.burstDeadline = nil
             let callback = self.onChange
-            DispatchQueue.main.async { callback() }
+            let stopFlag = self.stopFlag
+            DispatchQueue.main.async {
+                guard !stopFlag.isSet else { return }
+                callback()
+            }
         }
         pendingReload = work
-        queue.asyncAfter(deadline: .now() + debounceInterval, execute: work)
+        schedule(queue, current + debounceInterval, work)
     }
 
     private func scheduleRetry() {
@@ -164,6 +191,16 @@ final class TaskFileWatcher {
     }
 
 #if DEBUG
+    /// Test-only: stands in for a vnode event.
+    func debugSimulateEvent() {
+        queue.sync { scheduleDebouncedFire() }
+    }
+
+    /// Test-only: runs a scheduled item where the timer would.
+    func debugRun(_ item: DispatchWorkItem) {
+        queue.sync { item.perform() }
+    }
+
     /// Test-only: drains the watcher's serial queue (twice, to also flush
     /// anything a just-completed block enqueued, e.g. a source's cancel
     /// handler) and returns the resulting `fd`. Exists so tests can prove
