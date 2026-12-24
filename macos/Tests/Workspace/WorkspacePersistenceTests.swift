@@ -720,4 +720,112 @@ struct WorkspacePersistenceTests {
         #expect(decoded.hasShownPinMigrationNotice == false)
         #expect(decoded.hasDismissedPinMigrationNotice == false)
     }
+
+    // MARK: - Missing, unreadable and corrupt files
+
+    /// An injected state directory, never a real one.
+    private func makeStateDirectory() throws -> URL {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ghostties-load-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        return directory
+    }
+
+    private func setPermissions(_ permissions: Int, of url: URL) throws {
+        try FileManager.default.setAttributes([.posixPermissions: permissions], ofItemAtPath: url.path)
+    }
+
+    @Test func missingFileIsANewInstall() throws {
+        let directory = try makeStateDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let result = WorkspacePersistence.loadResult(from: directory)
+
+        #expect(result.unpreservedFile == nil)
+        #expect(result.state.projects.isEmpty)
+    }
+
+    @MainActor
+    @Test func unreadableFileIsNeverOverwritten() async throws {
+        let directory = try makeStateDirectory()
+        let file = directory.appendingPathComponent("workspace.json")
+        defer {
+            try? setPermissions(0o600, of: file)
+            try? FileManager.default.removeItem(at: directory)
+        }
+        WorkspacePersistence.save(
+            WorkspacePersistence.State(projects: [makeProject()], hasShownPinMigrationNotice: true),
+            to: directory)
+        let original = try Data(contentsOf: file)
+        try setPermissions(0o000, of: file)
+
+        let store = WorkspaceStore(testingStateDirectory: directory)
+        #expect(store.unpreservedWorkspaceFile == file)
+        store.updateSidebarMode(.closed)
+        await store.flushPersistenceForTesting()
+
+        try setPermissions(0o600, of: file)
+        #expect(try Data(contentsOf: file) == original)
+    }
+
+    @Test func corruptFileIsMovedAside() throws {
+        let directory = try makeStateDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("workspace.json")
+        try Data("first".utf8).write(to: file)
+
+        let result = WorkspacePersistence.loadResult(from: directory)
+
+        #expect(result.unpreservedFile == nil)
+        #expect(!FileManager.default.fileExists(atPath: file.path))
+        let backup = directory.appendingPathComponent("workspace.corrupt.json")
+        #expect(try Data(contentsOf: backup) == Data("first".utf8))
+    }
+
+    @Test func secondCorruptLoadKeepsTheFirstBackup() throws {
+        let directory = try makeStateDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("workspace.json")
+        for contents in ["first", "second"] {
+            try Data(contents.utf8).write(to: file)
+            _ = WorkspacePersistence.load(from: directory)
+        }
+
+        let newest = directory.appendingPathComponent("workspace.corrupt.json")
+        let older = directory.appendingPathComponent("workspace.corrupt.2.json")
+        #expect(try Data(contentsOf: newest) == Data("second".utf8))
+        #expect(try Data(contentsOf: older) == Data("first".utf8))
+    }
+
+    @Test func corruptBackupsAreCapped() throws {
+        let directory = try makeStateDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("workspace.json")
+        let cap = WorkspacePersistence.maxCorruptBackups
+        for number in 1...(cap + 2) {
+            try Data("corrupt \(number)".utf8).write(to: file)
+            _ = WorkspacePersistence.load(from: directory)
+        }
+
+        let names = try FileManager.default.contentsOfDirectory(atPath: directory.path)
+        #expect(names.filter { $0.contains(".corrupt") }.count == cap)
+        let oldest = directory.appendingPathComponent("workspace.corrupt.\(cap).json")
+        #expect(try Data(contentsOf: oldest) == Data("corrupt 3".utf8))
+    }
+
+    @Test func corruptFileThatCannotBeMovedIsNotSavedOver() throws {
+        let directory = try makeStateDirectory()
+        defer {
+            try? setPermissions(0o700, of: directory)
+            try? FileManager.default.removeItem(at: directory)
+        }
+        let file = directory.appendingPathComponent("workspace.json")
+        try Data("first".utf8).write(to: file)
+        try setPermissions(0o500, of: directory)
+
+        let result = WorkspacePersistence.loadResult(from: directory)
+
+        #expect(result.unpreservedFile == file)
+        #expect(try Data(contentsOf: file) == Data("first".utf8))
+    }
 }
