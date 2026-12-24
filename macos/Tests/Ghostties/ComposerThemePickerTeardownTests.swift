@@ -69,6 +69,23 @@ struct ComposerThemePickerTeardownTests {
         }
     }
 
+    @Test func theFadeInAnnouncesTheComposer() async {
+        await withPreviewingComposer { container, _, _, _ in
+            try? await _Concurrency.Task.sleep(for: .milliseconds(500))
+            #expect(container.composerLayoutChangedPostsForTesting == 1)
+        }
+    }
+
+    /// Cmd+T then an instant Escape: the superseded fade-in must not move
+    /// VoiceOver into an overlay that is fading out.
+    @Test func aDismissDuringTheFadeInSuppressesTheAnnouncement() async {
+        await withPreviewingComposer { container, _, _, _ in
+            container.dismissComposerOverlayIfPresented()
+            try? await _Concurrency.Task.sleep(for: .milliseconds(500))
+            #expect(container.composerLayoutChangedPostsForTesting == 0)
+        }
+    }
+
     /// `dismissComposerOverlayIfPresented` (resign-active, a window taking
     /// the composer over) closes the store and reverts directly, and a
     /// second call while the fade runs is a no-op, not a restarted fade.
