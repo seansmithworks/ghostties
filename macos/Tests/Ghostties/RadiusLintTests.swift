@@ -57,11 +57,11 @@ struct RadiusLintTests {
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         .appendingPathComponent("Sources/Features")
 
-    private static let number = try! NSRegularExpression(pattern: #"(?<![\w.])\d+(?:\.\d+)?(?![\w.])"#)
-    private static let radiusArgument = try! NSRegularExpression(
+    private static let number = NSRegularExpression.known(pattern: #"(?<![\w.])\d+(?:\.\d+)?(?![\w.])"#)
+    private static let radiusArgument = NSRegularExpression.known(
         pattern: #"\bcornerRadius:|\.cornerRadius\(|\.cornerRadius\s*=|\b(?:topLeading|topTrailing|bottomLeading|bottomTrailing)Radius:|\b[xy]Radius:"#
     )
-    private static let radiusConstant = try! NSRegularExpression(
+    private static let radiusConstant = NSRegularExpression.known(
         pattern: #"\b(?:let|var)\s+(\w*[Rr]adius\w*)\s*(?::\s*(?:CGFloat|Double|Float|Int)\s*)?=\s*(\d+(?:\.\d+)?)\s*$"#,
         options: [.anchorsMatchLines]
     )

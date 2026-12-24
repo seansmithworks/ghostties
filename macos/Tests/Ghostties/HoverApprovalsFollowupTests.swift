@@ -1,6 +1,5 @@
 import XCTest
 import SwiftUI
-import Vision
 import GhosttiesCore
 @testable import Ghostty
 
@@ -118,26 +117,6 @@ final class HoverApprovalsFollowupTests: PrivateDefaultsTestCase {
         return rep
     }
 
-    /// Lower-cased text Vision reads in `rep`, upscaled 3x first.
-    private func text(in rep: NSBitmapImageRep?) -> String {
-        guard let cg = rep?.cgImage else { return "" }
-        let scale = 3
-        let w = cg.width * scale, h = cg.height * scale
-        guard let ctx = CGContext(
-            data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
-            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-        ) else { return "" }
-        ctx.interpolationQuality = .high
-        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
-        guard let big = ctx.makeImage() else { return "" }
-        let request = VNRecognizeTextRequest()
-        request.recognitionLevel = .accurate
-        request.usesLanguageCorrection = false
-        try? VNImageRequestHandler(cgImage: big, options: [:]).perform([request])
-        let lines = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
-        return lines.joined(separator: "\n").lowercased()
-    }
-
     /// The list's laid-out height.
     private func height<V: View>(_ view: V) -> CGFloat {
         let hosting = NSHostingView(rootView: view.frame(width: 320))
@@ -149,7 +128,7 @@ final class HoverApprovalsFollowupTests: PrivateDefaultsTestCase {
 
     func testPinnedAndFlatNeedsYouRowsShowQuestionAndActionLine() {
         for placement in Placement.allCases {
-            let shown = text(in: render(list([.bash, .ask, .working], placement), size: CGSize(width: 320, height: 480)))
+            let shown = readText(in: render(list([.bash, .ask, .working], placement), size: CGSize(width: 320, height: 480)))
             XCTAssertTrue(shown.contains("deploy preview") && shown.contains("auth refactor"),
                           "\(placement): control, the rows render; list shows \(shown.debugDescription)")
             XCTAssertTrue(shown.contains("run npm test?"), "\(placement): bounded row's subtitle is its question; list shows \(shown.debugDescription)")
@@ -162,7 +141,7 @@ final class HoverApprovalsFollowupTests: PrivateDefaultsTestCase {
     func testPinnedAndFlatBoundedRowsShowApproveDenyWithFlagOn() {
         defaults.set(true, forKey: ApprovalFlag.defaultsKey)
         for placement in Placement.allCases {
-            let shown = text(in: render(list([.bash], placement), size: CGSize(width: 320, height: 320)))
+            let shown = readText(in: render(list([.bash], placement), size: CGSize(width: 320, height: 320)))
             XCTAssertTrue(shown.contains("approve") && shown.contains("deny"),
                           "\(placement): flag on, the bounded row shows inline Approve and Deny; list shows \(shown.debugDescription)")
         }

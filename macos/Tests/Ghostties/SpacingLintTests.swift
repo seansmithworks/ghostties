@@ -46,13 +46,13 @@ struct SpacingLintTests {
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         .appendingPathComponent("Sources/Features/Ghostties")
 
-    private static let number = try! NSRegularExpression(pattern: #"(?<![\w.])\d+(?:\.\d+)?(?![\w.])"#)
-    private static let spacingCall = try! NSRegularExpression(pattern: #"\.padding\(|\.offset\(|\bspacing:|\bSpacer\(\s*minLength:|\bN?S?EdgeInsets\("#)
-    private static let frameCall = try! NSRegularExpression(pattern: #"\.frame\("#)
-    private static let frameArg = try! NSRegularExpression(
+    private static let number = NSRegularExpression.known(pattern: #"(?<![\w.])\d+(?:\.\d+)?(?![\w.])"#)
+    private static let spacingCall = NSRegularExpression.known(pattern: #"\.padding\(|\.offset\(|\bspacing:|\bSpacer\(\s*minLength:|\bN?S?EdgeInsets\("#)
+    private static let frameCall = NSRegularExpression.known(pattern: #"\.frame\("#)
+    private static let frameArg = NSRegularExpression.known(
         pattern: #"\b(?:width|height|minWidth|maxWidth|idealWidth|minHeight|maxHeight|idealHeight):\s*(\d+(?:\.\d+)?)\s*(?=[,)]|$)"#
     )
-    private static let spacingConstant = try! NSRegularExpression(
+    private static let spacingConstant = NSRegularExpression.known(
         pattern: #"\b(?:let|var)\s+(\w*(?:[Pp]adding|[Ii]nset|[Gg]ap|[Ss]pacing|[Mm]argin|[Gg]utter|[Cc]learance)\w*)\s*(?::\s*(?:CGFloat|Double|Float|Int)\s*)?=\s*(\d+(?:\.\d+)?)\s*$"#,
         options: [.anchorsMatchLines]
     )

@@ -39,7 +39,7 @@ struct FontSizeLintTests {
     /// `.system(size:`, `systemFont(ofSize:` and friends, SwiftUI's fixed
     /// text styles used as a font, and `.icon(` with an odd literal. `\s`
     /// spans newlines, so a call split across lines matches.
-    private static let pattern = try! NSRegularExpression(
+    private static let pattern = NSRegularExpression.known(
         pattern: #"\.system\(\s*size:|\bofSize:|\.icon\(\s*\d*[13579](?:\.0*)?\s*[,)]|\.font\(\s*\.(?:largeTitle|title|title2|title3|headline|subheadline|body|callout|footnote|caption|caption2)\b|\bFont\.(?:largeTitle|title|title2|title3|headline|subheadline|body|callout|footnote|caption|caption2)\b|\.preferredFont\(|NSFont\(name:"#
     )
 

@@ -210,7 +210,11 @@ final class SessionPopoverTests: XCTestCase {
     // MARK: - "What's happening" summary (invented text only)
 
     private func hookPayload(_ json: String) -> ClaudeHookPayload {
-        try! JSONDecoder().decode(ClaudeHookPayload.self, from: Data(json.utf8))
+        do {
+            return try JSONDecoder().decode(ClaudeHookPayload.self, from: Data(json.utf8))
+        } catch {
+            preconditionFailure("bad fixture JSON: \(error)")
+        }
     }
 
     private let promptEvent = #"{"hook_event_name":"UserPromptSubmit","session_id":"c-1","prompt":"fix  the flaky\n  router tests"}"#

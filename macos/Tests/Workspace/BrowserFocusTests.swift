@@ -95,7 +95,10 @@ final class BrowserFocusTests: XCTestCase {
     }
 
     private func view(_ manager: BrowserTabManager, _ index: Int) -> CEFBrowserView {
-        manager.browserViews[manager.tabs[index].id] as! CEFBrowserView
+        guard let view = manager.browserViews[manager.tabs[index].id] as? CEFBrowserView else {
+            preconditionFailure("tab \(index) has no CEFBrowserView")
+        }
+        return view
     }
 
     /// Waits for `view`'s page to exist and finish loading, then a beat more

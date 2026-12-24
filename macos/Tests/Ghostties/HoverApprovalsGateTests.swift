@@ -1,6 +1,5 @@
 import XCTest
 import SwiftUI
-import Vision
 import GhosttiesCore
 @testable import Ghostty
 
@@ -87,27 +86,6 @@ final class HoverApprovalsGateTests: PrivateDefaultsTestCase {
         return rep
     }
 
-    /// Lower-cased text Vision reads in `rep`, upscaled 3x first so 11pt type
-    /// survives a 1x headless backing store.
-    private func text(in rep: NSBitmapImageRep?) -> String {
-        guard let cg = rep?.cgImage else { return "" }
-        let scale = 3
-        let w = cg.width * scale, h = cg.height * scale
-        guard let ctx = CGContext(
-            data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
-            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-        ) else { return "" }
-        ctx.interpolationQuality = .high
-        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
-        guard let big = ctx.makeImage() else { return "" }
-        let request = VNRecognizeTextRequest()
-        request.recognitionLevel = .accurate
-        request.usesLanguageCorrection = false
-        try? VNImageRequestHandler(cgImage: big, options: [:]).perform([request])
-        let lines = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
-        return lines.joined(separator: "\n").lowercased()
-    }
-
     // MARK: - Hover card
 
     private struct CardFixture {
@@ -136,7 +114,7 @@ final class HoverApprovalsGateTests: PrivateDefaultsTestCase {
             SessionPopoverCard(model: card.model, onHover: { _ in }),
             size: CGSize(width: SessionPopoverLayout.width + 2 * SessionPopoverLayout.shadowInset, height: 320)
         )
-        return (text(in: rep), card.model.content != nil)
+        return (readText(in: rep), card.model.content != nil)
     }
 
     /// Control: the reader sees text on today's card and today's row. Green on
@@ -231,7 +209,7 @@ final class HoverApprovalsGateTests: PrivateDefaultsTestCase {
             .environmentObject(store)
             .environmentObject(coordinator)
             .environmentObject(SidebarWidthModel(width: width))
-        return text(in: render(list, size: CGSize(width: width, height: 420)))
+        return readText(in: render(list, size: CGSize(width: width, height: 420)))
     }
 
     // (d) "N need you" counts genuine attention only; idle_prompt never counts.

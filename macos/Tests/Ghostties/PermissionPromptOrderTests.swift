@@ -1,7 +1,6 @@
 import XCTest
 import Combine
 import SwiftUI
-import Vision
 import GhosttiesCore
 @testable import Ghostty
 
@@ -170,27 +169,13 @@ final class PermissionPromptOrderTests: XCTestCase {
             window.orderFrontRegardless()
         }
 
-        /// Lower-cased text Vision reads off the window, upscaled 3x first.
+        /// The text in the window (`readText`).
         @MainActor func text() -> String {
             hosting.layoutSubtreeIfNeeded()
             RunLoop.main.run(until: Date().addingTimeInterval(0.3))
-            guard let rep = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) else { return "" }
-            hosting.cacheDisplay(in: hosting.bounds, to: rep)
-            guard let cg = rep.cgImage else { return "" }
-            let w = cg.width * 3, h = cg.height * 3
-            guard let ctx = CGContext(
-                data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
-                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-            ) else { return "" }
-            ctx.interpolationQuality = .high
-            ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
-            guard let big = ctx.makeImage() else { return "" }
-            let request = VNRecognizeTextRequest()
-            request.recognitionLevel = .accurate
-            request.usesLanguageCorrection = false
-            try? VNImageRequestHandler(cgImage: big, options: [:]).perform([request])
-            return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
-                .joined(separator: "\n").lowercased()
+            let rep = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds)
+            if let rep { hosting.cacheDisplay(in: hosting.bounds, to: rep) }
+            return readText(in: rep)
         }
     }
 
