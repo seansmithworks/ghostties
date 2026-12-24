@@ -2014,6 +2014,9 @@ final class SessionCoordinator: ObservableObject {
         }
     }
 
+    /// Whether the terminal on screen belongs to a thread.
+    var isShowingThread: Bool { shownTerminalId != nil }
+
     /// The window's last pane is gone. Not every way of closing one posts a
     /// close notification (a confirmed close, AppleScript, Shortcuts), so the
     /// shown thread ends on the empty tree itself, before anything else can

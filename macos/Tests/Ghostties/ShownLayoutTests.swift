@@ -426,6 +426,19 @@ final class ShownLayoutTests: XCTestCase {
         XCTAssertEqual(ids(Array(second.surfaceTree)), ids([destination]))
     }
 
+    func testAPaneDraggedOutToItsOwnWindowCanBeDraggedBack() throws {
+        try makeWindow()
+        let pane = try split(threadPane)
+        NotificationCenter.default.post(name: .ghosttySurfaceDragEndedNoTarget, object: pane)
+        let moved = try XCTUnwrap(TerminalController.all.first { $0 !== controller && $0.surfaceTree.contains(pane) })
+        tearDownWindow(try XCTUnwrap(moved.window))
+        XCTAssertEqual(onScreen, ids([threadPane]))
+
+        controller.performSplitAction(.drop(.init(payload: pane, destination: threadPane, zone: .right)))
+
+        assertThreadIntact(pane)
+    }
+
     /// Stop while the command is still being found: no terminal opens.
     func testStoppingALaunchingThreadCallsItOff() async throws {
         try makeWindow()
