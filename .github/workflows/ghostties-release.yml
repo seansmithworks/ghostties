@@ -4,7 +4,7 @@
 # Triggered by version tags (e.g. v0.6.1). Releases are plain 0.x.y; a
 # "-beta" tag still works (it is published as a GitHub prerelease).
 #
-# Key differences from upstream release-tag.yml:
+# Key differences from upstream Ghostty's release workflow:
 #   - Builds GhosttyKit.xcframework from source via Zig (gitignored — not committed)
 #   - Uses standard macos-latest runners instead of Namespace Labs runners
 #   - Uploads to GitHub Releases instead of Cloudflare R2
