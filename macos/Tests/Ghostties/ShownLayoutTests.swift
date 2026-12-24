@@ -331,14 +331,20 @@ final class ShownLayoutTests: XCTestCase {
     }
 
     /// Cmd+Z until there is nothing left; the screen never changes.
+    ///
+    /// A switch or close that registers nothing is never wrapped in `event`:
+    /// the app opens a group only on registering, and dropping a window's
+    /// entries inside one leaves the stack stuck.
     private func assertUndoLeaves(
         _ views: [Ghostty.SurfaceView], _ undo: UndoManager,
         file: StaticString = #filePath, line: UInt = #line
     ) {
-        while undo.canUndo {
+        // Bounded: a stuck stack must fail, not hang.
+        for _ in 0..<10 where undo.canUndo {
             undo.undo()
             XCTAssertEqual(onScreen, ids(views), "Cmd+Z moved another thread's panes here", file: file, line: line)
         }
+        XCTAssertFalse(undo.canUndo, "Cmd+Z never runs out", file: file, line: line)
     }
 
     func testUndoAfterSwitchingFromABrowserNeverCrossesThreads() throws {
@@ -371,7 +377,7 @@ final class ShownLayoutTests: XCTestCase {
         try makeWindow()
         let undo = try startUndoHistory()
         _ = try event(undo) { try split(threadPane) }
-        event(undo) { coordinator.closeSession(id: thread.id) }
+        coordinator.closeSession(id: thread.id)
 
         assertUndoLeaves([otherPane], undo)
 
@@ -385,7 +391,10 @@ final class ShownLayoutTests: XCTestCase {
         try makeWindow()
         coordinator.closeSession(id: other.id)
         let undo = try startUndoHistory()
-        event(undo) { controller.closeSurface(threadPane, withConfirmation: false) }
+        let pane = try event(undo) { try split(threadPane) }
+        event(undo) { controller.closeSurface(pane, withConfirmation: false) }
+        // No event group: the last pane registers nothing.
+        controller.closeSurface(threadPane, withConfirmation: false)
         await closeHandled()
 
         assertUndoLeaves([], undo)
@@ -444,7 +453,7 @@ final class ShownLayoutTests: XCTestCase {
         try makeWindow()
         let undo = try startUndoHistory()
         let pane = try event(undo) { try split(threadPane) }
-        event(undo) { coordinator.focusSession(id: other.id) }
+        coordinator.focusSession(id: other.id)
 
         assertUndoLeaves([otherPane], undo)
 

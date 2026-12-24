@@ -1920,7 +1920,7 @@ final class SessionCoordinator: ObservableObject {
         terminalSurfacesEnded(
             sessionId: sessionId,
             status: surface.processExited ? exitedStatus(of: surface) : .killed)
-        // Cmd+Z would bring the pane back with no thread to belong to.
+        // Cmd+Z would bring an earlier pane back with no thread to belong to.
         if let controller = terminalController {
             controller.undoManager?.removeAllActions(withTarget: controller)
         }
