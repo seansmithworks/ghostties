@@ -831,21 +831,33 @@ class BaseTerminalController: NSWindowController,
         // Create a new tree with the dragged surface and open a new window
         let newTree = SplitTree<Ghostty.SurfaceView>(view: target)
 
-        // Treat our undo below as a full group.
-        undoManager?.beginUndoGrouping()
-        undoManager?.setActionName("Move Split")
-        defer {
-            undoManager?.endUndoGrouping()
+        moveAcrossWindows(with: []) {
+            replaceSurfaceTree(removedTree, moveFocusFrom: oldFocusedSurface)
+            _ = TerminalController.newWindow(
+                ghostty,
+                tree: newTree,
+                position: notification.userInfo?[Notification.Name.ghosttySurfaceDragEndedNoTargetPointKey] as? NSPoint,
+                confirmUndo: false,
+                inheritBackgroundOpacity: isBackgroundOpaque)
         }
-
-        replaceSurfaceTree(removedTree, moveFocusFrom: oldFocusedSurface)
-        _ = TerminalController.newWindow(
-            ghostty,
-            tree: newTree,
-            position: notification.userInfo?[Notification.Name.ghosttySurfaceDragEndedNoTargetPointKey] as? NSPoint,
-            confirmUndo: false,
-            inheritBackgroundOpacity: isBackgroundOpaque)
     }
+
+    // MARK: - Ghostties fork fence (moves between windows)
+
+    /// A move between windows is not undoable. All windows share one undo
+    /// manager and a window drops its own entries when it changes thread,
+    /// which left half of a move, and Cmd+Z then ended the moved pane. The
+    /// windows' older entries list their old panes, so those go too.
+    private func moveAcrossWindows(with other: [BaseTerminalController], _ move: () -> Void) {
+        undoManager?.disableUndoRegistration()
+        move()
+        undoManager?.enableUndoRegistration()
+        for controller in other + [self] {
+            undoManager?.removeAllActions(withTarget: controller)
+        }
+    }
+
+    // MARK: - End Ghostties fork fence (moves between windows)
 
     // MARK: Local Events
 
@@ -1030,21 +1042,16 @@ class BaseTerminalController: NSWindowController,
             return
         }
 
-        // Treat our undo below as a full group.
-        undoManager?.beginUndoGrouping()
-        undoManager?.setActionName("Move Split")
-        defer {
-            undoManager?.endUndoGrouping()
+        moveAcrossWindows(with: [sourceController]) {
+            // Remove the node from the source.
+            sourceController.removeSurfaceNode(sourceNode)
+
+            // Add in the surface to our tree
+            replaceSurfaceTree(
+                newTree,
+                moveFocusTo: source,
+                moveFocusFrom: focusedSurface)
         }
-
-        // Remove the node from the source.
-        sourceController.removeSurfaceNode(sourceNode)
-
-        // Add in the surface to our tree
-        replaceSurfaceTree(
-            newTree,
-            moveFocusTo: source,
-            moveFocusFrom: focusedSurface)
     }
 
     func performAction(_ action: String, on surfaceView: Ghostty.SurfaceView) {

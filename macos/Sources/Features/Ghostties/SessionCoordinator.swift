@@ -13,8 +13,8 @@ import OSLog
 /// their processes running — the coordinator holds strong references to their trees.
 ///
 /// When the user creates splits via Ghostty shortcuts (Cmd+D), those splits live in
-/// the controller's `surfaceTree`. Before switching sessions, we snapshot the current
-/// tree back into `sessionTrees` so splits are preserved across switches.
+/// the controller's `surfaceTree`. Before the terminal area is replaced, `showSession`
+/// saves that tree back under `shownTerminalId` so splits are preserved across switches.
 ///
 /// Each window gets its own coordinator instance, injected via `.environmentObject()`.
 /// The coordinator discovers its window controller lazily through the view hierarchy.
@@ -135,9 +135,15 @@ final class SessionCoordinator: ObservableObject {
 
     /// Maps session IDs to their full split trees. Trees are kept alive here even
     /// when not displayed — this preserves both the surfaces and any user-created
-    /// splits. The active session's tree may be stale (the controller owns the
-    /// live version); call `snapshotActiveTree()` to sync before reading.
+    /// splits. The shown session's tree may be stale (the controller owns the
+    /// live version); call `snapshotShownTree()` to sync before reading.
     private(set) var sessionTrees: [UUID: SplitTree<Ghostty.SurfaceView>] = [:]
+
+    /// The terminal session whose layout is in the terminal area. Not always
+    /// `activeSessionId`: a browser can be the selection while a terminal
+    /// stays on screen beside or under it, and can still be split. Set by
+    /// `showSession`; dropped when that session closes or gets a new tree.
+    private var shownTerminalId: UUID?
 
     /// Browser tab managers for browser-kind sessions. A session is either in
     /// sessionTrees (terminal) OR browserManagers (browser), never both.
@@ -474,9 +480,9 @@ final class SessionCoordinator: ObservableObject {
         let newView = Ghostty.SurfaceView(ghosttyApp, baseConfig: config)
         let newTree = SplitTree(view: newView)
 
-        // Snapshot the outgoing session's tree (captures any user-created splits).
-        if takesFocus { snapshotActiveTree() }
-
+        // A new tree for the session on screen: what is on screen is no
+        // longer its layout.
+        forgetShownTerminal(session.id)
         sessionTrees[session.id] = newTree
         sessionIdsStartedThisLaunch.insert(session.id)
         setStatus(.running, for: session.id)
@@ -516,7 +522,7 @@ final class SessionCoordinator: ObservableObject {
         // stay where they are.
         if takesFocus {
             syncBrowserPanelToActiveSession()
-            showSession(newTree, focusView: newView)
+            showSession(session.id)
         }
 
         // Sidebar smart-sections (plan unit 4): session creation / relaunch is a
@@ -695,7 +701,6 @@ final class SessionCoordinator: ObservableObject {
         browserBridges[session.id] = bridge
 
         if activate {
-            snapshotActiveTree()
             noteTerminalBehindBrowser()
         }
 
@@ -1161,7 +1166,6 @@ final class SessionCoordinator: ObservableObject {
         // Browser session path.
         if let manager = browserManagers[id] {
             isHistoryPresented = false
-            snapshotActiveTree()
             noteTerminalBehindBrowser()
             activeSessionId = id
             let record = sessionStore.sessions.first { $0.id == id }
@@ -1178,16 +1182,13 @@ final class SessionCoordinator: ObservableObject {
             return
         }
 
-        guard let tree = sessionTrees[id] else { return }
+        guard sessionTrees[id] != nil else { return }
 
         isHistoryPresented = false
 
-        // Snapshot the outgoing session's tree first.
-        snapshotActiveTree()
-
         activeSessionId = id
         syncBrowserPanelToActiveSession()
-        showSession(tree, focusView: tree.first)
+        showSession(id)
 
         // Record this session as the last active one for its project.
         if let session = sessionStore.sessions.first(where: { $0.id == id }) {
@@ -1421,13 +1422,13 @@ final class SessionCoordinator: ObservableObject {
         !isSplit(session: id)
     }
 
-    /// The session's current tree. `sessionTrees` is stale for the ACTIVE
+    /// The session's current tree. `sessionTrees` is stale for the SHOWN
     /// session (the controller owns its live tree and splits made there are
-    /// copied back only on a switch), so the active one reads the controller.
+    /// copied back only on a switch), so the shown one reads the controller.
     /// Every approvals read goes through here: one source.
     private func liveTree(for id: UUID) -> SplitTree<Ghostty.SurfaceView>? {
         guard let stored = sessionTrees[id] else { return nil }
-        guard id == activeSessionId else { return stored }
+        guard id == shownTerminalId else { return stored }
 #if DEBUG
         if let liveActiveTreeForTesting { return liveActiveTreeForTesting }
 #endif
@@ -1500,9 +1501,13 @@ final class SessionCoordinator: ObservableObject {
             return
         }
 
+        // So panes split since this session was shown are closed with it.
+        snapshotShownTree()
+
         guard let tree = sessionTrees[id] else { return }
 
         // Remove from our tracking first, then close surfaces via the controller.
+        forgetShownTerminal(id)
         sessionTrees.removeValue(forKey: id)
         outputSubscriptions.removeValue(forKey: id)
         cancelTerminalSync(for: id)
@@ -1622,6 +1627,7 @@ final class SessionCoordinator: ObservableObject {
     /// Clean up runtime state for a session (after removing from the store).
     func clearRuntime(id: UUID) {
         sessionPopover.model.forget(id)
+        forgetShownTerminal(id)
         sessionTrees.removeValue(forKey: id)
         browserManagers.removeValue(forKey: id)
         browserBridges.removeValue(forKey: id)
@@ -1644,42 +1650,60 @@ final class SessionCoordinator: ObservableObject {
         containerView?.window?.windowController as? BaseTerminalController
     }
 
-    /// Snapshot the active session's current tree from the controller.
+    /// Save the on-screen tree under the session it belongs to.
     ///
     /// The controller owns the live tree (including any splits the user created
-    /// via Ghostty shortcuts). We must capture it before every switch so that
-    /// returning to this session restores the user's split layout.
-    private func snapshotActiveTree() {
-        guard let currentId = activeSessionId,
+    /// via Ghostty shortcuts), whatever is selected in the sidebar.
+    private func snapshotShownTree() {
+        guard let shownId = shownTerminalId,
               let controller = terminalController,
-              sessionTrees[currentId] != nil else { return }
-        sessionTrees[currentId] = controller.surfaceTree
+              sessionTrees[shownId] != nil else { return }
+        sessionTrees[shownId] = controller.surfaceTree
     }
 
-    /// Replace the terminal area with a session's full split tree.
-    ///
-    /// Uses `replaceSurfaceTree` (the canonical safe setter) instead of direct
-    /// `surfaceTree` assignment to avoid bypassing undo registration.
-    /// We pass `undoAction: nil` because session switching is a sidebar navigation
-    /// action, not an undoable edit.
-    private func showSession(_ tree: SplitTree<Ghostty.SurfaceView>, focusView: Ghostty.SurfaceView?) {
-        guard let controller = terminalController else { return }
-        let oldFocused = controller.focusedSurface
+    /// Call when `id` loses its tree or is given a new one.
+    private func forgetShownTerminal(_ id: UUID) {
+        if shownTerminalId == id { shownTerminalId = nil }
+    }
 
+    /// Replace the terminal area with a session's full split tree, saving the
+    /// outgoing one first. The only place a stored tree goes on screen, and it
+    /// reads the store after saving: `id` may be the session already shown.
+    ///
+    /// A switch is navigation, not an edit, and an undo entry holds a bare tree
+    /// with no record of its session: Cmd+Z would put it on screen under
+    /// whichever session is shown by then. `replaceSurfaceTree` registers one
+    /// even without an `undoAction`, so registration is off for the switch, and
+    /// changing sessions drops the entries made in the outgoing one (splits,
+    /// pane closes). Those target the controller; reopening a closed window or
+    /// tab targets `ghostty` and is kept.
+    private func showSession(_ id: UUID) {
+        guard let controller = terminalController else { return }
+        snapshotShownTree()
+        guard let tree = sessionTrees[id] else { return }
+        let oldFocused = controller.focusedSurface
+        let undoManager = controller.undoManager
+
+        undoManager?.disableUndoRegistration()
         controller.replaceSurfaceTree(
             tree,
-            moveFocusTo: focusView,
+            moveFocusTo: tree.first,
             moveFocusFrom: oldFocused
         )
+        undoManager?.enableUndoRegistration()
+        if id != shownTerminalId {
+            undoManager?.removeAllActions(withTarget: controller)
+        }
+        shownTerminalId = id
     }
 
     /// Switch to the next available running session, or show nothing.
     private func switchToNextSession() {
         // Try terminal sessions first.
-        if let (nextId, nextTree) = sessionTrees.first(where: { statuses[$0.key] == .running }) {
+        if let (nextId, _) = sessionTrees.first(where: { statuses[$0.key] == .running }) {
             activeSessionId = nextId
             syncBrowserPanelToActiveSession()
-            showSession(nextTree, focusView: nextTree.first)
+            showSession(nextId)
             return
         }
         // Try browser sessions.
@@ -1729,8 +1753,8 @@ final class SessionCoordinator: ObservableObject {
         }
         activeSessionId = nextId
         syncBrowserPanelToActiveSession()
-        if let nextTree = sessionTrees[nextId] {
-            showSession(nextTree, focusView: nextTree.first)
+        if sessionTrees[nextId] != nil {
+            showSession(nextId)
         }
     }
 
@@ -1847,22 +1871,12 @@ final class SessionCoordinator: ObservableObject {
 
         let processAlive = notification.userInfo?["process_alive"] as? Bool ?? false
 
-        // Resolve the exit status using cached exit codes from COMMAND_FINISHED.
-        let exitStatus: SessionStatus = {
-            if processAlive { return .killed }
-            let exitCode = pendingExitCodes.removeValue(forKey: closedSurface.id)
-            switch exitCode {
-            case .none:        return .exited      // No shell integration — fallback
-            case .some(-1):    return .exited      // Shell integration present but no exit code reported
-            case .some(0):     return .completed
-            case .some(let c): return .error(exitCode: c)
-            }
-        }()
+        let exitStatus: SessionStatus = processAlive ? .killed : exitedStatus(of: closedSurface)
 
-        // For the active session, read the live tree from the controller (which
+        // For the shown session, read the live tree from the controller (which
         // BaseTerminalController has already updated to remove the closed surface).
         // For background sessions, remove the surface from our stored tree.
-        if sessionId == activeSessionId {
+        if sessionId == shownTerminalId {
             if let controller = terminalController {
                 let liveTree = controller.surfaceTree
                 if liveTree.isEmpty {
@@ -1885,10 +1899,38 @@ final class SessionCoordinator: ObservableObject {
         }
     }
 
+    /// Status of a surface whose process is over, from the exit code cached
+    /// at COMMAND_FINISHED.
+    private func exitedStatus(of surface: Ghostty.SurfaceView) -> SessionStatus {
+        switch pendingExitCodes.removeValue(forKey: surface.id) {
+        case .none:        return .exited      // No shell integration — fallback
+        case .some(-1):    return .exited      // Shell integration present but no exit code reported
+        case .some(0):     return .completed
+        case .some(let c): return .error(exitCode: c)
+        }
+    }
+
+    /// The window's last pane is gone. Not every way of closing one posts a
+    /// close notification (a confirmed close, AppleScript, Shortcuts), so the
+    /// shown thread ends on the empty tree itself, before anything else can
+    /// take the screen.
+    func shownTerminalEmptied(_ closed: SplitTree<Ghostty.SurfaceView>) {
+        // Nil when the thread was closed or relaunched: already dealt with.
+        guard let sessionId = shownTerminalId, let surface = closed.first else { return }
+        terminalSurfacesEnded(
+            sessionId: sessionId,
+            status: surface.processExited ? exitedStatus(of: surface) : .killed)
+        // Cmd+Z would bring an earlier pane back with no thread to belong to.
+        if let controller = terminalController {
+            controller.undoManager?.removeAllActions(withTarget: controller)
+        }
+    }
+
     /// The last surface of a terminal session is gone (shell exit or surface
     /// close): drop its runtime state, close its paired browser, and move on
     /// when it was the active session.
     func terminalSurfacesEnded(sessionId: UUID, status: SessionStatus) {
+        forgetShownTerminal(sessionId)
         sessionTrees.removeValue(forKey: sessionId)
         outputSubscriptions.removeValue(forKey: sessionId)
         cancelTerminalSync(for: sessionId)
@@ -2127,19 +2169,15 @@ final class SessionCoordinator: ObservableObject {
 
     /// Find which session owns a given surface by searching all stored trees.
     private func sessionId(for surface: Ghostty.SurfaceView) -> UUID? {
-        // Check the active session's live tree first (from the controller).
-        if let activeId = activeSessionId,
+        // Check the shown session's live tree first (from the controller).
+        if let shownId = shownTerminalId,
            let controller = terminalController,
            controller.surfaceTree.contains(where: { $0 === surface }) {
-            return activeId
+            return shownId
         }
-        // Check stored trees for background sessions.
-        for (id, tree) in sessionTrees where id != activeSessionId {
-            if tree.contains(where: { $0 === surface }) {
-                return id
-            }
-        }
-        return nil
+        // Check stored trees: background sessions, and the shown one for a
+        // surface the controller has already removed.
+        return sessionTrees.first { entry in entry.value.contains { $0 === surface } }?.key
     }
 
     // MARK: - Activity Tracking
@@ -2727,6 +2765,8 @@ final class SessionCoordinator: ObservableObject {
     /// without `focusSession`'s surface swap or `WorkspaceStore.shared`).
     func setActiveSessionIdForTesting(_ id: UUID?) {
         activeSessionId = id
+        // A selected terminal is the one on screen.
+        if let id, sessionTrees[id] != nil { shownTerminalId = id }
     }
 
     /// Test-only seam for exercising the `nameSyncSubscriptions` teardown

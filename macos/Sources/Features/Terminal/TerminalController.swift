@@ -196,8 +196,18 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
         // This makes it so that undo is handled properly. However, if a workspace
         // sidebar is present, allow the empty tree — the sidebar is still usable.
         if newTree.isEmpty {
-            if window?.contentView is WorkspaceViewContainer {
+            if let container = window?.contentView as? WorkspaceViewContainer {
+                let closed = surfaceTree
+                // No undo for the last pane: it would come back with no
+                // thread. Removing the entry afterwards is not enough, as
+                // removing by target while its group is open leaves a Cmd+Z
+                // that does nothing and never runs out.
+                undoManager?.disableUndoRegistration()
                 super.replaceSurfaceTree(newTree, moveFocusTo: newView, moveFocusFrom: oldView, undoAction: undoAction)
+                undoManager?.enableUndoRegistration()
+                // Pane removals come through here. Window teardown assigns
+                // `surfaceTree` directly, and must not end a thread.
+                container.shownTerminalEmptied(closed)
                 return
             }
             closeTabImmediately()

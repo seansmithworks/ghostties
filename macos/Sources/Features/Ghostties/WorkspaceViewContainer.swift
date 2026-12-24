@@ -3825,6 +3825,11 @@ class WorkspaceViewContainer: NSView {
         focusShortcutTarget(target)
     }
 
+    /// The terminal area's last pane closed.
+    func shownTerminalEmptied(_ closed: SplitTree<Ghostty.SurfaceView>) {
+        coordinator.shownTerminalEmptied(closed)
+    }
+
     /// Cmd+W. See `handleSelectNextSession(_:)` for why it's handled here.
     /// A focused browser with more than one tab closes its selected tab, the
     /// way its close button does (`BrowserShortcut.closeTarget`).
