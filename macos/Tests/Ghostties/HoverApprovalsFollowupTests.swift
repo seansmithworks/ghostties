@@ -135,7 +135,7 @@ final class HoverApprovalsFollowupTests: PrivateDefaultsTestCase {
         request.usesLanguageCorrection = false
         try? VNImageRequestHandler(cgImage: big, options: [:]).perform([request])
         let lines = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
-        return lines.joined(separator: "\n").lowercased()
+        return lines.joined(separator: "\n").lowercased().withLatinLookalikes
     }
 
     /// The list's laid-out height.

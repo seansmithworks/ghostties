@@ -1255,80 +1255,84 @@ struct ComposerSingleLineStyleTests {
     /// original bug and fails the inset assertion (measured pre-fix: ~1.5pt
     /// of inset against a ~29.9pt expectation).
     @Test func singleLineFieldTextIsInsetFromTheCardsLeftEdge() {
-        let project = makeProject()
-        let workspaceStore = WorkspaceStore(testingProjects: [project], testingSessions: [])
-        let composerStore = makeComposerStore(project: project, workspaceStore: workspaceStore)
-        let suite = UserDefaults(suiteName: "ghostties.composerSingleLineInset.test.\(UUID().uuidString)")!
-        suite.set(ComposerSingleLineTreatment.material.rawValue, forKey: ComposerSingleLineTreatment.storageKey)
-        let view = paletteView(project: project, workspaceStore: workspaceStore, composerStore: composerStore, tuningDefaults: suite)
-        let size = NSSize(width: Self.derivedRenderCanvasWidth, height: 100)
+        // Light for the whole render: a Mac in Dark mode otherwise draws
+        // dark fill that the ink scan reads as text (see `renderPNG`).
+        NSAppearance(named: .aqua)!.performAsCurrentDrawingAppearance {
+            let project = makeProject()
+            let workspaceStore = WorkspaceStore(testingProjects: [project], testingSessions: [])
+            let composerStore = makeComposerStore(project: project, workspaceStore: workspaceStore)
+            let suite = UserDefaults(suiteName: "ghostties.composerSingleLineInset.test.\(UUID().uuidString)")!
+            suite.set(ComposerSingleLineTreatment.material.rawValue, forKey: ComposerSingleLineTreatment.storageKey)
+            let view = paletteView(project: project, workspaceStore: workspaceStore, composerStore: composerStore, tuningDefaults: suite)
+            let size = NSSize(width: Self.derivedRenderCanvasWidth, height: 100)
 
-        let window = NSWindow(
-            contentRect: NSRect(origin: .zero, size: size),
-            styleMask: [.borderless],
-            backing: .buffered,
-            defer: false
-        )
-        window.appearance = NSAppearance(named: .aqua)
-        window.isOpaque = false
-        window.backgroundColor = .clear
-        let hosting = NSHostingView(rootView: view.frame(width: size.width, height: size.height))
-        hosting.frame = NSRect(origin: .zero, size: size)
-        window.contentView = hosting
-        window.orderFrontRegardless()
-        hosting.layoutSubtreeIfNeeded()
-        defer { window.orderOut(nil) }
+            let window = NSWindow(
+                contentRect: NSRect(origin: .zero, size: size),
+                styleMask: [.borderless],
+                backing: .buffered,
+                defer: false
+            )
+            window.appearance = NSAppearance(named: .aqua)
+            window.isOpaque = false
+            window.backgroundColor = .clear
+            let hosting = NSHostingView(rootView: view.frame(width: size.width, height: size.height))
+            hosting.frame = NSRect(origin: .zero, size: size)
+            window.contentView = hosting
+            window.orderFrontRegardless()
+            hosting.layoutSubtreeIfNeeded()
+            defer { window.orderOut(nil) }
 
-        composerStore.noteSearchTextEditedByTyping()
-        composerStore.searchText = "hello"
-        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
-        hosting.layoutSubtreeIfNeeded()
-        hosting.layoutSubtreeIfNeeded()
+            composerStore.noteSearchTextEditedByTyping()
+            composerStore.searchText = "hello"
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+            hosting.layoutSubtreeIfNeeded()
+            hosting.layoutSubtreeIfNeeded()
 
-        guard let rep = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) else {
-            Issue.record("failed to render the single-line inset fixture")
-            return
+            guard let rep = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) else {
+                Issue.record("failed to render the single-line inset fixture")
+                return
+            }
+            hosting.cacheDisplay(in: hosting.bounds, to: rep)
+            guard let png = rep.representation(using: .png, properties: [:]) else {
+                Issue.record("failed to encode the single-line inset fixture")
+                return
+            }
+            writeScratchPNG(png, filename: "single-line-inset.png")
+
+            guard let dataRep = NSBitmapImageRep(data: png) else {
+                Issue.record("failed to decode the single-line inset fixture")
+                return
+            }
+            let scale = CGFloat(dataRep.pixelsWide) / size.width
+            let fullBand = 0..<dataRep.pixelsHigh
+            guard let horizontalExtent = opaqueHorizontalExtent(in: png, yRange: fullBand) else {
+                Issue.record("no opaque card content rendered")
+                return
+            }
+            let cardLeftPt = CGFloat(horizontalExtent.left) / scale
+            let cardWidthPt = CGFloat(horizontalExtent.right - horizontalExtent.left) / scale
+
+            guard let inkColumn = firstDarkInkColumn(in: png, xStart: horizontalExtent.left, yRange: fullBand) else {
+                Issue.record("no typed-text ink found in the single-line fixture")
+                return
+            }
+            let inkLeftPt = CGFloat(inkColumn) / scale
+            let measuredInset = inkLeftPt - cardLeftPt
+            let expectedPadding = ComposerSingleLineTuning.horizontalPadding(
+                fieldSize: ComposerSingleLineTuning.fieldSize(defaults: suite)
+            )
+
+            print("singleLineFieldTextIsInsetFromTheCardsLeftEdge: cardLeft=\(cardLeftPt)pt cardWidth=\(cardWidthPt)pt inkLeft=\(inkLeftPt)pt inset=\(measuredInset)pt expected>=\(expectedPadding - 2)pt")
+
+            #expect(
+                measuredInset >= expectedPadding - 2,
+                "expected the typed text to sit inside the card's own horizontal padding (\(expectedPadding)pt), measured \(measuredInset)pt"
+            )
+            #expect(
+                abs(cardWidthPt - ComposerSingleLineTuning.defaultWidth) < 3,
+                "expected the card to stay at its tuned width (\(ComposerSingleLineTuning.defaultWidth)pt), measured \(cardWidthPt)pt"
+            )
         }
-        hosting.cacheDisplay(in: hosting.bounds, to: rep)
-        guard let png = rep.representation(using: .png, properties: [:]) else {
-            Issue.record("failed to encode the single-line inset fixture")
-            return
-        }
-        writeScratchPNG(png, filename: "single-line-inset.png")
-
-        guard let dataRep = NSBitmapImageRep(data: png) else {
-            Issue.record("failed to decode the single-line inset fixture")
-            return
-        }
-        let scale = CGFloat(dataRep.pixelsWide) / size.width
-        let fullBand = 0..<dataRep.pixelsHigh
-        guard let horizontalExtent = opaqueHorizontalExtent(in: png, yRange: fullBand) else {
-            Issue.record("no opaque card content rendered")
-            return
-        }
-        let cardLeftPt = CGFloat(horizontalExtent.left) / scale
-        let cardWidthPt = CGFloat(horizontalExtent.right - horizontalExtent.left) / scale
-
-        guard let inkColumn = firstDarkInkColumn(in: png, xStart: horizontalExtent.left, yRange: fullBand) else {
-            Issue.record("no typed-text ink found in the single-line fixture")
-            return
-        }
-        let inkLeftPt = CGFloat(inkColumn) / scale
-        let measuredInset = inkLeftPt - cardLeftPt
-        let expectedPadding = ComposerSingleLineTuning.horizontalPadding(
-            fieldSize: ComposerSingleLineTuning.fieldSize(defaults: suite)
-        )
-
-        print("singleLineFieldTextIsInsetFromTheCardsLeftEdge: cardLeft=\(cardLeftPt)pt cardWidth=\(cardWidthPt)pt inkLeft=\(inkLeftPt)pt inset=\(measuredInset)pt expected>=\(expectedPadding - 2)pt")
-
-        #expect(
-            measuredInset >= expectedPadding - 2,
-            "expected the typed text to sit inside the card's own horizontal padding (\(expectedPadding)pt), measured \(measuredInset)pt"
-        )
-        #expect(
-            abs(cardWidthPt - ComposerSingleLineTuning.defaultWidth) < 3,
-            "expected the card to stay at its tuned width (\(ComposerSingleLineTuning.defaultWidth)pt), measured \(cardWidthPt)pt"
-        )
     }
 
     /// Companion to the inset test above: with real typed text AND the
@@ -1355,81 +1359,85 @@ struct ComposerSingleLineStyleTests {
     /// Red mutation: restoring the hardcoded `x: 20` offset fails this
     /// assertion.
     @Test func witnessGhostLeadingEdgeAlignsWithTypedTextLeadingEdge() {
-        let project = Project(name: "Demo", rootPath: "/tmp/composer-witness-alignment-\(UUID().uuidString)", ghostCharacter: .blinky)
-        let workspaceStore = WorkspaceStore(testingProjects: [project], testingSessions: [])
-        let composerStore = makeComposerStore(project: project, workspaceStore: workspaceStore)
-        let suite = UserDefaults(suiteName: "ghostties.composerWitnessAlignment.test.\(UUID().uuidString)")!
-        suite.set(ComposerSingleLineTreatment.material.rawValue, forKey: ComposerSingleLineTreatment.storageKey)
-        suite.set(true, forKey: ComposerWitnessSetting.storageKey)
-        let view = paletteView(project: project, workspaceStore: workspaceStore, composerStore: composerStore, tuningDefaults: suite)
-        let size = NSSize(width: Self.derivedRenderCanvasWidth, height: 140)
+        // Light for the whole render: a Mac in Dark mode otherwise draws
+        // dark fill that the ink scan reads as text (see `renderPNG`).
+        NSAppearance(named: .aqua)!.performAsCurrentDrawingAppearance {
+            let project = Project(name: "Demo", rootPath: "/tmp/composer-witness-alignment-\(UUID().uuidString)", ghostCharacter: .blinky)
+            let workspaceStore = WorkspaceStore(testingProjects: [project], testingSessions: [])
+            let composerStore = makeComposerStore(project: project, workspaceStore: workspaceStore)
+            let suite = UserDefaults(suiteName: "ghostties.composerWitnessAlignment.test.\(UUID().uuidString)")!
+            suite.set(ComposerSingleLineTreatment.material.rawValue, forKey: ComposerSingleLineTreatment.storageKey)
+            suite.set(true, forKey: ComposerWitnessSetting.storageKey)
+            let view = paletteView(project: project, workspaceStore: workspaceStore, composerStore: composerStore, tuningDefaults: suite)
+            let size = NSSize(width: Self.derivedRenderCanvasWidth, height: 140)
 
-        let window = NSWindow(
-            contentRect: NSRect(origin: .zero, size: size),
-            styleMask: [.borderless],
-            backing: .buffered,
-            defer: false
-        )
-        window.appearance = NSAppearance(named: .aqua)
-        window.isOpaque = false
-        window.backgroundColor = .clear
-        let hosting = NSHostingView(rootView: view.frame(width: size.width, height: size.height))
-        hosting.frame = NSRect(origin: .zero, size: size)
-        window.contentView = hosting
-        window.orderFrontRegardless()
-        hosting.layoutSubtreeIfNeeded()
-        defer { window.orderOut(nil) }
+            let window = NSWindow(
+                contentRect: NSRect(origin: .zero, size: size),
+                styleMask: [.borderless],
+                backing: .buffered,
+                defer: false
+            )
+            window.appearance = NSAppearance(named: .aqua)
+            window.isOpaque = false
+            window.backgroundColor = .clear
+            let hosting = NSHostingView(rootView: view.frame(width: size.width, height: size.height))
+            hosting.frame = NSRect(origin: .zero, size: size)
+            window.contentView = hosting
+            window.orderFrontRegardless()
+            hosting.layoutSubtreeIfNeeded()
+            defer { window.orderOut(nil) }
 
-        composerStore.noteSearchTextEditedByTyping()
-        composerStore.searchText = "hello"
-        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
-        hosting.layoutSubtreeIfNeeded()
-        hosting.layoutSubtreeIfNeeded()
+            composerStore.noteSearchTextEditedByTyping()
+            composerStore.searchText = "hello"
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+            hosting.layoutSubtreeIfNeeded()
+            hosting.layoutSubtreeIfNeeded()
 
-        guard let rep = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) else {
-            Issue.record("failed to render the witness alignment fixture")
-            return
+            guard let rep = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) else {
+                Issue.record("failed to render the witness alignment fixture")
+                return
+            }
+            hosting.cacheDisplay(in: hosting.bounds, to: rep)
+            guard let png = rep.representation(using: .png, properties: [:]) else {
+                Issue.record("failed to encode the witness alignment fixture")
+                return
+            }
+            writeScratchPNG(png, filename: "witness-alignment.png")
+
+            guard let dataRep = NSBitmapImageRep(data: png) else {
+                Issue.record("failed to decode the witness alignment fixture")
+                return
+            }
+            let scale = CGFloat(dataRep.pixelsWide) / size.width
+            let fullBand = 0..<dataRep.pixelsHigh
+
+            guard let ghostColumn = leftmostFlickerRedColumn(in: png) else {
+                Issue.record("no Witness ghost pixels found")
+                return
+            }
+            guard let horizontalExtent = opaqueHorizontalExtent(in: png, yRange: fullBand) else {
+                Issue.record("no opaque card content rendered")
+                return
+            }
+            let ghostLeftPt = CGFloat(ghostColumn) / scale
+            let cardLeftPt = CGFloat(horizontalExtent.left) / scale
+            // The text FIELD's own frame origin — a known layout quantity, not
+            // a pixel-scanned ink column. Same constant `newStyleFieldRenderWidth`
+            // and the Witness's own `.offset(x:)` both use, so a correct
+            // alignment is provably a tautology in the production code; this
+            // assertion exists to catch a regression back to a hardcoded/wrong
+            // offset on the Witness side.
+            let textFrameLeftPt = cardLeftPt + ComposerSingleLineTuning.horizontalPadding(
+                fieldSize: ComposerSingleLineTuning.fieldSize(defaults: suite)
+            )
+
+            print("witnessGhostLeadingEdgeAlignsWithTypedTextLeadingEdge: ghostLeft=\(ghostLeftPt)pt textFrameLeft=\(textFrameLeftPt)pt")
+
+            #expect(
+                abs(ghostLeftPt - textFrameLeftPt) <= 2,
+                "expected the Witness ghost's leading edge to align with the text field's own frame origin, measured ghost=\(ghostLeftPt)pt textFrame=\(textFrameLeftPt)pt"
+            )
         }
-        hosting.cacheDisplay(in: hosting.bounds, to: rep)
-        guard let png = rep.representation(using: .png, properties: [:]) else {
-            Issue.record("failed to encode the witness alignment fixture")
-            return
-        }
-        writeScratchPNG(png, filename: "witness-alignment.png")
-
-        guard let dataRep = NSBitmapImageRep(data: png) else {
-            Issue.record("failed to decode the witness alignment fixture")
-            return
-        }
-        let scale = CGFloat(dataRep.pixelsWide) / size.width
-        let fullBand = 0..<dataRep.pixelsHigh
-
-        guard let ghostColumn = leftmostFlickerRedColumn(in: png) else {
-            Issue.record("no Witness ghost pixels found")
-            return
-        }
-        guard let horizontalExtent = opaqueHorizontalExtent(in: png, yRange: fullBand) else {
-            Issue.record("no opaque card content rendered")
-            return
-        }
-        let ghostLeftPt = CGFloat(ghostColumn) / scale
-        let cardLeftPt = CGFloat(horizontalExtent.left) / scale
-        // The text FIELD's own frame origin — a known layout quantity, not
-        // a pixel-scanned ink column. Same constant `newStyleFieldRenderWidth`
-        // and the Witness's own `.offset(x:)` both use, so a correct
-        // alignment is provably a tautology in the production code; this
-        // assertion exists to catch a regression back to a hardcoded/wrong
-        // offset on the Witness side.
-        let textFrameLeftPt = cardLeftPt + ComposerSingleLineTuning.horizontalPadding(
-            fieldSize: ComposerSingleLineTuning.fieldSize(defaults: suite)
-        )
-
-        print("witnessGhostLeadingEdgeAlignsWithTypedTextLeadingEdge: ghostLeft=\(ghostLeftPt)pt textFrameLeft=\(textFrameLeftPt)pt")
-
-        #expect(
-            abs(ghostLeftPt - textFrameLeftPt) <= 2,
-            "expected the Witness ghost's leading edge to align with the text field's own frame origin, measured ghost=\(ghostLeftPt)pt textFrame=\(textFrameLeftPt)pt"
-        )
     }
 
     // MARK: - Session-7: new single-line dials (corner radius, glass tint,

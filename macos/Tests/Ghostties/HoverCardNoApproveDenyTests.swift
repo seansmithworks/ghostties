@@ -53,7 +53,7 @@ final class HoverCardNoApproveDenyTests: PrivateDefaultsTestCase {
         request.recognitionLevel = .accurate
         request.usesLanguageCorrection = false
         try? VNImageRequestHandler(cgImage: big, options: [:]).perform([request])
-        return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n").lowercased()
+        return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n").lowercased().withLatinLookalikes
     }
 
     func testHoverCardNeverShowsApproveOrDeny() {
