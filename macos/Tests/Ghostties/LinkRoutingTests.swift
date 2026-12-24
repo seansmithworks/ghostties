@@ -216,6 +216,23 @@ final class LinkRoutingTests: XCTestCase {
         XCTAssertNil(route("docs/out.txt"))
     }
 
+    /// A hyperlink to a file elsewhere, shown as a name the thread's own
+    /// folder also has.
+    func testARefusedLinkNeverOpensAnotherFileOfTheSameName() throws {
+        write("report")
+        try FileManager.default.createDirectory(atPath: dir + "/other", withIntermediateDirectories: true)
+        write("other/report", Data([0x00, 0x01]))
+        func route(_ candidates: [String]) -> AgentBrowserTarget? {
+            LinkRouting.route(candidates: candidates, modifiers: .command, sessionId: thread,
+                              browserAvailable: true, pwd: dir)?.target
+        }
+
+        XCTAssertNil(route(["file://" + dir + "/other/report", "report"]))
+        // A link that names nothing here still falls back to the word.
+        XCTAssertEqual(route(["file://" + dir + "/gone/report", "report"]), file("report"))
+        XCTAssertEqual(route(["report"]), file("report"))
+    }
+
     // MARK: Fallbacks
 
     func testNoSessionStampStaysTheTerminals() {

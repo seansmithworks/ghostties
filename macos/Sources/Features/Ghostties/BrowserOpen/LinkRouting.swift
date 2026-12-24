@@ -40,6 +40,29 @@ enum LinkRouting {
         return Open(target: target, placement: placement)
     }
 
+    /// Where a click goes when the terminal reads it more than one way: the
+    /// link's own target first, then the word shown. The first that names a
+    /// real file decides, even when the browser can't show it. Falling through
+    /// to the word could open a different file of the same name.
+    static func route(
+        candidates: [String],
+        modifiers: NSEvent.ModifierFlags,
+        sessionId: UUID?,
+        browserAvailable: Bool,
+        pwd: String?,
+        fileManager: FileManager = .default
+    ) -> Open? {
+        for link in candidates {
+            if let open = route(
+                link: link, modifiers: modifiers, sessionId: sessionId,
+                browserAvailable: browserAvailable, pwd: pwd, fileManager: fileManager) {
+                return open
+            }
+            if case .path = target(for: link, pwd: pwd, fileManager: fileManager) { return nil }
+        }
+        return nil
+    }
+
     /// No modifier opens in front, Command alone behind. Shift, Option and
     /// Control keep their terminal meanings (extend selection, rectangle
     /// select, context menu).
