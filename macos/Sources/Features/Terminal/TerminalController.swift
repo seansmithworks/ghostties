@@ -177,10 +177,12 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
         }
 
         // If our surface tree is now empty, close the window — unless a
-        // workspace sidebar is present, in which case the user can still
-        // interact with exited sessions from the sidebar.
+        // workspace sidebar is present, in which case the thread on screen
+        // ends and the window stays.
         if to.isEmpty {
-            if !(window?.contentView is WorkspaceViewContainer) {
+            if let container = window?.contentView as? WorkspaceViewContainer {
+                if !from.isEmpty { container.shownTerminalEmptied(from) }
+            } else {
                 self.window?.close()
             }
         }

@@ -1871,17 +1871,7 @@ final class SessionCoordinator: ObservableObject {
 
         let processAlive = notification.userInfo?["process_alive"] as? Bool ?? false
 
-        // Resolve the exit status using cached exit codes from COMMAND_FINISHED.
-        let exitStatus: SessionStatus = {
-            if processAlive { return .killed }
-            let exitCode = pendingExitCodes.removeValue(forKey: closedSurface.id)
-            switch exitCode {
-            case .none:        return .exited      // No shell integration — fallback
-            case .some(-1):    return .exited      // Shell integration present but no exit code reported
-            case .some(0):     return .completed
-            case .some(let c): return .error(exitCode: c)
-            }
-        }()
+        let exitStatus: SessionStatus = processAlive ? .killed : exitedStatus(of: closedSurface)
 
         // For the shown session, read the live tree from the controller (which
         // BaseTerminalController has already updated to remove the closed surface).
@@ -1906,6 +1896,35 @@ final class SessionCoordinator: ObservableObject {
                     sessionTrees[sessionId] = updated
                 }
             }
+        }
+    }
+
+    /// Status of a surface whose process is over, from the exit code cached
+    /// at COMMAND_FINISHED.
+    private func exitedStatus(of surface: Ghostty.SurfaceView) -> SessionStatus {
+        switch pendingExitCodes.removeValue(forKey: surface.id) {
+        case .none:        return .exited      // No shell integration — fallback
+        case .some(-1):    return .exited      // Shell integration present but no exit code reported
+        case .some(0):     return .completed
+        case .some(let c): return .error(exitCode: c)
+        }
+    }
+
+    /// The window's last pane is gone. Not every way of closing one posts a
+    /// close notification (a confirmed close, AppleScript, Shortcuts), so the
+    /// shown thread ends on the empty tree itself.
+    func shownTerminalEmptied(_ closed: SplitTree<Ghostty.SurfaceView>) {
+        // Nil when the thread was closed or relaunched: already dealt with.
+        guard let sessionId = shownTerminalId, let surface = closed.first else { return }
+        // A turn later: we are inside the controller's tree change, which
+        // still has its undo entry to register.
+        DispatchQueue.main.async { [weak self] in
+            guard let self,
+                  shownTerminalId == sessionId,
+                  terminalController?.surfaceTree.isEmpty == true else { return }
+            terminalSurfacesEnded(
+                sessionId: sessionId,
+                status: surface.processExited ? exitedStatus(of: surface) : .killed)
         }
     }
 
@@ -2158,13 +2177,9 @@ final class SessionCoordinator: ObservableObject {
            controller.surfaceTree.contains(where: { $0 === surface }) {
             return shownId
         }
-        // Check stored trees for background sessions.
-        for (id, tree) in sessionTrees where id != activeSessionId {
-            if tree.contains(where: { $0 === surface }) {
-                return id
-            }
-        }
-        return nil
+        // Check stored trees: background sessions, and the shown one for a
+        // surface the controller has already removed.
+        return sessionTrees.first { entry in entry.value.contains { $0 === surface } }?.key
     }
 
     // MARK: - Activity Tracking
