@@ -26,6 +26,7 @@ struct ComposerThemePickerTeardownTests {
     /// Opens the composer in a real container, previews Gruvbox through a
     /// recording picker, runs `body`, then restores the shared store.
     private func withPreviewingComposer(
+        holdingFadeIns: Bool = false,
         _ body: @MainActor (WorkspaceViewContainer, NSWindow, ComposerThemePickerModel, Reloads) async -> Void
     ) async {
         await withSharedComposerStore {
@@ -43,6 +44,7 @@ struct ComposerThemePickerTeardownTests {
             window.isReleasedWhenClosed = false
             window.contentView = container
             container.layoutSubtreeIfNeeded()
+            if holdingFadeIns { container.heldComposerFadeInsForTesting = [] }
             let live = SessionComposerStore.shared.swapThemePickerForTesting(picker)
             defer {
                 SessionComposerStore.shared.cancel()
@@ -71,7 +73,10 @@ struct ComposerThemePickerTeardownTests {
 
     @Test func theFadeInAnnouncesTheComposer() async {
         await withPreviewingComposer { container, _, _, _ in
-            try? await _Concurrency.Task.sleep(for: .milliseconds(500))
+            let deadline = Date().addingTimeInterval(10)
+            while container.composerLayoutChangedPostsForTesting == 0, Date() < deadline {
+                try? await _Concurrency.Task.sleep(for: .milliseconds(20))
+            }
             #expect(container.composerLayoutChangedPostsForTesting == 1)
         }
     }
@@ -79,10 +84,33 @@ struct ComposerThemePickerTeardownTests {
     /// Cmd+T then an instant Escape: the superseded fade-in must not move
     /// VoiceOver into an overlay that is fading out.
     @Test func aDismissDuringTheFadeInSuppressesTheAnnouncement() async {
-        await withPreviewingComposer { container, _, _, _ in
+        await withPreviewingComposer(holdingFadeIns: true) { container, _, _, _ in
+            let fadeIns = container.heldComposerFadeInsForTesting ?? []
+            #expect(fadeIns.count == 1, "precondition: one fade-in pending")
+
             container.dismissComposerOverlayIfPresented()
-            try? await _Concurrency.Task.sleep(for: .milliseconds(500))
+            fadeIns.forEach { $0() }
+
             #expect(container.composerLayoutChangedPostsForTesting == 0)
+        }
+    }
+
+    /// Escape then Cmd+T again inside the fade: only the latest fade-in
+    /// announces.
+    @Test func aRePresentDuringTheFadeAnnouncesOnce() async {
+        await withPreviewingComposer(holdingFadeIns: true) { container, _, _, _ in
+            container.dismissComposerOverlayIfPresented()
+            container.presentComposerOverlay(projectBinding: .open)
+            let deadline = Date().addingTimeInterval(10)
+            while (container.heldComposerFadeInsForTesting?.count ?? 0) < 2, Date() < deadline {
+                try? await _Concurrency.Task.sleep(for: .milliseconds(20))
+            }
+            let fadeIns = container.heldComposerFadeInsForTesting ?? []
+            #expect(fadeIns.count == 2, "precondition: the re-present started its own fade-in")
+
+            fadeIns.forEach { $0() }
+
+            #expect(container.composerLayoutChangedPostsForTesting == 1)
         }
     }
 

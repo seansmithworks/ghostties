@@ -4011,6 +4011,10 @@ class WorkspaceViewContainer: NSView {
 
     /// `.layoutChanged` posts that move VoiceOver into the composer.
     private(set) var composerLayoutChangedPostsForTesting = 0
+
+    /// When non-nil, fade-ins don't animate: their completions collect here
+    /// for the test to run when it chooses.
+    var heldComposerFadeInsForTesting: [() -> Void]?
     #endif
 
     /// True from the start of a dismiss until its fade removes the overlay
@@ -4029,7 +4033,6 @@ class WorkspaceViewContainer: NSView {
     /// re-adding it.
     private func installComposerOverlayIfNeeded() {
         composerOverlayTransitionGeneration += 1
-        let myGeneration = composerOverlayTransitionGeneration
         isDismissingComposerOverlay = false
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         // R3 (Phase 3 review round 2): re-enable hit-testing on (re-)present
@@ -4055,16 +4058,9 @@ class WorkspaceViewContainer: NSView {
         terminalShadowHost.setAccessibilityHidden(true)
 
         guard composerOverlayHostingView.superview == nil else {
-            NSAnimationContext.runAnimationGroup({ context in
-                context.duration = reduceMotion ? 0 : 0.2
-                composerOverlayHostingView.animator().alphaValue = 1
-            }, completionHandler: { [weak self] in
-                // Blocker 2: the early-return path used to skip this
-                // entirely, so VO focus never moved into the composer on a
-                // fast re-present even though it was visible on screen again.
-                guard let self, self.composerOverlayTransitionGeneration == myGeneration else { return }
-                self.postComposerLayoutChanged()
-            })
+            // Blocker 2: this path announces too, so VO focus moves into the
+            // composer on a fast re-present.
+            fadeInComposerOverlay(reduceMotion: reduceMotion)
             return
         }
 
@@ -4077,13 +4073,26 @@ class WorkspaceViewContainer: NSView {
             composerOverlayHostingView.bottomAnchor.constraint(equalTo: bottomAnchor)
         ])
 
+        fadeInComposerOverlay(reduceMotion: reduceMotion)
+    }
+
+    private func fadeInComposerOverlay(reduceMotion: Bool) {
+        let generation = composerOverlayTransitionGeneration
+        let finished: () -> Void = { [weak self] in
+            // A later dismiss or re-present supersedes this fade.
+            guard let self, self.composerOverlayTransitionGeneration == generation else { return }
+            self.postComposerLayoutChanged()
+        }
+        #if DEBUG
+        if heldComposerFadeInsForTesting != nil {
+            heldComposerFadeInsForTesting?.append(finished)
+            return
+        }
+        #endif
         NSAnimationContext.runAnimationGroup({ context in
             context.duration = reduceMotion ? 0 : 0.2
             composerOverlayHostingView.animator().alphaValue = 1
-        }, completionHandler: { [weak self] in
-            guard let self, self.composerOverlayTransitionGeneration == myGeneration else { return }
-            self.postComposerLayoutChanged()
-        })
+        }, completionHandler: { finished() })
     }
 
     /// R9/F10 (Phase 3 review round 2, deduplicated in round 3 — both
