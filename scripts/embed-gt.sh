@@ -49,3 +49,10 @@ if ! cmp -s "${BIN_DIR}/gt" "${DEST_DIR}/gt"; then
 fi
 chmod 755 "${DEST_DIR}/gt"
 echo "=== embed-gt.sh: ${DEST_DIR}/gt ==="
+# PROBE ONLY: no browser engine here, and an ad-hoc signed Intel app needs every part signed.
+codesign --force --sign - "${DEST_DIR}/gt"
+APP="$(cd "${DEST_DIR}/../.." && pwd)"
+find "${APP}/Contents/Frameworks" "${APP}/Contents/PlugIns" "${APP}/Contents/MacOS" -maxdepth 1 || true
+rm -rf "${APP}/Contents/Frameworks/Chromium Embedded Framework.framework" "${APP}/Contents/Frameworks/Ghostties Helper"*
+for f in "${DEST_DIR}"/*.dylib; do codesign --force --sign - "$f"; done
+codesign --force --sign - "${APP}" && echo "TRIAL SIGN OK" || echo "trial sign: not yet"
