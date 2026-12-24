@@ -138,6 +138,32 @@ struct TwoWindowSessionTests {
         #expect(fixture.store.globalStatuses[fixture.thread.id] == .running)
     }
 
+    /// Stop, from either window, while the command is still being found. The
+    /// launch gives up, and the thread is free to be started again at once.
+    @Test(arguments: [true, false])
+    func stoppingALaunchingThreadCallsItOff(fromItsOwnWindow: Bool) async {
+        let fixture = makeFixture()
+        let id = fixture.thread.id
+        fixture.first.closeSession(id: id)
+        fixture.store.setSessionOpen(id: id, isOpen: true)
+        var restarted = false
+        fixture.second.launchOverrideForTesting = { true }
+        fixture.first.launchOverrideForTesting = {
+            let window = fromItsOwnWindow ? fixture.first : fixture.second
+            window.stopSessionWithConfirmation(id: id)
+            #expect(!fixture.second.isRunningInAnyWindow(id: id))
+            #expect(fixture.store.sessions.first?.isOpen == false, "it must not reopen at the next launch")
+            restarted = await fixture.second.relaunch(session: fixture.thread, mode: .fresh)
+            return true
+        }
+
+        let opened = await fixture.first.relaunch(session: fixture.thread, mode: .fresh)
+
+        #expect(!opened, "a stopped launch must not open a terminal")
+        #expect(restarted, "starting it again works")
+        #expect(!fixture.second.isRunningInAnyWindow(id: id))
+    }
+
     /// Deleted while it waited its turn to reopen at launch.
     @Test func aDeletedThreadIsNotRelaunched() async {
         let fixture = makeFixture()

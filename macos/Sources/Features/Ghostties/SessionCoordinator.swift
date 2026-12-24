@@ -377,7 +377,10 @@ final class SessionCoordinator: ObservableObject {
         Self.launches[session.id] = launch
         defer { if Self.launches[session.id] == launch { Self.launches.removeValue(forKey: session.id) } }
         #if DEBUG
-        if let launchOverrideForTesting { return await launchOverrideForTesting() }
+        if let launchOverrideForTesting {
+            let opened = await launchOverrideForTesting()
+            return opened && Self.launches[session.id] == launch
+        }
         #endif
 
         guard let ghosttyApp = ghostty?.app else { return false }
