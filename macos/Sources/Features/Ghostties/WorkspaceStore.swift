@@ -117,7 +117,7 @@ final class WorkspaceStore: ObservableObject {
     @Published var toolbarRowTopAnchorConstant: CGFloat = 22
 
     /// True once the one-time pin-semantics migration has run. Set by
-    /// `WorkspacePersistence.load()` (or its in-memory equivalent for brand-new
+    /// `WorkspacePersistence.loadResult(from:)` (or its in-memory equivalent for brand-new
     /// installs). Read by `WorkspaceSidebarView` to gate the explanatory toast.
     @Published private(set) var hasShownPinMigrationNotice: Bool = false
 
@@ -186,7 +186,9 @@ final class WorkspaceStore: ObservableObject {
     /// seeding, which writes under `~/`. Pair with
     /// `flushPersistenceForTesting()` to await the debounced write.
     init(testingStateDirectory: URL) {
-        let state = WorkspacePersistence.load(from: testingStateDirectory)
+        let load = WorkspacePersistence.loadResult(from: testingStateDirectory)
+        let state = load.state
+        self.unpreservedWorkspaceFile = load.unpreservedFile
         self.projects = state.projects
         self.sessions = state.sessions
         self.sidebarMode = state.sidebarMode
@@ -212,8 +214,14 @@ final class WorkspaceStore: ObservableObject {
     private let stateDirectory: URL? = nil
     #endif
 
+    /// Set when this launch could not read `workspace.json` or move it aside.
+    /// `persist()` is then a no-op until the next launch, so the file survives.
+    private(set) var unpreservedWorkspaceFile: URL?
+
     private init() {
-        let state = WorkspacePersistence.load()
+        let load = WorkspacePersistence.loadResult(from: WorkspacePersistence.directory)
+        let state = load.state
+        self.unpreservedWorkspaceFile = load.unpreservedFile
         self.projects = state.projects
         self.sessions = state.sessions
         self.sidebarMode = state.sidebarMode
@@ -274,6 +282,31 @@ final class WorkspaceStore: ObservableObject {
     /// templates. Shared by the real init and the test seam.
     static func mergedTemplates(presets: [AgentTemplate], persisted: [AgentTemplate]) -> [AgentTemplate] {
         presets + AgentTemplate.defaults + persisted.filter { !$0.isDefault }
+    }
+
+    // MARK: - Load Failure
+
+    /// Tells the user, once at launch, that this session won't be saved.
+    /// Tests inject both closures: the real ones block and quit the app.
+    func presentLoadFailureAlertIfNeeded(
+        runAlert: @MainActor (NSAlert) -> NSApplication.ModalResponse = { $0.runModal() },
+        terminate: @MainActor () -> Void = { NSApp.terminate(nil) }
+    ) {
+        guard let file = unpreservedWorkspaceFile else { return }
+        let alert = NSAlert()
+        alert.messageText = "Ghostties can't read your saved threads"
+        alert.informativeText = """
+            Your saved projects and threads have not been changed. Nothing you do now will be saved, so they stay that way.
+
+            Fix access to this file, then reopen Ghostties:
+            \(file.path)
+            """
+        alert.addButton(withTitle: "Quit Ghostties")
+        alert.addButton(withTitle: "Continue Without Saving")
+        alert.alertStyle = .warning
+        if runAlert(alert) == .alertFirstButtonReturn {
+            terminate()
+        }
     }
 
     // MARK: - Session Pruning
@@ -1604,7 +1637,7 @@ final class WorkspaceStore: ObservableObject {
         #if DEBUG
         persistCallCount += 1
         #endif
-        guard !persistenceDisabled else { return }
+        guard !persistenceDisabled, unpreservedWorkspaceFile == nil else { return }
         persistTask?.cancel()
         let stateDirectory = self.stateDirectory
         persistTask = _Concurrency.Task { [projects, sessions, templates, sidebarMode, lastSelectedProjectId, lastFocusedSessionId, hasShownPinMigrationNotice, hasDismissedPinMigrationNotice] in

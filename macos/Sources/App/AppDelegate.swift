@@ -520,6 +520,9 @@ class AppDelegate: NSObject,
             }
         }
 
+        // After launch returns, so the modal doesn't hold up startup.
+        DispatchQueue.main.async { WorkspaceStore.shared.presentLoadFailureAlertIfNeeded() }
+
         Perf.signposter.endInterval("app.didFinishLaunching", launchSignpost)
     }
 
