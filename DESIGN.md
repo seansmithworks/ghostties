@@ -271,7 +271,7 @@ No new colors — glyph colors are the existing `ChromeTheme` text tokens, not t
 
 ```
 sidebarWidth:           220pt
-titlebarSpacerHeight:   38pt
+titlebarSpacerHeight:   28pt
 terminalTitleBarHeight: 28pt
 terminalCornerRadius:   12pt
 terminalInset:          8pt  (all sides, pinned mode)
