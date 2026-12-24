@@ -56,7 +56,11 @@ class ExpiringUndoManager: UndoManager {
     /// the undo manager is reset.
     override func removeAllActions() {
         super.removeAllActions()
+        // Each target's deinit calls back into `removeAllActions(withTarget:)`,
+        // so they must die after the set is written, not during.
+        let removed = expiringTargets
         expiringTargets = []
+        withExtendedLifetime(removed) {}
     }
 
     /// Removes all undo and redo operations involving the specified target.
