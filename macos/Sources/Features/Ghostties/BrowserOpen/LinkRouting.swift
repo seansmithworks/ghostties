@@ -2,9 +2,9 @@ import AppKit
 
 /// What a left click on a link in a Ghostties thread does, the way a browser
 /// treats links: a plain click opens it in the thread's paired browser in
-/// front, Cmd-click opens it in a background tab. Web links, and files and
-/// folders that exist (images, html, text alike), all go there. Anything
-/// else keeps the terminal's own click.
+/// front, Cmd-click opens it in a background tab. Web links, folders that
+/// exist, and files the browser can show (images, html, PDF, text) all go
+/// there. Anything else keeps the terminal's own click.
 enum LinkRouting {
     enum Placement: Equatable {
         /// The browser shows it and takes the keys.
@@ -36,6 +36,7 @@ enum LinkRouting {
               let placement = placement(for: modifiers),
               let target = target(for: link, pwd: pwd, fileManager: fileManager)
         else { return nil }
+        if case .path(let path) = target, !LocalContentServer.canShow(path) { return nil }
         return Open(target: target, placement: placement)
     }
 

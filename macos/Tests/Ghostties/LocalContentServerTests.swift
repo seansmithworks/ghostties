@@ -65,6 +65,31 @@ struct LocalContentServerTests {
         #expect(LocalContentServer.mimeType(forExtension: "zzz") == "application/octet-stream")
     }
 
+    @Test func readableFilesAreServedAsPlainText() throws {
+        let f = try Fixture(); defer { f.cleanup() }
+        // Long enough that the 64 KB sniff cuts a two-byte character in half.
+        let long = "a" + String(repeating: "\u{E9}", count: 40_000)
+        for (name, body) in [("main.swift", "let a = 1"), ("Makefile", "all:\n\ttrue"), ("long.log", long)] {
+            try Data(body.utf8).write(to: f.site.appendingPathComponent(name))
+            let response = get(f.server, "/abc123/" + name)
+            #expect(response.contentType == "text/plain; charset=utf-8", "\(name)")
+            #expect(response.headers["X-Content-Type-Options"] == "nosniff")
+        }
+    }
+
+    @Test func binariesImagesHtmlAndHiddenFilesKeepTheirAnswers() throws {
+        let f = try Fixture(); defer { f.cleanup() }
+        let binary = Data([0xCF, 0xFA, 0xED, 0xFE, 0x0C, 0x00, 0x00, 0x01])
+        for name in ["tool", "photo.png", ".gitignore", ".env"] {
+            try binary.write(to: f.site.appendingPathComponent(name))
+        }
+        #expect(get(f.server, "/abc123/tool").contentType == "application/octet-stream")
+        #expect(get(f.server, "/abc123/photo.png").contentType == "image/png")
+        #expect(get(f.server, "/abc123/quiz.html").contentType == "text/html; charset=utf-8")
+        #expect(get(f.server, "/abc123/.gitignore").status == 404)
+        #expect(get(f.server, "/abc123/.env").status == 404)
+    }
+
     @Test func aFolderServesItsIndexOrAListing() throws {
         let f = try Fixture(); defer { f.cleanup() }
         #expect(text(get(f.server, "/abc123/")) == "<h1>index</h1>")

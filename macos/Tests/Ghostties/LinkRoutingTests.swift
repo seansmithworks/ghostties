@@ -114,6 +114,44 @@ final class LinkRoutingTests: XCTestCase {
         XCTAssertNil(LinkRouting.route(link: "shot.png", modifiers: [], sessionId: thread, browserAvailable: true, pwd: "relative/dir"))
     }
 
+    // MARK: What the browser can show
+
+    private func write(_ name: String, _ contents: Data = Data("x = 1\n".utf8)) {
+        FileManager.default.createFile(atPath: dir + "/" + name, contents: contents)
+    }
+
+    func testSourceFilesImagesAndHtmlAreClaimed() {
+        for name in ["main.swift", "Makefile", "photo.png", "page.html"] {
+            write(name)
+            XCTAssertEqual(route(name)?.target, file(name), name)
+        }
+    }
+
+    func testHiddenFilesStayTheTerminals() throws {
+        for name in [".gitignore", ".env"] {
+            write(name)
+            XCTAssertNil(route("./" + name), name)
+            XCTAssertNil(route(dir + "/" + name, .command), name)
+        }
+        try FileManager.default.createSymbolicLink(atPath: dir + "/env", withDestinationPath: dir + "/.env")
+        XCTAssertNil(route("env"), "a link to a hidden file is refused by the server")
+    }
+
+    func testBinariesAndArchivesStayTheTerminals() {
+        write("tool", Data([0xCF, 0xFA, 0xED, 0xFE, 0x0C, 0x00, 0x00, 0x01]))
+        write("a.zip", Data([0x50, 0x4B, 0x03, 0x04, 0x14, 0x00, 0x00, 0x00]))
+        write("a.gz", Data([0x1F, 0x8B, 0x08, 0x08]))
+        write("font.woff2")
+        for name in ["./tool", "a.zip", "a.gz", "font.woff2"] {
+            XCTAssertNil(route(name), name)
+        }
+    }
+
+    func testALargeTextFileStaysTheTerminals() {
+        write("huge.log", Data(repeating: UInt8(ascii: "a"), count: LocalContentServer.maxClickableTextBytes + 1))
+        XCTAssertNil(route("huge.log"))
+    }
+
     // MARK: Fallbacks
 
     func testNoSessionStampStaysTheTerminals() {

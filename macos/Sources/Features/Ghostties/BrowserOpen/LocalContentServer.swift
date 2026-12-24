@@ -176,14 +176,20 @@ final class LocalContentServer: @unchecked Sendable {
         // Regular files only: reading a FIFO or device would block or misbehave.
         guard (try? resolved.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true,
               let data = try? Data(contentsOf: resolved, options: .mappedIfSafe) else { return Self.refuse(404) }
-        return Self.ok(data, contentType: Self.mimeType(forExtension: resolved.pathExtension))
+        let type = Self.mimeTypes[resolved.pathExtension.lowercased()]
+            ?? (Self.isText(data) ? "text/plain; charset=utf-8" : "application/octet-stream")
+        return Self.ok(data, contentType: type)
     }
 
     /// Whether a resolved path may be served: it is the root or beneath it,
     /// and nothing between the root and it is hidden. The request's own
     /// components are checked before resolving; this checks where they lead.
     private func isServable(_ resolved: URL) -> Bool {
-        guard Self.isContained(resolved, in: root) else { return false }
+        Self.isServable(resolved, in: root)
+    }
+
+    private static func isServable(_ resolved: URL, in root: URL) -> Bool {
+        guard isContained(resolved, in: root) else { return false }
         return !resolved.path.dropFirst(root.path.count).split(separator: "/").contains { $0.hasPrefix(".") }
     }
 
@@ -231,6 +237,48 @@ final class LocalContentServer: @unchecked Sendable {
             .replacingOccurrences(of: "<", with: "&lt;")
             .replacingOccurrences(of: ">", with: "&gt;")
             .replacingOccurrences(of: "\"", with: "&quot;")
+    }
+
+    // MARK: - What a click may claim
+
+    /// Above this, a text file with no known type is left to the terminal:
+    /// the page would render all of it.
+    static let maxClickableTextBytes = 10_000_000
+
+    /// Whether the browser would show something for `path`, served as `plan`
+    /// serves it. A folder always does. A file does not if the server would
+    /// refuse it (hidden, or a link out of its folder), or if it is neither a
+    /// type the browser displays nor readable text.
+    static func canShow(_ path: String) -> Bool {
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) else { return false }
+        if isDirectory.boolValue { return true }
+
+        let url = URL(fileURLWithPath: path)
+        let root = url.deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL
+        let resolved = url.resolvingSymlinksInPath().standardizedFileURL
+        guard !url.lastPathComponent.hasPrefix("."), isServable(resolved, in: root),
+              let values = try? resolved.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
+              values.isRegularFile == true
+        else { return false }
+
+        // Fonts and wasm are served for pages to load, not to be looked at.
+        if let type = mimeTypes[resolved.pathExtension.lowercased()] {
+            return !type.hasPrefix("font/") && type != "application/wasm"
+        }
+        guard (values.fileSize ?? 0) <= maxClickableTextBytes,
+              let data = try? Data(contentsOf: resolved, options: .mappedIfSafe)
+        else { return false }
+        return isText(data)
+    }
+
+    /// Readable text, judged by its first 64 KB: valid UTF-8 with no NUL.
+    private static func isText(_ data: Data) -> Bool {
+        let head = data.prefix(64 * 1024)
+        guard !head.contains(0) else { return false }
+        // The cut may fall inside a character, which is at most 4 bytes.
+        let slack = head.count < data.count ? 3 : 0
+        return (0...slack).contains { String(data: head.dropLast($0), encoding: .utf8) != nil }
     }
 
     // MARK: - MIME
