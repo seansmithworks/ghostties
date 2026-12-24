@@ -62,4 +62,36 @@ struct TwoWindowSessionTests {
 
         #expect(!fixture.first.isRunningInAnyWindow(id: fixture.thread.id))
     }
+
+    @Test func removingAProjectAsksWhenAThreadRunsInAnotherWindow() {
+        let fixture = makeFixture()
+        var question: [String] = []
+        var proceed: (() -> Void)?
+        fixture.second.confirmCloseOverrideForTesting = { title, text, confirmed in
+            question = [title, text]
+            proceed = confirmed
+        }
+
+        fixture.second.removeProjectWithConfirmation(id: fixture.thread.projectId, from: fixture.store)
+
+        #expect(question == ["Remove Project?", "Its running threads will be stopped."])
+        #expect(fixture.store.projects.count == 1)
+        #expect(fixture.store.sessions.count == 1)
+
+        proceed?()
+        #expect(fixture.store.projects.isEmpty)
+        #expect(fixture.store.sessions.isEmpty)
+    }
+
+    @Test func removingAProjectWithNothingRunningDoesNotAsk() {
+        let fixture = makeFixture()
+        fixture.first.closeSession(id: fixture.thread.id)
+        var asked = false
+        fixture.second.confirmCloseOverrideForTesting = { _, _, _ in asked = true }
+
+        fixture.second.removeProjectWithConfirmation(id: fixture.thread.projectId, from: fixture.store)
+
+        #expect(!asked)
+        #expect(fixture.store.projects.isEmpty)
+    }
 }

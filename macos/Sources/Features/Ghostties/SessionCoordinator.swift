@@ -1411,6 +1411,16 @@ final class SessionCoordinator: ObservableObject {
         store.removeSession(id: id)
     }
 
+    /// "Remove" on a project. Asks first when removing it would stop a running
+    /// thread, in any window.
+    func removeProjectWithConfirmation(id: UUID, from store: WorkspaceStore) {
+        let remove = { store.removeProject(id: id) }
+        guard store.sessions.contains(where: { $0.projectId == id && isRunningInAnyWindow(id: $0.id) }) else {
+            return remove()
+        }
+        confirm("Remove Project?", "Its running threads will be stopped.", button: "Remove", then: remove)
+    }
+
     /// Check if a session has a live surface in this window.
     func isRunning(id: UUID) -> Bool {
         (sessionTrees[id] != nil || browserManagers[id] != nil) && statuses[id] == .running
@@ -1609,6 +1619,24 @@ final class SessionCoordinator: ObservableObject {
         ) {
             performClose()
         }
+    }
+
+    /// Asks in the window's close sheet before `proceed`; runs it at once when
+    /// there is no window to ask in.
+    func confirm(_ messageText: String, _ informativeText: String, button: String, then proceed: @escaping () -> Void) {
+#if DEBUG
+        if let confirmCloseOverrideForTesting {
+            confirmCloseOverrideForTesting(messageText, informativeText, proceed)
+            return
+        }
+#endif
+        guard let controller = terminalController else { return proceed() }
+        controller.confirmClose(
+            messageText: messageText,
+            informativeText: informativeText,
+            confirmButtonTitle: button,
+            completion: proceed
+        )
     }
 
     /// Stop from the sidebar. A browser session asks first, using the same
