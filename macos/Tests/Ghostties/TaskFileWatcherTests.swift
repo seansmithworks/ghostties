@@ -27,11 +27,12 @@ final class TaskFileWatcherTests: XCTestCase {
     /// Await the next `onChange` fire. TaskFileWatcher always fires once on
     /// attach, so most tests skip that initial fire before the real assertion.
     private func makeWatcher(
-        debounce: DispatchTimeInterval = .milliseconds(100)
+        debounce: DispatchTimeInterval = .milliseconds(100),
+        maxWait: DispatchTimeInterval = .seconds(1)
     ) -> (TaskFileWatcher, () -> Int) {
         var count = 0
         let lock = NSLock()
-        let watcher = TaskFileWatcher(url: tmp, debounceInterval: debounce) {
+        let watcher = TaskFileWatcher(url: tmp, debounceInterval: debounce, maxWait: maxWait) {
             lock.lock()
             count += 1
             lock.unlock()
@@ -159,9 +160,75 @@ final class TaskFileWatcherTests: XCTestCase {
         XCTAssertEqual(fdAfterSecondStop, -1)
     }
 
+    /// A watcher on a hand-cranked clock: nothing fires until `advance`.
+    private final class Rig {
+        private let start = DispatchTime.now()
+        private var elapsed = 0
+        private var time: DispatchTime { start + .milliseconds(elapsed) }
+        private var scheduled: [(deadline: DispatchTime, item: DispatchWorkItem)] = []
+        private(set) var fires = 0
+        var watcher: TaskFileWatcher?
+
+        init(url: URL) {
+            watcher = TaskFileWatcher(
+                url: url, debounceInterval: .milliseconds(300), maxWait: .milliseconds(600),
+                now: { [unowned self] in time },
+                schedule: { [unowned self] _, deadline, item in scheduled.append((deadline, item)) },
+                onChange: { [unowned self] in fires += 1 }
+            )
+        }
+
+        func advance(milliseconds: Int) {
+            elapsed += milliseconds
+            let due = scheduled.filter { $0.deadline <= time }
+            scheduled.removeAll { $0.deadline <= time }
+            due.forEach { watcher?.debugRun($0.item) }
+        }
+    }
+
+    /// Returns once everything already queued on main has run.
+    private func drainMain() {
+        let drained = expectation(description: "main queue drained")
+        DispatchQueue.main.async { drained.fulfill() }
+        wait(for: [drained], timeout: 10)
+    }
+
+    func testSteadyEventsStillFireWithinMaxWait() {
+        let rig = Rig(url: tmp)
+        // Events closer together than the debounce, for several caps' worth.
+        for _ in 0..<30 {
+            rig.watcher?.debugSimulateEvent()
+            rig.advance(milliseconds: 100)
+        }
+        drainMain()
+
+        XCTAssertGreaterThan(rig.fires, 1, "steady events held the reload back")
+    }
+
+    func testQueuedCallbackDoesNotFireAfterStop() {
+        let rig = Rig(url: tmp)
+        rig.watcher?.debugSimulateEvent()
+        rig.advance(milliseconds: 300)   // callback now queued on main
+        rig.watcher?.stop()
+        drainMain()
+
+        XCTAssertEqual(rig.fires, 0)
+    }
+
+    func testQueuedCallbackDoesNotFireAfterDeinit() {
+        let rig = Rig(url: tmp)
+        rig.watcher?.debugSimulateEvent()
+        rig.advance(milliseconds: 300)
+        rig.watcher = nil
+        drainMain()
+
+        XCTAssertEqual(rig.fires, 0)
+    }
+
     func testBurstOfWritesDebouncesToOneFire() throws {
         // Use a longer debounce so the burst clearly falls inside one window.
-        let (watcher, getCount) = makeWatcher(debounce: .milliseconds(300))
+        // A large cap, so a slow machine can't split the burst.
+        let (watcher, getCount) = makeWatcher(debounce: .milliseconds(300), maxWait: .seconds(30))
         watcher.start()
         defer { watcher.stop() }
         _ = waitForCondition(timeout: 2.0) { getCount() >= 1 }
