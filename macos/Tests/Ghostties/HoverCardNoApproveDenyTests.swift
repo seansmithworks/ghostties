@@ -1,6 +1,5 @@
 import XCTest
 import SwiftUI
-import Vision
 import GhosttiesCore
 @testable import Ghostty
 
@@ -26,8 +25,7 @@ final class HoverCardNoApproveDenyTests: PrivateDefaultsTestCase {
         super.tearDown()
     }
 
-    /// Lower-cased text Vision reads in the rendered card, upscaled 3x first
-    /// so 11pt type survives a 1x headless backing store.
+    /// The text in the rendered card (`readText`).
     private func renderedText<V: View>(_ view: V, size: CGSize) -> String {
         let hosting = NSHostingView(rootView: view.frame(width: size.width, height: size.height, alignment: .top).background(Color.white))
         hosting.frame = NSRect(origin: .zero, size: size)
@@ -38,22 +36,9 @@ final class HoverCardNoApproveDenyTests: PrivateDefaultsTestCase {
         defer { window.orderOut(nil) }
         hosting.layoutSubtreeIfNeeded()
         RunLoop.main.run(until: Date().addingTimeInterval(0.2))
-        guard let rep = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) else { return "" }
-        hosting.cacheDisplay(in: hosting.bounds, to: rep)
-        guard let cg = rep.cgImage else { return "" }
-        let w = cg.width * 3, h = cg.height * 3
-        guard let ctx = CGContext(
-            data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
-            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-        ) else { return "" }
-        ctx.interpolationQuality = .high
-        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
-        guard let big = ctx.makeImage() else { return "" }
-        let request = VNRecognizeTextRequest()
-        request.recognitionLevel = .accurate
-        request.usesLanguageCorrection = false
-        try? VNImageRequestHandler(cgImage: big, options: [:]).perform([request])
-        return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n").lowercased().withLatinLookalikes
+        let rep = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds)
+        if let rep { hosting.cacheDisplay(in: hosting.bounds, to: rep) }
+        return readText(in: rep)
     }
 
     func testHoverCardNeverShowsApproveOrDeny() {

@@ -1,7 +1,6 @@
 import XCTest
 import Combine
 import SwiftUI
-import Vision
 import GhosttiesCore
 @testable import Ghostty
 
@@ -133,26 +132,6 @@ final class HoverApprovalsInlineGateTests: PrivateDefaultsTestCase {
         return rep
     }
 
-    /// Lower-cased text Vision reads in `rep`, upscaled 3x first.
-    private func text(in rep: NSBitmapImageRep?) -> String {
-        guard let cg = rep?.cgImage else { return "" }
-        let scale = 3
-        let w = cg.width * scale, h = cg.height * scale
-        guard let ctx = CGContext(
-            data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
-            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-        ) else { return "" }
-        ctx.interpolationQuality = .high
-        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
-        guard let big = ctx.makeImage() else { return "" }
-        let request = VNRecognizeTextRequest()
-        request.recognitionLevel = .accurate
-        request.usesLanguageCorrection = false
-        try? VNImageRequestHandler(cgImage: big, options: [:]).perform([request])
-        let lines = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
-        return lines.joined(separator: "\n").lowercased()
-    }
-
     /// One project, one row per entry, through the real list.
     private func listText(_ rows: [Row]) -> String {
         let w = world(rows)
@@ -163,7 +142,7 @@ final class HoverApprovalsInlineGateTests: PrivateDefaultsTestCase {
             .environmentObject(w.store)
             .environmentObject(coordinator)
             .environmentObject(SidebarWidthModel(width: width))
-        return text(in: render(list, size: CGSize(width: width, height: 420)))
+        return readText(in: render(list, size: CGSize(width: width, height: 420)))
     }
 
     /// `shown` without the project header's count ("1 needs you", "2 need
@@ -310,10 +289,10 @@ final class HoverApprovalsInlineGateTests: PrivateDefaultsTestCase {
         }
     }
 
-    private func containerText(_ container: WorkspaceViewContainer) -> String {
-        guard let rep = container.bitmapImageRepForCachingDisplay(in: container.bounds) else { return "" }
-        container.cacheDisplay(in: container.bounds, to: rep)
-        return text(in: rep)
+    private func containerText(_ container: WorkspaceViewContainer, mayBeBlank: Bool = false) -> String {
+        let rep = container.bitmapImageRepForCachingDisplay(in: container.bounds)
+        if let rep { container.cacheDisplay(in: container.bounds, to: rep) }
+        return readText(in: rep, mayBeBlank: mayBeBlank)
     }
 
     // (k) inline actions live in the expanded/revealed layout only.
@@ -328,7 +307,9 @@ final class HoverApprovalsInlineGateTests: PrivateDefaultsTestCase {
             railGlyph = rects[RedlineID.row(bashId) + ".glyph"] ?? rects[RedlineID.row(bashId) + ".chip"]
         }
         try withContainer([bash, ask], morph: [0, 1], redlines: false) { container, p in
-            let shown = containerText(container)
+            // The rail is tiles and glyphs, so it may read as nothing; the
+            // expanded read before it has to find text.
+            let shown = containerText(container, mayBeBlank: p == 1)
             if p == 0 { expanded = shown } else { rail = shown }
         }
         for want in ["run npm test?", "which env name?", "approve", "deny", "answer in terminal"] {
