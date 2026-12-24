@@ -46,15 +46,15 @@ extension Ghostty.SurfaceView {
             ghostty_surface_free_text(surface, &text)
         }
 
-        for link in candidates {
-            if let open = LinkRouting.route(
-                link: link, modifiers: event.modifierFlags, sessionId: sessionId,
-                browserAvailable: true, pwd: pwd) {
-                return PendingLinkClick(
-                    open: open, sessionId: sessionId, location: event.locationInWindow,
-                    mods: Ghostty.ghosttyMods(event.modifierFlags))
-            }
-        }
-        return nil
+        // Usually the same text twice; check the file once.
+        if candidates.count == 2, candidates[0] == candidates[1] { candidates.removeLast() }
+
+        guard let open = LinkRouting.route(
+            candidates: candidates, modifiers: event.modifierFlags, sessionId: sessionId,
+            browserAvailable: true, pwd: pwd)
+        else { return nil }
+        return PendingLinkClick(
+            open: open, sessionId: sessionId, location: event.locationInWindow,
+            mods: Ghostty.ghosttyMods(event.modifierFlags))
     }
 }

@@ -3825,6 +3825,9 @@ class WorkspaceViewContainer: NSView {
         focusShortcutTarget(target)
     }
 
+    /// Whether the terminal on screen belongs to a thread.
+    var isShowingThread: Bool { coordinator.isShowingThread }
+
     /// The terminal area's last pane closed.
     func shownTerminalEmptied(_ closed: SplitTree<Ghostty.SurfaceView>) {
         coordinator.shownTerminalEmptied(closed)

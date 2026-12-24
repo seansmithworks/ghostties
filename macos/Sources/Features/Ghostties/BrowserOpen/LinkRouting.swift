@@ -2,9 +2,9 @@ import AppKit
 
 /// What a left click on a link in a Ghostties thread does, the way a browser
 /// treats links: a plain click opens it in the thread's paired browser in
-/// front, Cmd-click opens it in a background tab. Web links, and files and
-/// folders that exist (images, html, text alike), all go there. Anything
-/// else keeps the terminal's own click.
+/// front, Cmd-click opens it in a background tab. Web links, folders that
+/// exist, and files the browser can show (images, html, PDF, text) all go
+/// there. Anything else keeps the terminal's own click.
 enum LinkRouting {
     enum Placement: Equatable {
         /// The browser shows it and takes the keys.
@@ -36,7 +36,31 @@ enum LinkRouting {
               let placement = placement(for: modifiers),
               let target = target(for: link, pwd: pwd, fileManager: fileManager)
         else { return nil }
+        if case .path(let path) = target, !LocalContentServer.canShow(path, pwd: pwd) { return nil }
         return Open(target: target, placement: placement)
+    }
+
+    /// Where a click goes when the terminal reads it more than one way: the
+    /// link's own target first, then the word shown. The first that names a
+    /// real file decides, even when the browser can't show it. Falling through
+    /// to the word could open a different file of the same name.
+    static func route(
+        candidates: [String],
+        modifiers: NSEvent.ModifierFlags,
+        sessionId: UUID?,
+        browserAvailable: Bool,
+        pwd: String?,
+        fileManager: FileManager = .default
+    ) -> Open? {
+        for link in candidates {
+            if let open = route(
+                link: link, modifiers: modifiers, sessionId: sessionId,
+                browserAvailable: browserAvailable, pwd: pwd, fileManager: fileManager) {
+                return open
+            }
+            if case .path = target(for: link, pwd: pwd, fileManager: fileManager) { return nil }
+        }
+        return nil
     }
 
     /// No modifier opens in front, Command alone behind. Shift, Option and

@@ -16,6 +16,7 @@ struct ProjectContextMenu: ViewModifier {
     let project: Project
 
     @EnvironmentObject private var store: WorkspaceStore
+    @EnvironmentObject private var coordinator: SessionCoordinator
 
     func body(content: Content) -> some View {
         content
@@ -29,7 +30,7 @@ struct ProjectContextMenu: ViewModifier {
                 }
                 Divider()
                 Button("Remove", role: .destructive) {
-                    store.removeProject(id: project.id)
+                    coordinator.removeProjectWithConfirmation(id: project.id, from: store)
                 }
             }
             #if DEBUG

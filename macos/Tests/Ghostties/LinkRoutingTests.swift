@@ -114,6 +114,125 @@ final class LinkRoutingTests: XCTestCase {
         XCTAssertNil(LinkRouting.route(link: "shot.png", modifiers: [], sessionId: thread, browserAvailable: true, pwd: "relative/dir"))
     }
 
+    // MARK: What the browser can show
+
+    private func write(_ name: String, _ contents: Data = Data("x = 1\n".utf8)) {
+        FileManager.default.createFile(atPath: dir + "/" + name, contents: contents)
+    }
+
+    func testSourceFilesImagesAndHtmlAreClaimed() {
+        for name in ["main.swift", "Makefile", "photo.png", "page.html"] {
+            write(name)
+            XCTAssertEqual(route(name)?.target, file(name), name)
+        }
+    }
+
+    func testHiddenFilesStayTheTerminals() throws {
+        for name in [".gitignore", ".env"] {
+            write(name)
+            XCTAssertNil(route("./" + name), name)
+            XCTAssertNil(route(dir + "/" + name, .command), name)
+        }
+        try FileManager.default.createSymbolicLink(atPath: dir + "/env", withDestinationPath: dir + "/.env")
+        XCTAssertNil(route("env"), "a link to a hidden file is refused by the server")
+    }
+
+    func testBinariesAndArchivesStayTheTerminals() {
+        write("tool", Data([0xCF, 0xFA, 0xED, 0xFE, 0x0C, 0x00, 0x00, 0x01]))
+        write("a.zip", Data([0x50, 0x4B, 0x03, 0x04, 0x14, 0x00, 0x00, 0x00]))
+        write("a.gz", Data([0x1F, 0x8B, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00]))
+        write("font.woff2")
+        for name in ["./tool", "a.zip", "a.gz", "font.woff2"] {
+            XCTAssertNil(route(name), name)
+        }
+    }
+
+    func testALargeTextFileStaysTheTerminals() {
+        write("huge.log", Data(repeating: UInt8(ascii: "a"), count: LocalContentServer.maxClickableTextBytes + 1))
+        XCTAssertNil(route("huge.log"))
+    }
+
+    private func makeFile(_ relative: String) throws {
+        let parent = (dir + "/" + relative as NSString).deletingLastPathComponent
+        try FileManager.default.createDirectory(atPath: parent, withIntermediateDirectories: true)
+        write(relative)
+    }
+
+    func testHiddenFoldersInAProjectStillOpen() throws {
+        for name in [".claude/worktrees/x/README.md", ".github/workflows/ci.yml"] {
+            try makeFile(name)
+            XCTAssertEqual(route(name)?.target, file(name), name)
+        }
+    }
+
+    /// `dir` stands in for the home folder.
+    func testSecretsInHomesHiddenFoldersStayTheTerminals() throws {
+        for name in [".ssh/id_rsa", ".aws/credentials", ".config/gh/hosts.yml"] {
+            try makeFile(name)
+            let path = dir + "/" + name
+            let top = dir + "/" + name.prefix { $0 != "/" }
+            XCTAssertFalse(LocalContentServer.canShow(path, pwd: dir, home: dir), name)
+            XCTAssertFalse(LocalContentServer.canShow(path, pwd: nil, home: dir), name)
+            XCTAssertTrue(LocalContentServer.canShow(path, pwd: top, home: dir), "thread inside: " + name)
+        }
+        XCTAssertFalse(LocalContentServer.canShow(dir + "/.ssh/id_rsa", pwd: dir + "/.aws", home: dir))
+        try FileManager.default.createSymbolicLink(atPath: dir + "/keys", withDestinationPath: dir + "/.ssh")
+        XCTAssertFalse(LocalContentServer.canShow(dir + "/keys/id_rsa", pwd: dir, home: dir), "a link into ~/.ssh")
+    }
+
+    func testListedTypesInHomesHiddenFoldersStillOpen() throws {
+        for name in [".claude/settings.json", ".claude/plans/plan.md", ".claude/plans/plan.html",
+                     ".ghostties-evidence/shot.png", ".ghostties-evidence/report.pdf"] {
+            try makeFile(name)
+            XCTAssertTrue(LocalContentServer.canShow(dir + "/" + name, pwd: dir, home: dir), name)
+        }
+        XCTAssertTrue(LocalContentServer.canShow(dir + "/.claude", pwd: dir, home: dir), "the folder itself")
+        try makeFile(".claude/.env")
+        XCTAssertFalse(LocalContentServer.canShow(dir + "/.claude/.env", pwd: dir, home: dir))
+    }
+
+    func testAFileThatIsNotHereIsJudgedByNameAlone() {
+        let binary = Data([0x00, 0x01])
+        write("code.swift", binary)
+        write("Notes")
+        write("a.zip", binary)
+        let unread: (URL) -> Bool = { _ in false }
+        XCTAssertTrue(LocalContentServer.canShow(dir + "/code.swift", mayRead: unread))
+        XCTAssertFalse(LocalContentServer.canShow(dir + "/Notes", mayRead: unread))
+        XCTAssertFalse(LocalContentServer.canShow(dir + "/a.zip", mayRead: unread))
+    }
+
+    func testTextInOtherEncodingsIsClaimed() {
+        write("wide.log", Data([0xFF, 0xFE, 0x68, 0x00, 0x69, 0x00]))
+        write("latin.log", Data([0x63, 0x61, 0x66, 0xE9]))
+        XCTAssertEqual(route("wide.log")?.target, file("wide.log"))
+        XCTAssertEqual(route("latin.log")?.target, file("latin.log"))
+    }
+
+    func testPipesAndLinksOutOfTheFolderStayTheTerminals() throws {
+        XCTAssertEqual(mkfifo(dir + "/pipe.log", 0o600), 0)
+        XCTAssertNil(route("pipe.log"))
+        try FileManager.default.createSymbolicLink(atPath: dir + "/docs/out.txt", withDestinationPath: dir + "/notes.txt")
+        XCTAssertNil(route("docs/out.txt"))
+    }
+
+    /// A hyperlink to a file elsewhere, shown as a name the thread's own
+    /// folder also has.
+    func testARefusedLinkNeverOpensAnotherFileOfTheSameName() throws {
+        write("report")
+        try FileManager.default.createDirectory(atPath: dir + "/other", withIntermediateDirectories: true)
+        write("other/report", Data([0x00, 0x01]))
+        func route(_ candidates: [String]) -> AgentBrowserTarget? {
+            LinkRouting.route(candidates: candidates, modifiers: .command, sessionId: thread,
+                              browserAvailable: true, pwd: dir)?.target
+        }
+
+        XCTAssertNil(route(["file://" + dir + "/other/report", "report"]))
+        // A link that names nothing here still falls back to the word.
+        XCTAssertEqual(route(["file://" + dir + "/gone/report", "report"]), file("report"))
+        XCTAssertEqual(route(["report"]), file("report"))
+    }
+
     // MARK: Fallbacks
 
     func testNoSessionStampStaysTheTerminals() {
