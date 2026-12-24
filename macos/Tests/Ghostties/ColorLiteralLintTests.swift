@@ -47,7 +47,7 @@ struct ColorLiteralLintTests {
 
     /// `#RRGGBB`, `0xRRGGBB`, `Color(red:` / `(white:` / `(srgbRed:` / `(hue:`
     /// (also `NSColor`), and `.white` / `.black` `.opacity(<number>)`.
-    private static let pattern = try! NSRegularExpression(
+    private static let pattern = NSRegularExpression.known(
         pattern: #"#[0-9A-Fa-f]{6}\b|\b0x[0-9A-Fa-f]{6}\b|\b(?:NS|UI)?Color\([^)]*?\b(?:srgbRed|red|white|hue):|\.(?:white|black)\.opacity\(\s*[0-9.]+\s*\)"#
     )
 

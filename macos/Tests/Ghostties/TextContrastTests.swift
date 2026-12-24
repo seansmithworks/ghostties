@@ -66,7 +66,7 @@ struct TextContrastTests {
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         .appendingPathComponent("Sources/Features")
 
-    private static let pattern = try! NSRegularExpression(
+    private static let pattern = NSRegularExpression.known(
         pattern: #"\.foregroundStyle\(\s*(?:\.tertiary\s*\)|Color\.white\.opacity\()"#
     )
 

@@ -117,9 +117,13 @@ final class SessionAttentionTests: XCTestCase {
 
     func testIdlePromptKeepsPendingAttention() {
         func wrapper(_ hook: String) -> ClaudeHookWrapper {
-            try! JSONDecoder().decode(ClaudeHookWrapper.self, from: Data(#"""
-            {"ghosttiesSessionId":"\#(sid.uuidString)","updatedAt":1700000100,"hook":\#(hook)}
-            """#.utf8))
+            do {
+                return try JSONDecoder().decode(ClaudeHookWrapper.self, from: Data(#"""
+                {"ghosttiesSessionId":"\#(sid.uuidString)","updatedAt":1700000100,"hook":\#(hook)}
+                """#.utf8))
+            } catch {
+                preconditionFailure("bad fixture JSON: \(error)")
+            }
         }
         let idleW = wrapper(#"{"cwd":"/tmp","hook_event_name":"Notification","notification_type":"idle_prompt","session_id":"e"}"#)
         let derived = ClaudeStateStore.derive(from: idleW)!

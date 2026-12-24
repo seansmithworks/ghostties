@@ -18,8 +18,12 @@ struct BrowserAgentGatewayHTTPTests {
                 respond(.json(200, ["Browser": "Chrome/144", "webSocketDebuggerUrl": "\(ws)/browser/abc"]))
             case "/json/list", "/json":
                 let list = [["id": "A", "type": "page", "webSocketDebuggerUrl": "\(ws)/page/A"]]
-                let data = try! JSONSerialization.data(withJSONObject: list, options: [.withoutEscapingSlashes])
-                respond(.init(status: 200, body: data))
+                do {
+                    let data = try JSONSerialization.data(withJSONObject: list, options: [.withoutEscapingSlashes])
+                    respond(.init(status: 200, body: data))
+                } catch {
+                    preconditionFailure("bad target list: \(error)")
+                }
             default:
                 respond(.json(404, [:]))
             }

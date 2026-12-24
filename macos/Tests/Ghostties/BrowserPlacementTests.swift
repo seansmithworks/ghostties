@@ -444,7 +444,7 @@ final class BrowserPlacementTests: XCTestCase {
     /// a window that isn't key draws none, and it returns with the keys.
     func testTheFocusRingShowsOnlyWhileTheWindowIsKey() {
         let (container, hosted, _) = host()
-        let window = hosted as! KeyableWindow
+        guard let window = hosted as? KeyableWindow else { return XCTFail("the hosted window is not a KeyableWindow") }
         let surface = NSTextView(frame: NSRect(x: 0, y: 0, width: 100, height: 100))
         container.terminalCardForTesting.addSubview(surface)
         container.terminalKeyTargetForTesting = surface
