@@ -1291,7 +1291,7 @@ struct RecentsListView: View {
         )
         .equatable()
         .contextMenu {
-            let actions = SessionRowMenu.actions(isRunning: coordinator.isRunning(id: session.id), canResume: session.resume != nil)
+            let actions = SessionRowMenu.actions(isRunning: coordinator.isRunningInAnyWindow(id: session.id), canResume: session.resume != nil)
             ForEach(Array(actions.enumerated()), id: \.offset) { _, action in
                 if let action {
                     Button(action.title, role: action == .delete ? .destructive : nil) {
@@ -1351,8 +1351,7 @@ struct RecentsListView: View {
         case .startFresh:
             relaunchSession(session, mode: .fresh)
         case .delete:
-            coordinator.clearRuntime(id: session.id)
-            store.removeSession(id: session.id)
+            coordinator.deleteSession(id: session.id, from: store)
         }
     }
 

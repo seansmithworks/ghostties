@@ -311,6 +311,7 @@ final class SessionCoordinator: ObservableObject {
     init(ghostty: Ghostty.App, notificationCenter: NotificationCenter = .default) {
         self.ghostty = ghostty
         self.notificationCenter = notificationCenter
+        Self.allWindows.add(self)
         #if DEBUG
         // Before any session spawns, so restored terminals get the control
         // endpoint in their environment. Idempotent across windows. Never
@@ -342,6 +343,7 @@ final class SessionCoordinator: ObservableObject {
     init() {
         self.ghostty = nil
         self.notificationCenter = .default
+        Self.allWindows.add(self)
     }
     #endif
 
@@ -369,6 +371,14 @@ final class SessionCoordinator: ObservableObject {
             return createBrowserSession(session: session, template: template, project: project, activate: takesFocus, route: browserRoute)
         }
 
+        // Counts as running from here, in every window: `.running` is only set
+        // once the command below has resolved, seconds later.
+        Self.launchingIds.insert(session.id)
+        defer { Self.launchingIds.remove(session.id) }
+        #if DEBUG
+        if let launchOverrideForTesting { return await launchOverrideForTesting() }
+        #endif
+
         guard let ghosttyApp = ghostty?.app else { return false }
 
         // Register Ghostties' status hook with Codex on the first Codex
@@ -384,6 +394,8 @@ final class SessionCoordinator: ObservableObject {
             // this run.
             codexSessionLaunchTimes[session.id] = Date()
         }
+
+        let hadRecord = sessionStore.sessions.contains { $0.id == session.id }
 
         // Build the full command string and resolve the binary path, both off
         // the main thread. buildCommand() may write prompt cache files and
@@ -421,6 +433,10 @@ final class SessionCoordinator: ObservableObject {
             timeoutTask.cancel()
             return result
         }()
+
+        // The project may have been removed while the command resolved; a
+        // surface now would be a process with no record.
+        if hadRecord, !sessionStore.sessions.contains(where: { $0.id == session.id }) { return false }
 
         // Every resolved command (agent or otherwise) is written to a wrapper
         // script, not `exec`'d directly. Direct `&&` chaining breaks because
@@ -615,7 +631,9 @@ final class SessionCoordinator: ObservableObject {
 
     @discardableResult
     func relaunch(session: AgentSession, mode: RelaunchMode, takesFocus: Bool = true) async -> Bool {
-        let store = WorkspaceStore.shared
+        // Never a second process under one id, whichever window has the first.
+        guard !isRunningInAnyWindow(id: session.id) else { return false }
+        let store = sessionStore
         guard let project = store.projects.first(where: { $0.id == session.projectId }),
               let template = store.templates.first(where: { $0.id == session.templateId }) else {
             Self.logger.warning("Cannot relaunch '\(session.name, privacy: .public)': template or project not found")
@@ -1386,7 +1404,48 @@ final class SessionCoordinator: ObservableObject {
 
     // MARK: - Lifecycle
 
-    /// Check if a session has a live surface.
+    /// Threads between a launch request and their surface, in any window.
+    private static var launchingIds: Set<UUID> = []
+
+    #if DEBUG
+    /// Test-only: stands in for the rest of a terminal launch, which needs
+    /// GhosttyKit. Runs while the thread counts as launching. nil in production.
+    var launchOverrideForTesting: (() async -> Bool)?
+    #endif
+
+    /// Every window's coordinator, held weakly.
+    private static let allWindows = NSHashTable<SessionCoordinator>.weakObjects()
+
+    /// The window running `id`'s process, if any.
+    private func windowRunning(id: UUID) -> SessionCoordinator? {
+        Self.allWindows.allObjects.first { $0.isRunning(id: id) }
+    }
+
+    /// Ask this, not `isRunning`, before anything that would orphan or
+    /// duplicate a running process. A thread still launching counts.
+    func isRunningInAnyWindow(id: UUID) -> Bool {
+        Self.launchingIds.contains(id) || windowRunning(id: id) != nil
+    }
+
+    /// Delete a stopped thread's record. A menu can be stale, so this checks
+    /// again at the time of the click.
+    func deleteSession(id: UUID, from store: WorkspaceStore) {
+        guard !isRunningInAnyWindow(id: id) else { return }
+        clearRuntime(id: id)
+        store.removeSession(id: id)
+    }
+
+    /// "Remove" on a project. Asks first when removing it would stop a running
+    /// thread, in any window.
+    func removeProjectWithConfirmation(id: UUID, from store: WorkspaceStore) {
+        let remove = { store.removeProject(id: id) }
+        guard store.sessions.contains(where: { $0.projectId == id && isRunningInAnyWindow(id: $0.id) }) else {
+            return remove()
+        }
+        confirm("Remove Project?", "Its running threads will be stopped.", button: "Remove", then: remove)
+    }
+
+    /// Check if a session has a live surface in this window.
     func isRunning(id: UUID) -> Bool {
         (sessionTrees[id] != nil || browserManagers[id] != nil) && statuses[id] == .running
     }
@@ -1590,11 +1649,34 @@ final class SessionCoordinator: ObservableObject {
         }
     }
 
+    /// Asks in the window's close sheet before `proceed`; runs it at once when
+    /// there is no window to ask in.
+    func confirm(_ messageText: String, _ informativeText: String, button: String, then proceed: @escaping () -> Void) {
+#if DEBUG
+        if let confirmCloseOverrideForTesting {
+            confirmCloseOverrideForTesting(messageText, informativeText, proceed)
+            return
+        }
+#endif
+        guard let controller = terminalController else { return proceed() }
+        controller.confirmClose(
+            messageText: messageText,
+            informativeText: informativeText,
+            confirmButtonTitle: button,
+            completion: proceed
+        )
+    }
+
     /// Stop from the sidebar. A browser session asks first, using the same
     /// sheet as the terminal's close confirmation; terminal sessions stop
     /// immediately, as before. Closing one tab inside the browser never
     /// comes through here, so it never prompts.
     func stopSessionWithConfirmation(id: UUID) {
+        // Another window's thread is stopped (and confirmed) by that window.
+        if let owner = windowRunning(id: id), owner !== self {
+            owner.stopSessionWithConfirmation(id: id)
+            return
+        }
         guard let manager = browserManagers[id] else {
             closeSession(id: id)
             return

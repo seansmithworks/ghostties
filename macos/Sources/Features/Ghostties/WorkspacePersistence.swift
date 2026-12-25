@@ -198,11 +198,19 @@ struct WorkspacePersistence {
 
     // MARK: - Read / Write
 
-    static func load() -> State {
-        load(from: directory)
+    /// What a load produced. When `unpreservedFile` is set, `state` is an
+    /// empty stand-in while the user's data is still in that file (unreadable,
+    /// or corrupt and impossible to back up), so nothing may be saved over it.
+    struct LoadResult {
+        var state: State
+        var unpreservedFile: URL?
     }
 
     static func load(from directory: URL) -> State {
+        loadResult(from: directory).state
+    }
+
+    static func loadResult(from directory: URL) -> LoadResult {
         let signpostState = Perf.signposter.beginInterval("workspace.load")
         defer { Perf.signposter.endInterval("workspace.load", signpostState) }
         let url = fileURL(in: directory)
@@ -217,17 +225,23 @@ struct WorkspacePersistence {
             if migrated.hasShownPinMigrationNotice && !state.hasShownPinMigrationNotice {
                 save(migrated, to: directory)
             }
-            return migrated
+            return LoadResult(state: migrated)
         } catch is DecodingError {
             logger.error("Corrupted workspace.json, backing up and starting fresh")
-            backupCorruptFile(at: url)
+            let backedUp = backupCorruptFile(at: url)
             // Brand-new install equivalent: no legacy pins to clear, but we run
             // the migration anyway so the flag is set and the toast won't fire.
-            return migratePinSemanticsIfNeeded(State())
+            return LoadResult(state: migratePinSemanticsIfNeeded(State()), unpreservedFile: backedUp ? nil : url)
         } catch {
-            // File doesn't exist or can't be read — start fresh.
+            // Only a file that isn't there is a new install. `attributesOfItem`
+            // doesn't follow links, so a dangling symlink counts as present.
+            let isMissing = (error as? CocoaError)?.code == .fileReadNoSuchFile
+                && (try? FileManager.default.attributesOfItem(atPath: url.path)) == nil
+            if !isMissing {
+                logger.error("Can't read workspace.json, not saving this session: \(error.localizedDescription)")
+            }
             // Brand-new install: no toast, no legacy pins, flag flipped to true.
-            return migratePinSemanticsIfNeeded(State())
+            return LoadResult(state: migratePinSemanticsIfNeeded(State()), unpreservedFile: isMissing ? nil : url)
         }
     }
 
@@ -336,12 +350,36 @@ struct WorkspacePersistence {
         return validated
     }
 
+    /// How many corrupt files are kept: `workspace.corrupt.json` (newest),
+    /// then `workspace.corrupt.2.json` and up.
+    static let maxCorruptBackups = 5
+
     /// Renames a corrupt workspace file so the user can recover data manually.
-    private static func backupCorruptFile(at url: URL) {
-        let backupURL = url.deletingPathExtension()
-            .appendingPathExtension("corrupt.json")
-        try? FileManager.default.removeItem(at: backupURL)
-        try? FileManager.default.moveItem(at: url, to: backupURL)
+    /// Earlier backups shift up one; only the oldest of a full set is dropped.
+    /// False when the file could not be moved and is still in place.
+    private static func backupCorruptFile(at url: URL) -> Bool {
+        let base = url.deletingPathExtension()
+        func backup(_ number: Int) -> URL {
+            base.appendingPathExtension(number == 1 ? "corrupt.json" : "corrupt.\(number).json")
+        }
+        let fileManager = FileManager.default
+
+        var free = 1
+        while free < maxCorruptBackups, fileManager.fileExists(atPath: backup(free).path) {
+            free += 1
+        }
+        try? fileManager.removeItem(at: backup(free))
+        for number in stride(from: free, to: 1, by: -1) {
+            try? fileManager.moveItem(at: backup(number - 1), to: backup(number))
+        }
+
+        do {
+            try fileManager.moveItem(at: url, to: backup(1))
+            return true
+        } catch {
+            logger.error("Failed to back up corrupt workspace.json: \(error.localizedDescription)")
+            return false
+        }
     }
 
     /// Safety net for `WorkspaceStore.pruneStaleSessionsAtLaunch()` — copies
