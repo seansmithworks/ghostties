@@ -1,5 +1,6 @@
 import Foundation
 import Security
+import UniformTypeIdentifiers
 
 /// Serves one local folder to the browser Ghostties opened for an agent, over
 /// loopback http, so `gt browser open page.html` works without ever allowing
@@ -152,7 +153,7 @@ final class LocalContentServer: @unchecked Sendable {
         // containment test, and a link to a dotfile inside it fails the
         // hidden test (`isServable`).
         let resolved = candidate.resolvingSymlinksInPath().standardizedFileURL
-        guard isServable(resolved) else { return Self.refuse(404) }
+        guard Self.isServable(resolved, in: root) else { return Self.refuse(404) }
 
         var isDirectory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: resolved.path, isDirectory: &isDirectory) else { return Self.refuse(404) }
@@ -165,7 +166,7 @@ final class LocalContentServer: @unchecked Sendable {
                 return redirect
             }
             let index = resolved.appendingPathComponent("index.html").resolvingSymlinksInPath().standardizedFileURL
-            if isServable(index),
+            if Self.isServable(index, in: root),
                (try? index.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true,
                let data = try? Data(contentsOf: index, options: .mappedIfSafe) {
                 return Self.ok(data, contentType: Self.mimeType(forExtension: "html"))
@@ -176,14 +177,18 @@ final class LocalContentServer: @unchecked Sendable {
         // Regular files only: reading a FIFO or device would block or misbehave.
         guard (try? resolved.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true,
               let data = try? Data(contentsOf: resolved, options: .mappedIfSafe) else { return Self.refuse(404) }
-        return Self.ok(data, contentType: Self.mimeType(forExtension: resolved.pathExtension))
+        // Plain text (.txt, .md) and unlisted types say what the bytes are.
+        let listed = Self.mimeTypes[resolved.pathExtension.lowercased()]
+        var type = listed ?? "application/octet-stream"
+        if listed?.hasPrefix("text/plain") ?? true { type = Self.textType(data) ?? type }
+        return Self.ok(data, contentType: type)
     }
 
     /// Whether a resolved path may be served: it is the root or beneath it,
     /// and nothing between the root and it is hidden. The request's own
     /// components are checked before resolving; this checks where they lead.
-    private func isServable(_ resolved: URL) -> Bool {
-        guard Self.isContained(resolved, in: root) else { return false }
+    private static func isServable(_ resolved: URL, in root: URL) -> Bool {
+        guard isContained(resolved, in: root) else { return false }
         return !resolved.path.dropFirst(root.path.count).split(separator: "/").contains { $0.hasPrefix(".") }
     }
 
@@ -216,7 +221,7 @@ final class LocalContentServer: @unchecked Sendable {
         var rows: [String] = []
         for name in names where !name.hasPrefix(".") {
             let child = directory.appendingPathComponent(name).resolvingSymlinksInPath().standardizedFileURL
-            guard isServable(child) else { continue }
+            guard Self.isServable(child, in: root) else { continue }
             var isDirectory: ObjCBool = false
             FileManager.default.fileExists(atPath: child.path, isDirectory: &isDirectory)
             let slash = isDirectory.boolValue ? "/" : ""
@@ -231,6 +236,104 @@ final class LocalContentServer: @unchecked Sendable {
             .replacingOccurrences(of: "<", with: "&lt;")
             .replacingOccurrences(of: ">", with: "&gt;")
             .replacingOccurrences(of: "\"", with: "&quot;")
+    }
+
+    // MARK: - What a click may claim
+
+    /// Above this, a text file with no known type is left to the terminal:
+    /// the page would render all of it.
+    static let maxClickableTextBytes = 10_000_000
+
+    /// How much of a file is read to tell whether it is text.
+    private static let sniffLength = 64 * 1024
+
+    /// Whether a click on `path` may open it in the browser.
+    ///
+    /// A folder always may. A file may not if its name starts with a dot or
+    /// the server would refuse it. A type in `mimeTypes` then may if the
+    /// browser displays it. Anything else may if it is readable text and not
+    /// `isPrivate`, judging the path as named and with symlinks resolved.
+    /// This runs on the click, so at most `sniffLength` bytes are read, and
+    /// none unless `mayRead` says the file is here; then its name decides.
+    static func canShow(
+        _ path: String,
+        pwd: String? = nil,
+        home: String = NSHomeDirectory(),
+        mayRead: (URL) -> Bool = LocalContentServer.isOnThisMac
+    ) -> Bool {
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) else { return false }
+
+        if isDirectory.boolValue { return true }
+
+        let url = URL(fileURLWithPath: path).standardizedFileURL
+        let resolved = url.resolvingSymlinksInPath().standardizedFileURL
+        let root = url.deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL
+        guard !url.lastPathComponent.hasPrefix("."), !resolved.lastPathComponent.hasPrefix("."),
+              isServable(resolved, in: root),
+              let values = try? resolved.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
+              values.isRegularFile == true
+        else { return false }
+
+        // Fonts and wasm are served for pages to load, not to be looked at.
+        if let type = mimeTypes[resolved.pathExtension.lowercased()] {
+            return !type.hasPrefix("font/") && type != "application/wasm"
+        }
+        // Only listed types could be shown before text was; a secret in home
+        // (`~/.ssh/id_rsa`) is not newly put on screen.
+        let homeURL = URL(fileURLWithPath: home, isDirectory: true).standardizedFileURL
+        let folder = { pwd.map { URL(fileURLWithPath: $0, isDirectory: true).standardizedFileURL } }
+        guard !isPrivate(url, home: homeURL, pwd: folder),
+              !isPrivate(resolved, home: homeURL.resolvingSymlinksInPath().standardizedFileURL,
+                         pwd: { folder()?.resolvingSymlinksInPath().standardizedFileURL })
+        else { return false }
+        // The page renders all of it, so a huge log is left to the terminal.
+        guard (values.fileSize ?? 0) <= maxClickableTextBytes else { return false }
+        guard mayRead(resolved) else {
+            return UTType(filenameExtension: resolved.pathExtension)?.conforms(to: .text) ?? false
+        }
+        guard let handle = try? FileHandle(forReadingFrom: resolved) else { return false }
+        defer { try? handle.close() }
+        do {
+            return textType(try handle.read(upToCount: sniffLength) ?? Data()) != nil
+        } catch {
+            return false
+        }
+    }
+
+    /// On a local volume and, if it is in iCloud, downloaded: reading it will
+    /// not wait on a network.
+    static func isOnThisMac(_ url: URL) -> Bool {
+        guard let values = try? url.resourceValues(forKeys: [.volumeIsLocalKey, .ubiquitousItemDownloadingStatusKey])
+        else { return false }
+        return values.volumeIsLocal == true && values.ubiquitousItemDownloadingStatus != .notDownloaded
+    }
+
+    /// In a hidden folder directly in `home` (`~/.ssh`, `~/.aws`) that the
+    /// thread's folder `pwd` is not also in. `pwd` is only looked at then:
+    /// resolving it can hang on a dead network mount.
+    private static func isPrivate(_ url: URL, home: URL, pwd: () -> URL?) -> Bool {
+        guard isContained(url, in: home),
+              let top = url.path.dropFirst(home.path.count).split(separator: "/").first,
+              top.hasPrefix(".")
+        else { return false }
+        guard let pwd = pwd() else { return true }
+        return !isContained(pwd, in: home.appendingPathComponent(String(top)))
+    }
+
+    /// The plain-text content type for `data`, or nil when it is not text,
+    /// judged by its first `sniffLength` bytes. Text in another 8-bit or
+    /// multi-byte encoding claims no charset, so the browser picks one.
+    private static func textType(_ data: Data) -> String? {
+        let head = data.prefix(sniffLength)
+        if head.starts(with: [0xFF, 0xFE]) { return "text/plain; charset=utf-16le" }
+        if head.starts(with: [0xFE, 0xFF]) { return "text/plain; charset=utf-16be" }
+        // UTF-16 without a mark is full of NULs, so it counts as not text.
+        guard !head.contains(0) else { return nil }
+        // The cut may fall inside a character, which is at most 4 bytes.
+        let slack = head.count < data.count ? 3 : 0
+        let isUTF8 = (0...slack).contains { String(data: head.dropLast($0), encoding: .utf8) != nil }
+        return isUTF8 ? "text/plain; charset=utf-8" : "text/plain"
     }
 
     // MARK: - MIME
