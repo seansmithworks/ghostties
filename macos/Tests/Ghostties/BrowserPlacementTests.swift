@@ -224,7 +224,7 @@ final class BrowserPlacementTests: XCTestCase {
     private func host(_ sessions: [AgentSession] = []) -> (WorkspaceViewContainer, NSWindow, WorkspaceStore) {
         let store = WorkspaceStore(testingProjects: [atlas], testingSessions: sessions)
         let container = WorkspaceViewContainer(ghostty: Ghostty.App(), viewModel: StubViewModel(), store: store)
-        let coordinator = container.coordinatorForTesting
+        let coordinator = container.coordinator
         coordinator.agentKindLookupStoreForTesting = store
         for session in sessions {
             if session.templateId == AgentTemplate.browser.id {
@@ -284,11 +284,11 @@ final class BrowserPlacementTests: XCTestCase {
         XCTAssertTrue(container.isTerminalCardAccessibilityHiddenForTesting)
 
         // History is mounted in the terminal card and takes the canvas.
-        container.coordinatorForTesting.presentHistory()
+        container.coordinator.presentHistory()
         settle()
         XCTAssertFalse(container.isTerminalCardAccessibilityHiddenForTesting)
 
-        container.coordinatorForTesting.dismissHistory()
+        container.coordinator.dismissHistory()
         settle()
         XCTAssertTrue(container.isTerminalCardAccessibilityHiddenForTesting, "the browser has the canvas again")
     }
@@ -300,7 +300,7 @@ final class BrowserPlacementTests: XCTestCase {
         let other = terminal("reconnect race")
         let page = browser("Browser 3", made: .fullCanvas)
         let (container, _, store) = host([shell, other, page])
-        let coordinator = container.coordinatorForTesting
+        let coordinator = container.coordinator
 
         coordinator.focusSession(id: shell.id)
         coordinator.focusSession(id: page.id)
@@ -324,7 +324,7 @@ final class BrowserPlacementTests: XCTestCase {
         let other = terminal("reconnect race")
         let page = browser("Browser 3", made: .fullCanvas)
         let (container, _, store) = host([shell, other, page])
-        let coordinator = container.coordinatorForTesting
+        let coordinator = container.coordinator
 
         // Selected straight from launch: no terminal was showing before it.
         coordinator.focusSession(id: page.id)
@@ -339,7 +339,7 @@ final class BrowserPlacementTests: XCTestCase {
     func testCmdBOnAFullCanvasBrowserWithNoTerminalKeepsTheBrowser() {
         let page = browser("Browser 1", made: .fullCanvas)
         let (container, _, _) = host([page])
-        let coordinator = container.coordinatorForTesting
+        let coordinator = container.coordinator
         coordinator.focusSession(id: page.id)
 
         container.toggleBrowser()
@@ -358,7 +358,7 @@ final class BrowserPlacementTests: XCTestCase {
         let mine = browser("Browser 2", made: .split)
         let elsewhere = browser("Browser 9", made: .split)
         let (container, _, store) = host([shell, mine, elsewhere])
-        let coordinator = container.coordinatorForTesting
+        let coordinator = container.coordinator
         coordinator.seedPairedBrowserForTesting(terminal: shell.id, browser: mine.id)
         coordinator.focusSession(id: shell.id)
         container.toggleBrowser()   // focus already shows the pair; close it first
@@ -382,7 +382,7 @@ final class BrowserPlacementTests: XCTestCase {
         let shell = terminal("shell")
         let other = browser("Browser 9", made: .split)
         let (container, _, _) = host([shell, other])
-        let coordinator = container.coordinatorForTesting
+        let coordinator = container.coordinator
         coordinator.focusSession(id: shell.id)
 
         container.toggleBrowser()

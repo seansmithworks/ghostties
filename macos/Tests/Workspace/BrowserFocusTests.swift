@@ -53,7 +53,7 @@ final class BrowserFocusTests: XCTestCase {
     private func host() -> (WorkspaceViewContainer, NSWindow) {
         let store = WorkspaceStore(testingProjects: [], testingSessions: [])
         let container = WorkspaceViewContainer(ghostty: Ghostty.App(), viewModel: StubViewModel(), store: store)
-        container.coordinatorForTesting.agentKindLookupStoreForTesting = store
+        container.coordinator.agentKindLookupStoreForTesting = store
         let window = KeyableWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1000, height: 700),
             styleMask: [.borderless], backing: .buffered, defer: false)

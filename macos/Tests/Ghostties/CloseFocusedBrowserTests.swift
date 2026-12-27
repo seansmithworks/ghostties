@@ -307,7 +307,7 @@ final class CloseFocusedBrowserTests: XCTestCase {
             window.windowController = nil
         }
         let container = try XCTUnwrap(window.contentView as? WorkspaceViewContainer)
-        let coordinator = container.coordinatorForTesting
+        let coordinator = container.coordinator
         coordinator.agentKindLookupStoreForTesting = WorkspaceStore(testingProjects: [], testingSessions: [])
         window.orderBack(nil)
         container.layoutSubtreeIfNeeded()

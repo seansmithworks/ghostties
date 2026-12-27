@@ -280,8 +280,6 @@ class WorkspaceViewContainer: NSView {
     private let store: WorkspaceStore
 
     #if DEBUG
-    /// Test-only: the container's own coordinator, for seeding live surfaces.
-    var coordinatorForTesting: SessionCoordinator { coordinator }
     /// The sidebar's mount and body counters (`MorphProbe`), read by the
     /// morph gates.
     let morphProbe = MorphProbe()

@@ -119,8 +119,8 @@ final class NeedsYouRowRailHeightTests: PrivateDefaultsTestCase {
             let (store, claude, sessions) = makeWorld(needsYou: needsYou)
             store.updateSidebarMode(reveal ? .closed : .pinned)
             let container = WorkspaceViewContainer(ghostty: Ghostty.App(), viewModel: StubViewModel(), store: store)
-            container.coordinatorForTesting.claudeStateStoreForTesting = claude
-            container.coordinatorForTesting.setActiveSessionIdForTesting(sessions[0].id)
+            container.coordinator.claudeStateStoreForTesting = claude
+            container.coordinator.setActiveSessionIdForTesting(sessions[0].id)
             let window = NSWindow(
                 contentRect: .init(x: 0, y: 0, width: 900, height: 620),
                 styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],

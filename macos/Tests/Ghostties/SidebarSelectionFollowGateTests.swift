@@ -76,7 +76,7 @@ final class SidebarSelectionFollowGateTests: PrivateDefaultsTestCase {
         }
         store.updateSidebarMode(.pinned)
         let container = WorkspaceViewContainer(ghostty: Ghostty.App(), viewModel: StubViewModel(), store: store)
-        container.coordinatorForTesting.setActiveSessionIdForTesting(sessions[0].id)
+        container.coordinator.setActiveSessionIdForTesting(sessions[0].id)
         let window = NSWindow(
             contentRect: .init(x: 0, y: 0, width: 900, height: 620),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
@@ -129,7 +129,7 @@ final class SidebarSelectionFollowGateTests: PrivateDefaultsTestCase {
         let trayTop = try frame(rig, RedlineID.trayGroup).minY
         XCTAssertTrue(start.map { $0.minY > trayTop } ?? true, "the thread starts off-screen, below the tray's top")
 
-        rig.container.coordinatorForTesting.setActiveSessionIdForTesting(target.id)
+        rig.container.coordinator.setActiveSessionIdForTesting(target.id)
         settle(rig)
 
         let gap = try gapAboveTray(rig, target)
@@ -145,7 +145,7 @@ final class SidebarSelectionFollowGateTests: PrivateDefaultsTestCase {
         defer { rig.close() }
         let last = try XCTUnwrap(rig.sessions.last)
 
-        rig.container.coordinatorForTesting.setActiveSessionIdForTesting(last.id)
+        rig.container.coordinator.setActiveSessionIdForTesting(last.id)
         settle(rig)
 
         XCTAssertGreaterThanOrEqual(try gapAboveTray(rig, last), clearance - tolerance, "the last row's clear space above the tray")
@@ -165,7 +165,7 @@ final class SidebarSelectionFollowGateTests: PrivateDefaultsTestCase {
         let rig = makeRig()
         defer { rig.close() }
         let target = rig.sessions[13]
-        rig.container.coordinatorForTesting.setActiveSessionIdForTesting(target.id)
+        rig.container.coordinator.setActiveSessionIdForTesting(target.id)
         settle(rig)
         XCTAssertEqual(try gapAboveTray(rig, target), clearance, accuracy: tolerance, "control: the selected row rests 8pt above the tray")
 
@@ -195,7 +195,7 @@ final class SidebarSelectionFollowGateTests: PrivateDefaultsTestCase {
         let rig = makeRig()
         defer { rig.close() }
         let target = rig.sessions[13]
-        rig.container.coordinatorForTesting.setActiveSessionIdForTesting(target.id)
+        rig.container.coordinator.setActiveSessionIdForTesting(target.id)
         settle(rig)
         let rested = try frame(rig, RedlineID.row(target.id))
 
