@@ -8,21 +8,35 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Release
 
 ## [Unreleased]
 
+---
+
+## [0.6.2] — 2026-12-27
+
+Click a link or a file path in a thread and it opens in that thread's browser. This release also stops Ghostties from switching off your Codex hooks, and fixes ways it could lose saved threads or split panes.
+
+### Added
+
+- **Move between the terminal and its browser from the keyboard.** With a thread's browser beside the terminal, ⌥⌘→ moves to the browser and ⌥⌘← comes back. A split pane in that direction still comes first. The View menu has the same two moves as Focus Browser and Focus Terminal.
+
 ### Changed
 
-- **Links, files and images open in the thread's browser like a browser would.** In a thread terminal, a click on a web link, a file path or an image opens it in that thread's browser beside the terminal and puts you there; Cmd-click opens it in a background tab and keeps you in the terminal. Paths as Claude Code prints them work too (`docs/foo/index.html`, `build_sn.py:561`): they're found from the terminal's folder, the line number is dropped, and only files that exist open. This also works inside Claude Code's full-screen view, where the click used to open Claude's own file viewer; clicks anywhere else still go to Claude. Shift, Option and Control clicks, drags, split panes, and terminals outside a thread work as before.
+- **Links, files and images open in the thread's browser like a browser would.** In a thread terminal, a click on a web link, a folder, or a file the browser can show (a web page, image, PDF or text) opens it in that thread's browser beside the terminal and puts you there; Cmd-click opens it in a background tab and keeps you in the terminal. Archives, hidden files and other files it can't show are left to the terminal. Paths as Claude Code prints them work too (`docs/foo/index.html`, `build_sn.py:561`): they're found from the terminal's folder, the line number is dropped, and only paths that exist open. This also works inside Claude Code's full-screen view, where the click used to open Claude's own file viewer; clicks anywhere else still go to Claude. A file sitting directly in your home folder, Desktop, Documents, Downloads or Library doesn't open this way. Shift, Option and Control clicks, drags, split panes, and terminals outside a thread work as before.
+- **Closing a window ends all of its threads, and asks first if any of them is busy.** It only checked the terminal on screen, and other threads could keep running out of sight. Undo the close in time and they all come back, still running. Close All Windows asks too.
 
 ### Fixed
 
-- **Threads from a closed window can be opened again.** Closing a window with a running thread left that thread dead to clicks in every other window until you quit. It now opens again once the time to undo the close is up. Until then the closed window still has it: undo the close and every thread comes back still running, with its row and browser, except any that you stopped or that ended in the meantime. There is never a second copy of one.
-- **Closing a window asks first when any of its threads is busy.** It only looked at the terminal on screen, so a window with an idle shell showing closed without a word while agents worked on other rows. Close All Windows asks too.
-- **Closing a browser right after opening it no longer crashes the app.** A browser closed while its page was still being created could take the whole app down.
-- **Cmd+V pastes a screenshot into Claude Code.** With only an image on the clipboard, the Cmd+V key did nothing; only Edit > Paste worked. The key, the menu and a right-click paste now all hand the image to Claude.
-- **Developer Tools no longer quits the app.** The wrench in the browser bar opens them in a window of their own; press it again, or close that window, to put them away.
-- **Cut, copy, paste and undo work in the browser.** Cmd+X, Cmd+C, Cmd+V, Cmd+A and Cmd+Z did nothing in a page or the address bar. They now work there, and in the app's other text fields.
-- **A new terminal no longer hangs once the browser is open.** With a browser loaded, a new terminal could stay blank and never start.
+- **Saved threads are no longer overwritten when they can't be read.** Ghostties took an unreadable file for a new install and saved an empty list over it. It now says so at launch and leaves the file untouched.
+- **Splits stay with their thread.** A new split pane, and whatever ran in it, could disappear when you switched threads. Typing `exit` in a thread's last pane now ends the thread instead of leaving a blank canvas. Cmd+Z no longer brings one thread's panes into another, and moving a pane between windows can no longer be undone, because undoing it could destroy the pane.
+- **Ghostties no longer switches off your Codex hooks.** It wrote its own Codex hook in a form Codex rejects, which turned off every Codex hook you had. It now writes it correctly, repairs its earlier entry at launch and leaves your other hooks alone. Codex may ask you to approve the repaired hook once more.
+- **A second window can't delete or restart a thread that is running.** Stop now reaches the window that has it, and removing a project asks first when any of its threads is running.
 - **Closing the browser never ends the thread beside it.** In the browser's last tab, Cmd+W closed the whole thread. It now asks "Close browser?" and closes only the browser, and typing goes back to the terminal. File > Close does the same; with the terminal in focus, both work as before.
-- **Ghostties no longer switches off your Codex hooks.** It wrote its own Codex hook in a form Codex rejects, which turned off every Codex hook you had. It now writes it correctly, repairs its earlier entry at launch and leaves your other hooks alone.
+- **A new terminal no longer hangs once the browser is open.** With a browser loaded, a new terminal could stay blank and never start.
+- **Developer Tools no longer quits the app.** The wrench in the browser bar opens them in a window of their own; press it again, or close that window, to put them away.
+- **Closing a browser right after opening it no longer crashes the app.**
+- **Cmd+V pastes a screenshot into Claude Code.** With only an image copied, pressing Cmd+V did nothing. It now hands the image to Claude, including in resumed threads and split panes, and so do Edit > Paste and a right-click paste.
+- **Cut, copy, paste and undo work in the browser.** Cmd+X, Cmd+C, Cmd+V, Cmd+A and Cmd+Z did nothing in a page or the address bar. They now work there, and in the app's other text fields.
+- **Busy task folders no longer stall sidebar updates.** Steady file changes could keep statuses from refreshing.
+- **Two smaller fixes.** Switching to the next or previous thread no longer acts as if it moved when it couldn't, and VoiceOver no longer jumps to a composer that has already been replaced.
 
 ---
 
