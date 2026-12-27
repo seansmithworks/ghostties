@@ -4,7 +4,8 @@ import AppKit
 /// treats links: a plain click opens it in the thread's paired browser in
 /// front, Cmd-click opens it in a background tab. Web links, folders that
 /// exist, and files the browser can show (images, html, PDF, text) all go
-/// there. Anything else keeps the terminal's own click.
+/// there. Cmd-click on a file the browser can't show goes to the terminal's
+/// own open. Anything else keeps the terminal's own click.
 enum LinkRouting {
     enum Placement: Equatable {
         /// The browser shows it and takes the keys.
@@ -40,6 +41,29 @@ enum LinkRouting {
         return Open(target: target, placement: placement)
     }
 
+    /// What to hand the terminal's own open (`Ghostty.App.openUnknownURL`,
+    /// which refuses what could run code) for a Cmd-click on a file that
+    /// exists and the browser can't show. A full-screen app with mouse
+    /// reporting on would otherwise get the click and the engine find no link.
+    /// Not a `.fileloc`: that check lets it through, and it can point at an app.
+    static func terminalOpen(
+        link: String,
+        modifiers: NSEvent.ModifierFlags,
+        sessionId: UUID?,
+        browserAvailable: Bool,
+        pwd: String?,
+        fileManager: FileManager = .default
+    ) -> String? {
+        guard sessionId != nil, browserAvailable,
+              placement(for: modifiers) == .background,
+              case .path(let path) = target(for: link, pwd: pwd, fileManager: fileManager),
+              !LocalContentServer.canShow(path, pwd: pwd),
+              URL(fileURLWithPath: path).resolvingSymlinksInPath().pathExtension.lowercased() != "fileloc"
+        else { return nil }
+        // A file URL goes as printed, so the safety check sees what was there.
+        return link.lowercased().hasPrefix("file://") ? withoutLineNumber(link) : path
+    }
+
     /// No modifier opens in front, Command alone behind. Shift, Option and
     /// Control keep their terminal meanings (extend selection, rectangle
     /// select, context menu).
@@ -68,12 +92,16 @@ enum LinkRouting {
         return resolvePath(link, pwd: pwd, fileManager: fileManager).map { .path($0) }
     }
 
+    private static func withoutLineNumber(_ text: String) -> String {
+        text.replacingOccurrences(of: #"(?::\d+){1,2}$"#, with: "", options: .regularExpression)
+    }
+
     /// A path as a terminal prints it, made absolute: a trailing `:line` or
     /// `:line:col` comes off, `~/` is home, and a relative path is under
     /// `pwd`. Nil unless it exists. A bare name (no `/`) must be a file, so a
     /// click on a word that happens to name a folder stays the terminal's.
     static func resolvePath(_ text: String, pwd: String?, fileManager: FileManager = .default) -> String? {
-        var path = text.replacingOccurrences(of: #"(?::\d+){1,2}$"#, with: "", options: .regularExpression)
+        var path = withoutLineNumber(text)
         guard !path.isEmpty else { return nil }
         let bare = !path.contains("/")
         if path.hasPrefix("~/") {

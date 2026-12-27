@@ -6,7 +6,13 @@ import GhosttyKit
 /// mouse reporting on (Claude Code) sees it. Release opens the link; a drag
 /// hands the press back so a selection starts where it began.
 struct PendingLinkClick {
-    let open: LinkRouting.Open
+    enum Destination: Equatable {
+        case browser(LinkRouting.Open)
+        /// The terminal's own open, given this text.
+        case terminal(String)
+    }
+
+    let destination: Destination
     let sessionId: UUID
     /// Where the press was, in window coordinates.
     let location: NSPoint
@@ -25,13 +31,14 @@ extension Ghostty.SurfaceView {
     /// is the terminal's: not a thread, no browser for it, a modifier other
     /// than Command, or nothing openable under the pointer. The link is what
     /// the terminal's own link detection finds there (URLs, paths, OSC 8),
-    /// else the word there, which opens only if it names a file.
+    /// else the word there, which opens only if it names a file. Only the
+    /// first of those may go to the terminal's own open.
     func linkClick(for event: NSEvent) -> PendingLinkClick? {
         guard event.clickCount == 1,
               let sessionId = ghosttiesSessionId,
               LinkRouting.placement(for: event.modifierFlags) != nil,
               let surface,
-              BrowserAgentControl.canOpen(sessionId: sessionId)
+              canOpenLinks(sessionId)
         else { return nil }
 
         var candidates: [String] = []
@@ -49,15 +56,31 @@ extension Ghostty.SurfaceView {
         // Usually the same text twice; check the file once.
         if candidates.count == 2, candidates[0] == candidates[1] { candidates.removeLast() }
 
-        for link in candidates {
-            if let open = LinkRouting.route(
+        for (index, link) in candidates.enumerated() {
+            var destination = LinkRouting.route(
                 link: link, modifiers: event.modifierFlags, sessionId: sessionId,
-                browserAvailable: true, pwd: pwd) {
+                browserAvailable: true, pwd: pwd).map(PendingLinkClick.Destination.browser)
+            if destination == nil, index == 0 {
+                destination = LinkRouting.terminalOpen(
+                    link: link, modifiers: event.modifierFlags, sessionId: sessionId,
+                    browserAvailable: true, pwd: pwd).map(PendingLinkClick.Destination.terminal)
+            }
+            if let destination {
                 return PendingLinkClick(
-                    open: open, sessionId: sessionId, location: event.locationInWindow,
+                    destination: destination, sessionId: sessionId, location: event.locationInWindow,
                     mods: Ghostty.ghosttyMods(event.modifierFlags))
             }
         }
         return nil
+    }
+
+    /// Opens a released link click. False when the browser could not.
+    func openLinkClick(_ click: PendingLinkClick) -> Bool {
+        switch click.destination {
+        case .browser(let open):
+            return BrowserAgentControl.openClickedLink(open, sessionId: click.sessionId)
+        case .terminal(let text):
+            return Ghostty.App.openUnknownURL(text)
+        }
     }
 }
