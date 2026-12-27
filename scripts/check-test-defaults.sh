@@ -1,6 +1,6 @@
 #!/bin/bash
 # check-test-defaults.sh — fails if a test can reach the app's real defaults
-# domain. Run by CI (test-ghostties.yml); takes no build and no arguments.
+# domain, or changes state the whole test process shares. Run by CI (test-ghostties.yml); takes no build and no arguments.
 #
 # Why: hosted tests run inside the app, so UserDefaults.standard IS the real
 # domain of any live build sharing the bundle ID. A test's write reaches that
@@ -10,7 +10,12 @@
 # (withDials, PrivateDefaultsTestCase), never .standard.
 #
 # Production gets the same line, because code under test writes too: settings
-# go through AppDefaults.store, and an @AppStorage names its store.
+# go through AppDefaults.store, and an @AppStorage names its store. In the
+# sidebar code a `defaults:` parameter defaults to it, so a caller that passes
+# nothing does not read the real domain.
+#
+# Tests run concurrently in one process, so none may change the working
+# directory or GHOSTTIES_STATE_DIR.
 #
 # Usage: scripts/check-test-defaults.sh [root]   (root defaults to the repo)
 set -uo pipefail
@@ -54,6 +59,18 @@ check "settings go through AppDefaults.store, not UserDefaults.standard" \
 check "an @AppStorage must name its store (AppDefaults.store, or a dial's SidebarDialTuning.store)" \
   '@AppStorage\([^,]*\)( |$)' \
   "$SOURCES"
+
+check "a defaults: parameter defaults to AppDefaults.store, not UserDefaults.standard" \
+  'defaults: *UserDefaults\?? *= *(UserDefaults)?\.standard\b' \
+  "$SOURCES/Features/Ghostties"
+
+ALL_TESTS=(macos/Tests cli/Tests)
+check "tests must not change the working directory; every other test shares it" \
+  'changeCurrentDirectoryPath' \
+  "${ALL_TESTS[@]}"
+check "tests must not set GHOSTTIES_STATE_DIR; pass the directory in" \
+  '(un)?setenv\( *"GHOSTTIES_STATE_DIR"' \
+  "${ALL_TESTS[@]}"
 
 if [[ "$fail" -ne 0 ]]; then
   echo "check-test-defaults: FAILED (see macos/Tests/Ghostties/GhosttiesTestIsolation.swift)"
