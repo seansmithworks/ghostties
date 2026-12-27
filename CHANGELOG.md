@@ -17,6 +17,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Release
 - **Developer Tools no longer quits the app.** The wrench in the browser bar opens them in a window of their own; press it again, or close that window, to put them away.
 - **Cut, copy, paste and undo work in the browser.** Cmd+X, Cmd+C, Cmd+V, Cmd+A and Cmd+Z did nothing in a page or the address bar. They now work there, and in the app's other text fields.
 - **A new terminal no longer hangs once the browser is open.** With a browser loaded, a new terminal could stay blank and never start.
+- **Closing the browser never ends the thread beside it.** In the browser's last tab, Cmd+W closed the whole thread. It now asks "Close browser?" and closes only the browser, and typing goes back to the terminal. File > Close does the same; with the terminal in focus, both work as before.
 
 ---
 

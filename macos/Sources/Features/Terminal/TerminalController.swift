@@ -1412,6 +1412,15 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
         (window?.contentView as? WorkspaceViewContainer)?.focusSwap(.left)
     }
 
+    // Ghostties: with the keys in the browser, Close is for the browser. It
+    // must not end the agent's terminal beside it.
+    @IBAction override func close(_ sender: Any) {
+        if let container = window?.contentView as? WorkspaceViewContainer, container.browserHasKeyboardFocus {
+            return container.closeWhatIsInFront()
+        }
+        super.close(sender)
+    }
+
     @IBAction func selectNextProject(_ sender: Any?) {
         NotificationCenter.default.post(name: .workspaceSelectNextProject, object: window)
     }

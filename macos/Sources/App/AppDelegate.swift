@@ -1291,9 +1291,7 @@ class AppDelegate: NSObject,
     /// overriding Ghostty's native `close_surface` binding (which closes the
     /// terminal surface with its own "Close Terminal?" confirmation and no
     /// notion of a sidebar session). Posts `.workspaceCloseSession`;
-    /// `WorkspaceViewContainer` observes it and calls
-    /// `SessionCoordinator.closeCurrentSessionWithConfirmation()`, which owns
-    /// the confirm / focus-neighbor / close-window logic.
+    /// `WorkspaceViewContainer.closeWhatIsInFront()` answers it.
     private func setupCloseSessionShortcut() {
         _ = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             guard event.modifierFlags.intersection([.command, .shift, .control, .option]) == [.command],

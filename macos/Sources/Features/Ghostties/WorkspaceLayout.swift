@@ -887,7 +887,7 @@ extension Notification.Name {
     /// workspace mode only (see `AppDelegate.isProjectFirstWorkspaceWindow(_:)`).
     /// The notification object is the originating NSWindow.
     /// `WorkspaceViewContainer` observes this, in every sidebar mode, and
-    /// calls `SessionCoordinator.closeCurrentSessionWithConfirmation()`.
+    /// calls `closeWhatIsInFront()`.
     static let workspaceCloseSession = Notification.Name("com.seansmithdesign.ghostties.workspace.closeSession")
 
     /// Posted by AppDelegate's Cmd+1-9 local-event monitor, project-first
