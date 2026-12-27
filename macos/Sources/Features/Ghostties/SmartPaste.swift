@@ -116,3 +116,24 @@ enum SmartPaste {
         Ghostty.Input.KeyEvent(key: .v, action: action, mods: .ctrl, unshiftedCodepoint: 0x76)
     }
 }
+
+extension Ghostty.SurfaceView {
+    /// The user is pasting and the terminal can take nothing from `pasteboard`.
+    /// True when it holds an image and Claude Code, running here (hook state or
+    /// foreground process), is sent a real Ctrl+V to read it with.
+    func smartPaste(from pasteboard: NSPasteboard) -> Bool {
+        guard pasteboard == .general, let model = surfaceModel,
+              SmartPaste.decision(
+                  sessionId: ghosttiesSessionId,
+                  store: .shared,
+                  foregroundIsClaude: model.foregroundPID.map(SmartPaste.isClaudeProcess(pid:)) ?? false,
+                  pasteboardTypes: (pasteboard.types ?? []).map(\.rawValue)
+              ) == .sendCtrlV,
+              // Bound, it would never reach Claude Code, and bound to paste it
+              // would be back here for good.
+              model.keyIsBinding(SmartPaste.ctrlV(action: .press)) == nil else { return false }
+        // The engine is in the middle of the key or click that pasted.
+        DispatchQueue.main.async { SmartPaste.sendCtrlV(to: model) }
+        return true
+    }
+}

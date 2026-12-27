@@ -1783,19 +1783,6 @@ extension Ghostty {
 
         @IBAction func paste(_ sender: Any?) {
             guard let surface = self.surface else { return }
-            // Smart paste: image-only clipboard while Claude runs here (hook
-            // state or foreground process) becomes a real Ctrl+V (Claude Code
-            // reads the image itself).
-            if let model = surfaceModel,
-               SmartPaste.decision(
-                   sessionId: ghosttiesSessionId,
-                   store: .shared,
-                   foregroundIsClaude: model.foregroundPID.map(SmartPaste.isClaudeProcess(pid:)) ?? false,
-                   pasteboardTypes: (NSPasteboard.general.types ?? []).map(\.rawValue)
-               ) == .sendCtrlV {
-                SmartPaste.sendCtrlV(to: model)
-                return
-            }
             let action = "paste_from_clipboard"
             if !ghostty_surface_binding_action(surface, action, UInt(action.lengthOfBytes(using: .utf8))) {
                 AppDelegate.logger.warning("action failed action=\(action, privacy: .public)")

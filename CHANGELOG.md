@@ -16,6 +16,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Release
 
 - **Threads from a closed window can be opened again.** Closing a window with a running thread left that thread dead to clicks in every other window until you quit. It now opens again once the time to undo the close is up. Undo the close and the window comes back with all its threads still running, their rows and browser included, and never a second copy of one.
 - **Closing a browser right after opening it no longer crashes the app.** A browser closed while its page was still being created could take the whole app down.
+- **Cmd+V pastes a screenshot into Claude Code.** With only an image on the clipboard, the Cmd+V key did nothing; only Edit > Paste worked. The key, the menu and a right-click paste now all hand the image to Claude.
 
 ---
 
