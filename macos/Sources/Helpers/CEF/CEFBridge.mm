@@ -38,6 +38,8 @@
 static BOOL _isInitialized = NO;
 static NSTimer *_messageLoopTimer = nil;
 static BOOL _priorLaunchLeftUnclearedAttempt = NO;
+static NSString *_profileMovedAside = nil;
+static NSError *_profileMoveError = nil;
 #if DEBUG
 static int _remoteDebuggingPort = 0;
 #endif
@@ -236,6 +238,7 @@ static void GhosttiesInstallExitDiagnostics(void) {
 + (NSInteger)_sanitizedMajorVersionFromDigitString:(NSString *)digitsCandidate;
 + (NSInteger)_recordedChromiumMajorVersionOrZero;
 + (void)_performDowngradeGuardIfNeeded;
++ (void)_moveProfileAsideIfPriorLaunchDied;
 @end
 
 // ---------------------------------------------------------------------------
@@ -351,6 +354,7 @@ static void GhosttiesInstallExitDiagnostics(void) {
     // Downgrade guard — must run before anything below touches cacheDir, so
     // a poisoned profile is moved aside before CEF ever opens it.
     [self _performDowngradeGuardIfNeeded];
+    [self _moveProfileAsideIfPriorLaunchDied];
 
     NSError *cacheDirError = nil;
     if (![[NSFileManager defaultManager] createDirectoryAtPath:cacheDir
@@ -424,14 +428,6 @@ static void GhosttiesInstallExitDiagnostics(void) {
            cacheDir, logFile, cefLogVerbose ? @"YES" : @"NO");
     CefRefPtr<GhosttiesApp> app(new GhosttiesApp());
 
-    // Snapshot whether a PRIOR launch left the sentinel uncleared, before
-    // this launch overwrites it below. The sentinel is now written before
-    // CefInitialize (bracketing the whole init+create sequence, not just
-    // CreateBrowser) — so by the time browser creation checks it, the file
-    // would always exist as THIS launch's own in-flight attempt. Callers
-    // must consult this snapshot, not the live file, to ask "did the
-    // previous launch die".
-    _priorLaunchLeftUnclearedAttempt = [self hasUnclearedBrowserOpenAttempt];
     [self recordBrowserOpenAttempt];
 
     // CefInitialize replaces -[NSObject dealloc] for the whole process, to
@@ -657,6 +653,30 @@ static NSString *_testOverrideAppSupportBundleDirectory = nil;
 + (nullable NSString *)resetProfileDirectoryPreservingDataError:(NSError **)error {
     return [self _moveProfileAsideWithPrefix:@"CEF-broken" error:error];
 }
+
+/// Runs before `CefInitialize`, as Chromium has the profile open from then on:
+/// moved after that, Chromium puts up an alert that blocks the main thread.
++ (void)_moveProfileAsideIfPriorLaunchDied {
+    // Snapshot whether a PRIOR launch left the sentinel uncleared, before
+    // this launch writes its own. Callers must consult this snapshot, not the
+    // live file, to ask "did the previous launch die".
+    _priorLaunchLeftUnclearedAttempt = [self hasUnclearedBrowserOpenAttempt];
+    if (!_priorLaunchLeftUnclearedAttempt) return;
+    NSError *error = nil;
+    _profileMovedAside = [self resetProfileDirectoryPreservingDataError:&error];
+    _profileMoveError = error;
+}
+
++ (nullable NSString *)profileMovedAsideAfterPriorLaunch:(NSError **)error {
+    if (error) *error = _profileMoveError;
+    return _profileMovedAside;
+}
+
+#if DEBUG
++ (void)moveProfileAsideIfPriorLaunchDiedForTesting {
+    [self _moveProfileAsideIfPriorLaunchDied];
+}
+#endif
 
 #pragma mark - Downgrade guard (Chromium major-version stamp)
 

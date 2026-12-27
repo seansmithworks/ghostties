@@ -81,4 +81,39 @@ final class BrowserFirstLoadTests: XCTestCase {
         }
         try await _Concurrency.Task.sleep(nanoseconds: 500_000_000)
     }
+
+    /// By the time a page finds out the last launch died, Chromium has the
+    /// profile open. Moved then, it puts up an alert and the app hangs.
+    func testTheProfileIsNotMovedOnceChromiumHasItOpen() throws {
+        let support = FileManager.default.temporaryDirectory.appendingPathComponent("browser-first-load-\(UUID().uuidString)")
+        let view = CEFBrowserView(frame: .zero, url: nil)
+        XCTAssertTrue(CEFBridgeManager.isInitialized, "CEF did not initialize (this must fail, not skip)")
+        CEFBridgeManager.testOverrideAppSupportBundleDirectory = support.path
+        defer {
+            CEFBridgeManager.testOverrideAppSupportBundleDirectory = nil
+            CEFBridgeManager.acknowledgePriorLaunchAttemptHandled()
+            try? FileManager.default.removeItem(at: support)
+        }
+        let profile = URL(fileURLWithPath: CEFBridgeManager.cefProfileDirectoryPath())
+        try FileManager.default.createDirectory(at: profile, withIntermediateDirectories: true)
+        try "old".write(to: profile.appendingPathComponent("Cookies"), atomically: true, encoding: .utf8)
+        CEFBridgeManager.recordBrowserOpenAttempt()
+
+        // What happens before Chromium starts.
+        CEFBridgeManager.moveProfileAsideIfPriorLaunchDiedForTesting()
+        XCTAssertTrue(CEFBridgeManager.priorLaunchLeftUnclearedAttempt)
+        // Chromium opens the new one.
+        try "new".write(to: profile.appendingPathComponent("Cookies"), atomically: true, encoding: .utf8)
+
+        // What the page does about it.
+        var reported: String?
+        view.resetProfileDataAndRetry { moved, error in
+            reported = moved
+            XCTAssertNil(error)
+        }
+        XCTAssertEqual(try String(contentsOf: profile.appendingPathComponent("Cookies"), encoding: .utf8), "new")
+        let moved = URL(fileURLWithPath: try XCTUnwrap(reported))
+        XCTAssertEqual(try String(contentsOf: moved.appendingPathComponent("Cookies"), encoding: .utf8), "old")
+        XCTAssertFalse(CEFBridgeManager.priorLaunchLeftUnclearedAttempt)
+    }
 }

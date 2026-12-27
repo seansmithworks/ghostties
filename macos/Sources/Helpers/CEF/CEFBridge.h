@@ -99,6 +99,15 @@ NS_ASSUME_NONNULL_BEGIN
 /// both outcomes distinctly via the raw `error` out-parameter.
 + (nullable NSString *)resetProfileDirectoryPreservingDataError:(NSError * _Nullable * _Nullable)error NS_SWIFT_NOTHROW;
 
+/// What `+initializeIfNeeded` did with the profile when the prior launch died:
+/// where it moved it, nil if there was none, or the error that stopped it.
++ (nullable NSString *)profileMovedAsideAfterPriorLaunch:(NSError * _Nullable * _Nullable)error NS_SWIFT_NOTHROW;
+
+#if DEBUG
+/// The step of `+initializeIfNeeded` that moves it.
++ (void)moveProfileAsideIfPriorLaunchDiedForTesting;
+#endif
+
 #pragma mark - Downgrade guard (Chromium major-version stamp)
 
 // PR #60 pinned vendor/cef at a fixed Chromium major version. A profile

@@ -109,11 +109,11 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)simulateSharedClientEventsForTesting:(CEFBrowserView *)other;
 #endif
 
-/// Moves the CEF profile directory aside (never deletes — cookies/logins
-/// are preserved at the new path), clears the crash sentinel, then retries
-/// creation once. `completion` is called on the main thread with the path
-/// the old profile was moved to (nil if there was nothing to move) and any
-/// filesystem error, before the retry attempt is made.
+/// Reports how the CEF profile directory was moved aside before CEF started
+/// (never deleted — cookies/logins are preserved at the new path), then
+/// retries creation once. `completion` is called on the main thread with the
+/// path the old profile was moved to (nil if there was nothing to move) and
+/// any filesystem error, before the retry attempt is made.
 - (void)resetProfileDataAndRetry:(void (^_Nullable)(NSString * _Nullable movedToPath, NSError * _Nullable error))completion;
 
 @end
