@@ -46,6 +46,9 @@ extension Ghostty.SurfaceView {
             ghostty_surface_free_text(surface, &text)
         }
 
+        // Usually the same text twice; check the file once.
+        if candidates.count == 2, candidates[0] == candidates[1] { candidates.removeLast() }
+
         for link in candidates {
             if let open = LinkRouting.route(
                 link: link, modifiers: event.modifierFlags, sessionId: sessionId,
