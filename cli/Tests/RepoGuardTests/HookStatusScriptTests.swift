@@ -1,5 +1,4 @@
 import XCTest
-@testable import Ghostty
 
 /// Runs the real `ghostties-status.sh` under `/bin/sh` against a temp HOME
 /// (never the real `~/.ghostties`), and checks the pending-permission
@@ -10,9 +9,7 @@ final class HookStatusScriptTests: XCTestCase {
     private var home: URL!
 
     private var scriptURL: URL {
-        URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("Resources/hooks/ghostties-status.sh")
+        repoRoot.appendingPathComponent("macos/Resources/hooks/ghostties-status.sh")
     }
     private var stateDir: URL { home.appendingPathComponent(".ghostties/state") }
     private var sidecar: URL { stateDir.appendingPathComponent("\(sid).permission.json") }
@@ -107,6 +104,36 @@ final class HookStatusScriptTests: XCTestCase {
         XCTAssertEqual(try sidecarTool(), "Bash")
         try fire(#"{"hook_event_name": "Stop"}"#)
         XCTAssertNil(try sidecarTool())
+    }
+
+    func testEmptyStdinLeavesTheStateAsItWas() throws {
+        try fire(request("Edit"))
+        let before = (try Data(contentsOf: main), try? Data(contentsOf: sidecar))
+        XCTAssertEqual(try fire(""), 0)
+        XCTAssertEqual(try Data(contentsOf: main), before.0)
+        XCTAssertEqual(try? Data(contentsOf: sidecar), before.1)
+    }
+
+    func testMultiLineJSONIsSavedWhole() throws {
+        try fire("""
+        {
+          "hook_event_name": "PreToolUse",
+          "tool_name": "Bash",
+          "tool_input": {
+            "command": "ls"
+          }
+        }
+        """)
+        let obj = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: main)) as? [String: Any])
+        let hook = try XCTUnwrap(obj["hook"] as? [String: Any])
+        XCTAssertEqual((hook["tool_input"] as? [String: Any])?["command"] as? String, "ls")
+    }
+
+    /// Only a finished TodoWrite carries the list the todos file is read for.
+    func testTodoWritePreToolUseWritesNoTodosFile() throws {
+        try fire(#"{"hook_event_name":"PreToolUse","tool_name":"TodoWrite","tool_input":{}}"#)
+        XCTAssertEqual(try mainEvent(), "PreToolUse")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: stateDir.appendingPathComponent("\(sid).todos.json").path))
     }
 
     func testNoTempFilesAreLeftBehind() throws {

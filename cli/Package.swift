@@ -51,6 +51,11 @@ let package = Package(
             name: "GhosttiesMCPClientTests",
             dependencies: ["GhosttiesMCPClient", "GhosttiesCore"],
             path: "Tests/GhosttiesMCPClientTests"
+        ),
+        // Guards over files in macos/ that need no app build.
+        .testTarget(
+            name: "RepoGuardTests",
+            path: "Tests/RepoGuardTests"
         )
     ]
 )

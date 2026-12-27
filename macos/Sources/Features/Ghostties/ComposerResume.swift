@@ -15,7 +15,7 @@ enum ComposerResumeLayout: String, CaseIterable {
 
     static let storageKey = "ghostties.composerResumeLayout"
 
-    static func current(defaults: UserDefaults = .standard) -> ComposerResumeLayout {
+    static func current(defaults: UserDefaults = AppDefaults.store) -> ComposerResumeLayout {
         defaults.string(forKey: storageKey).flatMap(ComposerResumeLayout.init(rawValue:)) ?? .list
     }
 }

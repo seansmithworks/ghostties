@@ -1,6 +1,5 @@
 import Foundation
 import Testing
-@testable import Ghostty
 
 /// Corner radii live in one place: `RadiusRamp.swift` (DESIGN.md, Radius).
 /// The scan covers the fork's files in `Features/Ghostties` and
@@ -53,9 +52,8 @@ struct RadiusLintTests {
         "MenuBarIconRenderer.swift:eyeRadius",
     ]
 
-    private static let featuresRoot = URL(fileURLWithPath: #filePath)
-        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        .appendingPathComponent("Sources/Features")
+    private static let featuresRoot = repoRoot
+        .appendingPathComponent("macos/Sources/Features")
 
     private static let number = NSRegularExpression.known(pattern: #"(?<![\w.])\d+(?:\.\d+)?(?![\w.])"#)
     private static let radiusArgument = NSRegularExpression.known(
