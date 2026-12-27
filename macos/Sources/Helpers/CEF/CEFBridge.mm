@@ -1,5 +1,6 @@
 #import "CEFBridge.h"
 #import "CEFBrowserView.h"
+#import "EarlyMallocZone.h"
 #import <AppKit/AppKit.h>
 #include <atomic>
 #import <objc/runtime.h>
@@ -250,6 +251,10 @@ static void GhosttiesInstallExitDiagnostics(void) {
     // before CEF, before anything else in this process. This is the
     // earliest hook available for installing the exit/crash diagnostics
     // below.
+#if GHOSTTIES_CEF_AVAILABLE
+    // First, while there is still one thread.
+    GhosttiesInstallEarlyMallocZone();
+#endif
 #if DEBUG
     GhosttiesInstallExitDiagnostics();
 #endif

@@ -1,0 +1,84 @@
+import AppKit
+import os
+import XCTest
+@testable import Ghostty
+
+/// The first browser to open loads Chromium into an app that is already busy.
+/// If CEF cannot start, these FAIL rather than skip.
+@MainActor
+final class BrowserFirstLoadTests: XCTestCase {
+    /// A surface must never outlive the `ghostty_app_t` it was created from.
+    private static var apps: [Ghostty.App] = []
+
+    private var zoneNames: [String] {
+        var zones: UnsafeMutablePointer<vm_address_t>?
+        var count: UInt32 = 0
+        guard malloc_get_all_zones(mach_task_self_, nil, &zones, &count) == KERN_SUCCESS, let zones else { return [] }
+        return (0..<Int(count)).map { index in
+            guard let zone = UnsafeMutablePointer<malloc_zone_t>(bitPattern: UInt(zones[index])),
+                  let name = malloc_get_zone_name(zone) else { return "" }
+            return String(cString: name)
+        }
+    }
+
+    /// Chromium puts its allocator in front of the system's as it loads. Unless
+    /// our stand-in zone is there first, it takes the system's away and puts it
+    /// back last, and any thread that frees memory in between aborts the app.
+    ///
+    /// Loads it with terminals printing and text laying out on other threads, so
+    /// without the stand-in this also crashes. To count, repeat it with
+    /// `-test-iterations 30 -test-repetition-relaunch-enabled YES`.
+    func testChromiumNeverTakesTheSystemAllocatorAway() async throws {
+        if !CEFBridgeManager.isInitialized {
+            XCTAssertEqual(zoneNames.first, "DelegatingDefaultZoneForPartitionAlloc")
+            try await keepTheAppBusy()
+        }
+        defer { busy.withLock { $0 = false } }
+        CEFBridgeManager.initializeIfNeeded()
+        XCTAssertTrue(CEFBridgeManager.isInitialized, "CEF did not initialize (this must fail, not skip)")
+
+        let zones = zoneNames
+        XCTAssertEqual(zones.first, "PartitionAlloc", "\(zones)")
+        let system = try XCTUnwrap(zones.lastIndex(of: "DefaultMallocZone"), "\(zones)")
+        let purgeable = try XCTUnwrap(zones.firstIndex(of: "DefaultPurgeableMallocZone"), "\(zones)")
+        XCTAssertLessThan(system, purgeable, "the system's zone was taken out and put back: \(zones)")
+    }
+
+    private let busy = OSAllocatedUnfairLock(initialState: true)
+
+    private func keepTheAppBusy() async throws {
+        let config = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).ghostty")
+        try "command = /bin/sh -c 'while :; do ls -lR /usr/share/man; done'\nconfirm-close-surface = false\n"
+            .write(to: config, atomically: true, encoding: .utf8)
+        addTeardownBlock { try? FileManager.default.removeItem(at: config) }
+        let app = Ghostty.App(configPath: config.path)
+        Self.apps.append(app)
+        let ghostty = try XCTUnwrap(app.app)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1200, height: 800), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let content = try XCTUnwrap(window.contentView)
+        for index in 0..<3 {
+            let surface = Ghostty.SurfaceView(ghostty, baseConfig: nil)
+            surface.frame = NSRect(x: 400 * index, y: 0, width: 400, height: 800)
+            content.addSubview(surface)
+        }
+        window.orderBack(nil)
+        addTeardownBlock { @MainActor in
+            content.subviews.forEach { $0.removeFromSuperview() }
+            window.close()
+        }
+        for index in 0..<8 {
+            Thread.detachNewThread { [busy] in
+                let font = CTFontCreateWithName("Helvetica" as CFString, CGFloat(10 + index), nil)
+                let text = NSAttributedString(string: String(repeating: "An agent is busy. ", count: 20), attributes: [.font: font])
+                let path = CGPath(rect: CGRect(x: 0, y: 0, width: 200, height: 1000), transform: nil)
+                while busy.withLock({ $0 }) {
+                    autoreleasepool {
+                        _ = CTFramesetterCreateFrame(CTFramesetterCreateWithAttributedString(text), CFRange(), path, nil)
+                    }
+                }
+            }
+        }
+        try await _Concurrency.Task.sleep(nanoseconds: 500_000_000)
+    }
+}
