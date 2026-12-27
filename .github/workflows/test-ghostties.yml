@@ -225,6 +225,31 @@ jobs:
             -skipPackagePluginValidation \
             CODE_SIGNING_ALLOWED=NO
 
+      # The Debug build above does not see what only Release compiles, which
+      # first showed up after tagging (ghostties-release.yml). -Onone is for
+      # speed: `#if DEBUG` code is still left out, as in a shipping build.
+      - name: Build Ghostties (Release)
+        working-directory: macos
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -scheme Ghostties \
+            -configuration Release \
+            -destination 'generic/platform=macOS' \
+            -derivedDataPath build \
+            SYMROOT="$(pwd)/build-release" \
+            SWIFT_OPTIMIZATION_LEVEL=-Onone \
+            ONLY_ACTIVE_ARCH=NO \
+            ARCHS=arm64 \
+            -skipPackagePluginValidation \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Assert DialKit absent
+        run: bash scripts/assert-no-dialkit.sh macos/build-release/Release/Ghostties.app
+
+      - name: Assert no coverage instrumentation
+        run: bash scripts/assert-no-coverage.sh macos/build-release/Release/Ghostties.app
+
       - name: Tests stay out of the app's real defaults domain
         run: bash scripts/check-test-defaults.sh
 
