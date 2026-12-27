@@ -22,6 +22,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Release
 - **Cut, copy, paste and undo work in the browser.** Cmd+X, Cmd+C, Cmd+V, Cmd+A and Cmd+Z did nothing in a page or the address bar. They now work there, and in the app's other text fields.
 - **A new terminal no longer hangs once the browser is open.** With a browser loaded, a new terminal could stay blank and never start.
 - **Closing the browser never ends the thread beside it.** In the browser's last tab, Cmd+W closed the whole thread. It now asks "Close browser?" and closes only the browser, and typing goes back to the terminal. File > Close does the same; with the terminal in focus, both work as before.
+- **Ghostties no longer switches off your Codex hooks.** It wrote its own Codex hook in a form Codex rejects, which turned off every Codex hook you had. It now writes it correctly, repairs its earlier entry at launch and leaves your other hooks alone.
 
 ---
 
