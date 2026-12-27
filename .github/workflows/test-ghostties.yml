@@ -246,7 +246,11 @@ jobs:
       # The Debug build above does not see what only Release compiles, which
       # first showed up after tagging (ghostties-release.yml). -Onone is for
       # speed: `#if DEBUG` code is still left out, as in a shipping build.
+      # Not on pull requests: it took 37 minutes on 2026-12-27, against 22 for
+      # Debug, and Macs are scarce. A push to main runs it, so a break shows
+      # before tagging. For a risky branch, run this workflow by hand.
       - name: Build Ghostties (Release)
+        if: github.event_name != 'pull_request'
         working-directory: macos
         run: |
           set -o pipefail
@@ -263,9 +267,11 @@ jobs:
             CODE_SIGNING_ALLOWED=NO
 
       - name: Assert DialKit absent
+        if: github.event_name != 'pull_request'
         run: bash scripts/assert-no-dialkit.sh macos/build-release/Release/Ghostties.app
 
       - name: Assert no coverage instrumentation
+        if: github.event_name != 'pull_request'
         run: bash scripts/assert-no-coverage.sh macos/build-release/Release/Ghostties.app
 
       # Experiment: does GhosttyUITests/VisualPassUITests launch on a
