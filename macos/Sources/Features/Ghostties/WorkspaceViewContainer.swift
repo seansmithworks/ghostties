@@ -767,7 +767,7 @@ class WorkspaceViewContainer: NSView {
 
     /// Whether a full-canvas browser has the terminal card's frame, leaving
     /// the card invisible beneath it (`updateCanvasOccupant`).
-    private var isTerminalCardConcealed = false
+    private(set) var isTerminalCardConcealed = false
 
     /// Whether the browser is the panel beside the terminal.
     private var isBrowserSplit: Bool { browserPresentation == .split }
@@ -2240,7 +2240,7 @@ class WorkspaceViewContainer: NSView {
         )
         switch handOff {
         case .toTerminal:
-            if let terminalKeyTarget { window?.makeFirstResponder(terminalKeyTarget) }
+            window?.makeFirstResponder(terminalKeyTarget)
         case .release:
             window?.makeFirstResponder(nil)
         case nil:
@@ -2534,7 +2534,13 @@ class WorkspaceViewContainer: NSView {
         guard let tabId, let browserView = manager.browserViews[tabId] else {
             // No tab left: the page is gone, and its keys have to go now,
             // while it is still known that it held them.
-            if tabId == nil, browserHadKeys { handOffKeys(from: .browser, showing: nil) }
+            guard tabId == nil, browserHadKeys else { return }
+            // Alone on the canvas, the empty browser stays and keeps them.
+            if isTerminalCardConcealed {
+                browserPanelView.navigationBar.focusURLField()
+            } else {
+                handOffKeys(from: .browser, showing: nil)
+            }
             return
         }
         defer { if browserHadKeys { window?.makeFirstResponder(browserView) } }

@@ -1102,6 +1102,9 @@ extension Ghostty {
                 return
             }
 
+            // Ghostties: never to a terminal a full-canvas browser hides.
+            if (window.contentView as? WorkspaceViewContainer)?.isTerminalCardConcealed == true { return }
+
             // If we had a previously focused node and its not where we're sending
             // focus, make sure that we explicitly tell it to lose focus. In theory
             // we should NOT have to do this but the focus callback isn't getting
