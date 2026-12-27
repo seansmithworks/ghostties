@@ -518,6 +518,8 @@ static void GhosttiesInstallExitDiagnostics(void) {
 #endif
 
     _isInitialized = NO;
+    // After the flag, so a view released here asks nothing of CEF.
+    [CEFBrowserView releasePagesAwaitingCreation];
 }
 
 #pragma mark - Browser-open sentinel (crash recovery)

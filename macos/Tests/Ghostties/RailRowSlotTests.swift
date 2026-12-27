@@ -123,8 +123,8 @@ final class RailRowSlotTests: PrivateDefaultsTestCase {
             let (store, claude, sessions) = makeWorld()
             store.updateSidebarMode(reveal ? .closed : .pinned)
             let container = WorkspaceViewContainer(ghostty: Ghostty.App(), viewModel: StubViewModel(), store: store)
-            container.coordinatorForTesting.claudeStateStoreForTesting = claude
-            container.coordinatorForTesting.setActiveSessionIdForTesting(sessions[2].id)
+            container.coordinator.claudeStateStoreForTesting = claude
+            container.coordinator.setActiveSessionIdForTesting(sessions[2].id)
             let window = NSWindow(
                 contentRect: .init(x: 0, y: 0, width: 900, height: 720),
                 styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],

@@ -272,7 +272,7 @@ class WorkspaceViewContainer: NSView {
     private let sidebarHostingView: NSView
     /// Exposed for `BaseTerminalController.terminalViewContainer` to reach through.
     private(set) var terminalContainer: TerminalViewContainer
-    private let coordinator: SessionCoordinator
+    let coordinator: SessionCoordinator
     private let ghostty: Ghostty.App
     /// `WorkspaceStore.shared` in the app. Injectable so a test can host a
     /// real container on a persistence-disabled store — the shared one
@@ -280,8 +280,6 @@ class WorkspaceViewContainer: NSView {
     private let store: WorkspaceStore
 
     #if DEBUG
-    /// Test-only: the container's own coordinator, for seeding live surfaces.
-    var coordinatorForTesting: SessionCoordinator { coordinator }
     /// The sidebar's mount and body counters (`MorphProbe`), read by the
     /// morph gates.
     let morphProbe = MorphProbe()
@@ -898,14 +896,14 @@ class WorkspaceViewContainer: NSView {
         ChromeTheme.active(chromeScheme).chrome
     }
 
-    init<ViewModel: TerminalViewModel>(ghostty: Ghostty.App, viewModel: ViewModel, delegate: (any TerminalViewDelegate)? = nil, store: WorkspaceStore = .shared) {
+    init<ViewModel: TerminalViewModel>(ghostty: Ghostty.App, viewModel: ViewModel, delegate: (any TerminalViewDelegate)? = nil, store: WorkspaceStore = .shared, reopening closed: SessionCoordinator? = nil) {
         self.ghostty = ghostty
         self.store = store
         self.terminalContainer = TerminalViewContainer {
             TerminalView(ghostty: ghostty, viewModel: viewModel, delegate: delegate)
         }
 
-        self.coordinator = SessionCoordinator(ghostty: ghostty)
+        self.coordinator = closed ?? SessionCoordinator(ghostty: ghostty)
 
         #if DEBUG
         if let stress = ProcessInfo.processInfo.environment["GHOSTTIES_STRESS_SESSIONS"],
@@ -1726,6 +1724,9 @@ class WorkspaceViewContainer: NSView {
         )
         .environmentObject(store)
         .environmentObject(coordinator)
+        // After the coordinator, so the sheet can't see it: SwiftUI keeps a
+        // sheet's environment for good, even once its window has closed.
+        .onboardingSheet()
         #if DEBUG
         return AnyView(root
             .environment(\.redlineRegistry, redlineOverlay.registry)
@@ -1788,7 +1789,6 @@ class WorkspaceViewContainer: NSView {
                 .environmentObject(coordinator)
                 .environmentObject(store)
                 .environmentObject(sessionDraftStore)
-                .onboardingSheet()
             return AnyView(view)
         } else {
             let content = WorkspaceSidebarView()
@@ -1806,7 +1806,6 @@ class WorkspaceViewContainer: NSView {
             // `widthModel` so the user-resizable drag handle continues to
             // work without rebuilding this tree on every tick.
             let view = SidebarMorphFrame(model: widthModel, content: content)
-                .onboardingSheet()
             return AnyView(view)
         }
     }

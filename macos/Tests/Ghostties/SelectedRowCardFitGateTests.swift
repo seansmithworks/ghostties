@@ -64,7 +64,7 @@ struct SelectedRowCardFitGateTests {
         }
         store.updateSidebarMode(.pinned)
         let container = WorkspaceViewContainer(ghostty: Ghostty.App(), viewModel: StubViewModel(), store: store)
-        container.coordinatorForTesting.setActiveSessionIdForTesting(sessions[1].id)
+        container.coordinator.setActiveSessionIdForTesting(sessions[1].id)
         let window = NSWindow(
             contentRect: .init(x: 0, y: 0, width: 900, height: 620),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
@@ -133,7 +133,7 @@ struct SelectedRowCardFitGateTests {
             settle(rig)
             let lastSelected = try frame(rig, RedlineID.groupCard)
 
-            rig.container.coordinatorForTesting.setActiveSessionIdForTesting(rig.sessions[0].id)
+            rig.container.coordinator.setActiveSessionIdForTesting(rig.sessions[0].id)
             settle(rig)
             let firstSelected = try frame(rig, RedlineID.groupCard)
 

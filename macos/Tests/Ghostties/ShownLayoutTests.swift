@@ -41,7 +41,7 @@ final class ShownLayoutTests: XCTestCase {
         controller = TerminalController(app, withSurfaceTree: SplitTree(view: threadPane))
         let window = try XCTUnwrap(controller.window)
         tearDownWindow(window)
-        coordinator = try XCTUnwrap(window.contentView as? WorkspaceViewContainer).coordinatorForTesting
+        coordinator = try XCTUnwrap(window.contentView as? WorkspaceViewContainer).coordinator
         coordinator.sessionDraftStore = nil
 
         project = Project(name: "p", rootPath: NSTemporaryDirectory())

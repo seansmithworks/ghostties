@@ -1251,7 +1251,7 @@ extension WorkspaceViewContainer {
         toggleLabel: String
     ) -> [SidebarTrayItem] {
         [
-            SidebarTrayItem(id: "newSession", systemName: "plus", label: "New Session", group: .create, tapEffect: .bounce) {
+            SidebarTrayItem(id: "newSession", systemName: "plus", label: "New Session", group: .create, tapEffect: .bounce) { [weak container] in
                 guard let container else {
                     assertionFailure("sidebarTrayItems: coordinator.containerView is not a WorkspaceViewContainer")
                     return
@@ -1261,7 +1261,7 @@ extension WorkspaceViewContainer {
             // Same path as the header's "+ New Project" button
             // (`WorkspaceSidebarView.presentFolderPicker`): folder picker, then
             // the composer locked to the new project.
-            SidebarTrayItem(id: "newProject", systemName: "folder.badge.plus", label: "New Project", group: .create, tapEffect: .bounce) {
+            SidebarTrayItem(id: "newProject", systemName: "folder.badge.plus", label: "New Project", group: .create, tapEffect: .bounce) { [weak container] in
                 guard let container else {
                     assertionFailure("sidebarTrayItems: coordinator.containerView is not a WorkspaceViewContainer")
                     return
@@ -1273,7 +1273,7 @@ extension WorkspaceViewContainer {
             // rail, overlay) — only `toggleLabel` changes — so there's no
             // natural pinned↔rail symbol pair to cross-fade between. Falls
             // back to `.bounce` per the brief.
-            SidebarTrayItem(id: "toggleSidebar", systemName: "sidebar.left", label: toggleLabel, group: .toggle, tapEffect: .bounce) {
+            SidebarTrayItem(id: "toggleSidebar", systemName: "sidebar.left", label: toggleLabel, group: .toggle, tapEffect: .bounce) { [weak container] in
                 container?.toggleSidebar()
             }
         ]

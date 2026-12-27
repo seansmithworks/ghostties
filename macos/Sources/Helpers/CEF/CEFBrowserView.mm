@@ -68,8 +68,16 @@ static bool GhosttiesIsAllowedSchemeCef(const CefString &url) {
 - (BOOL)_isPageBrowser:(CefRefPtr<CefBrowser>)browser;
 - (void)_noteOutsideCloseAccepted;
 - (void)_browserDidRequestClose;
+- (void)_pageArrived;
 #endif
 @end
+
+/// Views CEF holds a bare pointer to: it adds the page's view inside ours when
+/// the page arrives, whoever has let go of ours by then. A view stays until its
+/// page is created, creation is refused, or CEF has shut down: any time limit
+/// would free it under a page that is merely late. Counted, since a retry can
+/// leave two pages on the way.
+static NSCountedSet<CEFBrowserView *> *sAwaitingPage;
 
 #if GHOSTTIES_CEF_AVAILABLE
 
@@ -190,6 +198,7 @@ public:
 #if DEBUG
         NSLog(@"[CEFDiag] OnAfterCreated fired — browser materialised.");
 #endif
+        [view_ _pageArrived];
         CEFBrowserView *v = view_;
         // DevTools shares this client, so it reports here too; only the
         // first browser the view creates is the page.
@@ -382,6 +391,8 @@ private:
 /// then considers the close under way, so a later `CloseBrowser` is a no-op
 /// and the browser has to be finished by tearing down its native view.
 @property (nonatomic) BOOL outsideCloseAccepted;
+/// Set by -closeBrowser, including before there is a page to close.
+@property (nonatomic) BOOL closeAsked;
 /// Pending URL captured at init time; consumed the moment creation is
 /// actually attempted (deferred until the view is in a window).
 @property (nonatomic, copy, nullable) NSString *pendingURL;
@@ -467,7 +478,7 @@ private:
     [_creationWatchdogTimer invalidate];
     _creationWatchdogTimer = nil;
 #if GHOSTTIES_CEF_AVAILABLE
-    if (_browser) {
+    if (_browser && [CEFBridgeManager isInitialized]) {
         _appInitiatedClose = YES;
         // NOTE: this view does NOT own the browser-open-attempt sentinel —
         // see CEFBridgeManager. The sentinel is process-global (one CEF
@@ -487,6 +498,20 @@ private:
     _client = nullptr;
 #endif
 }
+
++ (void)releasePagesAwaitingCreation {
+    [sAwaitingPage removeAllObjects];
+}
+
+#if DEBUG
++ (NSUInteger)pagesAwaitingCreation {
+    return sAwaitingPage.count;
+}
+
+- (BOOL)isAwaitingCreationReport {
+    return self.creationWatchdogTimer.isValid;
+}
+#endif
 
 #pragma mark - Navigation
 
@@ -570,8 +595,13 @@ private:
 #pragma mark - Lifecycle
 
 - (void)closeBrowser {
+    // With no page yet, this is remembered for when it arrives.
+    self.closeAsked = YES;
+    // A closed page has nothing to report as failing to start.
+    [self.creationWatchdogTimer invalidate];
+    self.creationWatchdogTimer = nil;
 #if GHOSTTIES_CEF_AVAILABLE
-    if (_browser) {
+    if (_browser && [CEFBridgeManager isInitialized]) {
         self.appInitiatedClose = YES;
         // Tools still opening would outlive the page.
         [self closeDevTools];
@@ -742,7 +772,7 @@ private:
 /// path where `self.window != nil` (either -viewDidMoveToWindow, or
 /// -retryCreateBrowser when the view is already attached).
 - (void)_createBrowserNow {
-    if (self.browserCreated) return;
+    if (self.browserCreated || self.closeAsked) return;
 
     // Sentinel-based crash recovery: the CEF-profile-poisoning crash kills
     // the process in ~400-650ms — far faster than the 3s creation watchdog
@@ -793,8 +823,13 @@ private:
            self.window, self.superview, NSStringFromRect(self.frame));
     os_log(OS_LOG_DEFAULT, "[CEFDiag] Calling CefBrowserHost::CreateBrowser (async) for url=%{public}@", urlStr);
 #endif
-    CefBrowserHost::CreateBrowser(windowInfo, _client, cefURL, settings,
-                                  nullptr, nullptr);
+    if (!sAwaitingPage) sAwaitingPage = [NSCountedSet set];
+    [sAwaitingPage addObject:self];
+    if (!CefBrowserHost::CreateBrowser(windowInfo, _client, cefURL, settings,
+                                       nullptr, nullptr)) {
+        // Refused outright, so no pointer was kept. The watchdog reports it.
+        [sAwaitingPage removeObject:self];
+    }
 
 #if DEBUG
     // Diagnostic 3: log-only watchdog, independent of the production one
@@ -990,6 +1025,11 @@ private:
     self.creationFailed = NO;
     self.creationFailedDueToPreviousCrash = NO;
     _browser = browser;
+    if (self.closeAsked) {
+        // Not from inside OnAfterCreated: CEF isn't done with the page there.
+        dispatch_async(dispatch_get_main_queue(), ^{ [self closeBrowser]; });
+        return;
+    }
     // Record which Chromium major version this profile was just opened
     // successfully by, so the downgrade guard on the NEXT launch has a
     // record even for profiles that predate it.
@@ -1006,6 +1046,13 @@ private:
     NSArray<void (^)(void)> *waiting = [self.afterCreateBlocks copy];
     [self.afterCreateBlocks removeAllObjects];
     for (void (^block)(void) in waiting) block();
+}
+
+- (void)_pageArrived {
+    // Later, so that a view nobody else holds isn't torn down under CEF's call.
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [sAwaitingPage removeObject:self];
+    });
 }
 
 - (BOOL)_hasMainBrowser {

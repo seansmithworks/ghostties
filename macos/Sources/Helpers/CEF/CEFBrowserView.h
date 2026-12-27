@@ -75,6 +75,9 @@ NS_ASSUME_NONNULL_BEGIN
 /// YES for the URL schemes `-loadURL:` accepts (http, https, about). Lets a
 /// caller reject a URL before creating anything for it.
 + (BOOL)isAllowedURL:(NSString *)url;
+/// Lets go of every view still waiting for its page. Only for after CEF has
+/// shut down, when no page can arrive.
++ (void)releasePagesAwaitingCreation;
 /// Asks Chromium for this browser's DevTools target id (the id CDP clients
 /// see in `/json/list` and `Target.getTargets`). Waits for the browser to
 /// materialise, then runs `Target.getTargetInfo` in-process. Calls
@@ -90,6 +93,10 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)retryCreateBrowser;
 
 #if DEBUG
+/// TEST-ONLY. How many page creations CEF has yet to answer.
+@property (class, nonatomic, readonly) NSUInteger pagesAwaitingCreation;
+/// TEST-ONLY. YES while the "couldn't start" timer is still running.
+@property (nonatomic, readonly) BOOL isAwaitingCreationReport;
 /// TEST-ONLY. Runs a parameterless DevTools method on this browser in-process
 /// (e.g. `Page.close`), standing in for an agent's CDP call. Returns NO if the
 /// browser does not exist yet or CEF rejected the message.

@@ -116,8 +116,14 @@ extension Ghostty {
 
         // MARK: App Operations
 
+        /// Ghostties: a clipboard read from inside a tick is a program's (OSC
+        /// 52), and any other is the user's paste.
+        private static var isTicking = false
+
         func appTick() {
             guard let app = self.app else { return }
+            Self.isTicking = true
+            defer { Self.isTicking = false }
             ghostty_app_tick(app)
         }
 
@@ -369,6 +375,12 @@ extension Ghostty {
             // With nothing to serve and no listing requested there is
             // nothing to complete the read with.
             if contents.isEmpty && !list {
+                // Ghostties: every paste comes through here, whether from the
+                // menu, a key or the mouse.
+                if !isTicking, surfaceView.smartPaste(from: pasteboard) {
+                    ghostty_surface_deny_clipboard_request(surface, state)
+                    return GHOSTTY_CLIPBOARD_READ_STARTED
+                }
                 return GHOSTTY_CLIPBOARD_READ_UNAVAILABLE
             }
 
