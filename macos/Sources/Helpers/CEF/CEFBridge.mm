@@ -1,4 +1,5 @@
 #import "CEFBridge.h"
+#import "CEFBrowserView.h"
 #import <AppKit/AppKit.h>
 #include <atomic>
 #import <os/log.h>
@@ -502,6 +503,8 @@ static void GhosttiesInstallExitDiagnostics(void) {
     _messageLoopTimer = nil;
 
 #if GHOSTTIES_CEF_AVAILABLE
+    // With one open, CefShutdown never returns. The process ends anyway.
+    if (![CEFBrowserView closeAllDevTools]) return;
     CefShutdown();
     NSLog(@"[CEFBridge] CEF shut down.");
 #endif

@@ -2769,15 +2769,7 @@ class WorkspaceViewContainer: NSView {
     @objc private func browserToggleDevTools() {
         guard let view = activeCEFView else { return }
 
-        if browserPanelView.isDevToolsVisible {
-            // Close inline DevTools and collapse the panel area.
-            view.closeDevTools()
-            browserPanelView.hideDevTools()
-        } else {
-            // Expand the inline DevTools area, then tell CEF to render into it.
-            browserPanelView.showDevTools()
-            view.showInlineDevTools(browserPanelView.devToolsArea)
-        }
+        if view.isDevToolsOpen { view.closeDevTools() } else { view.showDevTools() }
     }
 
     /// Minimum interval between transitions to prevent rapid oscillation
