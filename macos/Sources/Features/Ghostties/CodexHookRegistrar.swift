@@ -25,12 +25,13 @@ import OSLog
 /// `command` must be ONE shell string. Codex rejects the whole file when any
 /// `command` is an array, which turns off every hook the user has, not just
 /// ours (verified with codex-cli 0.178.0). The written string is a silent
-/// no-op when the script is gone (`guardedCommand`), and a one-time
-/// migration (`guardedKey`) rewrites the array and unguarded entries older
-/// versions wrote, in place, at the same array position. `repair` runs that
-/// migration at app launch, so it does not wait for a Codex session. Because
-/// Codex trust is keyed to the entry, a rewritten entry may need approving
-/// once more in Codex's review UI.
+/// no-op when the script is gone (`guardedCommand`). `repair` rewrites the
+/// array and unguarded entries older versions wrote, in place, at the same
+/// array position. It runs at every app launch, not once, because an older
+/// build sharing this file can write the arrays back; it writes only when
+/// one of our entries needs rewriting. Because Codex trust is keyed to the
+/// entry, a rewritten entry may need approving once more in Codex's review
+/// UI.
 ///
 /// The read-modify-write behind `register` and `repair` takes no
 /// file lock. A Codex process writing to `hooks.json` concurrently (e.g.
@@ -46,10 +47,6 @@ struct CodexHookRegistrar {
 
     /// Set in Ghostties' defaults once the hook has been registered.
     static let registeredKey = "ghostties.codexHookRegistered"
-
-    /// Set once existing Ghostties entries have been rewritten to the
-    /// guarded command. Versioned: bump to re-run the migration.
-    static let guardedKey = "ghostties.codexHookGuarded.v2"
 
     /// Default location of Codex's hook config file.
     static var defaultHooksJSONPath: String {
@@ -77,28 +74,23 @@ struct CodexHookRegistrar {
         scriptPath: String,
         defaults: UserDefaults = AppDefaults.store
     ) -> Bool {
-        let needsAdd = !defaults.bool(forKey: registeredKey)
-        let needsGuard = !defaults.bool(forKey: guardedKey)
-        if !needsAdd && !needsGuard { return true }
-        guard sync(hooksJSONPath: hooksJSONPath, scriptPath: scriptPath, addMissing: needsAdd) else { return false }
+        if defaults.bool(forKey: registeredKey) {
+            return repair(hooksJSONPath: hooksJSONPath, scriptPath: scriptPath)
+        }
+        guard sync(hooksJSONPath: hooksJSONPath, scriptPath: scriptPath, addMissing: true) else { return false }
         defaults.set(true, forKey: registeredKey)
-        defaults.set(true, forKey: guardedKey)
         return true
     }
 
-    /// Run the pending migration of our existing entries, and nothing else:
+    /// Rewrite any of our entries that are in an old form, and nothing else:
     /// never adds an entry, so a removed hook stays removed, and writes
     /// nothing when there is nothing of ours to rewrite.
     @discardableResult
     static func repair(
         hooksJSONPath: String = defaultHooksJSONPath,
-        scriptPath: String,
-        defaults: UserDefaults = AppDefaults.store
+        scriptPath: String
     ) -> Bool {
-        if defaults.bool(forKey: guardedKey) { return true }
-        guard sync(hooksJSONPath: hooksJSONPath, scriptPath: scriptPath, addMissing: false) else { return false }
-        defaults.set(true, forKey: guardedKey)
-        return true
+        sync(hooksJSONPath: hooksJSONPath, scriptPath: scriptPath, addMissing: false)
     }
 
     /// The hook's command line: `ClaudeHookRegistrar.guardedCommand` (path

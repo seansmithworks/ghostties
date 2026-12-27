@@ -153,7 +153,6 @@ final class CodexHookRegistrarTests {
         ],"Custom":[{"hooks":[{"type":"command","command":"echo c"}]}]}}
         """, to: path)
         defaults.set(true, forKey: CodexHookRegistrar.registeredKey)
-        defaults.set(true, forKey: "ghostties.codexHookGuarded.v1")
 
         #expect(CodexHookRegistrar.register(hooksJSONPath: path, scriptPath: script, defaults: defaults))
 
@@ -179,24 +178,23 @@ final class CodexHookRegistrarTests {
         #expect(try String(contentsOfFile: path, encoding: .utf8) == body)
     }
 
-    @Test func repairRewritesWithNoFlagsSetAndNeverAdds() throws {
+    @Test func repairRewritesAndNeverAdds() throws {
         let path = tempPath()
         defer { try? FileManager.default.removeItem(atPath: (path as NSString).deletingLastPathComponent) }
         try write("""
         {"hooks":{"Stop":[{"matcher":"","hooks":[{"type":"command","command":["/scripts/ghostties-status.sh","codex"]}]}]}}
         """, to: path)
 
-        #expect(CodexHookRegistrar.repair(hooksJSONPath: path, scriptPath: script, defaults: defaults))
+        #expect(CodexHookRegistrar.repair(hooksJSONPath: path, scriptPath: script))
 
         #expect(command(try entries(path, "Stop")[0]) as? String == expected)
         #expect((readJSON(path)?["hooks"] as? [String: Any])?.count == 1)
-        #expect(defaults.bool(forKey: CodexHookRegistrar.guardedKey))
         #expect(!defaults.bool(forKey: CodexHookRegistrar.registeredKey), "a later Codex launch may still add")
     }
 
     @Test func repairCreatesNothingWhenThereIsNoFile() {
         let path = tempPath()
-        #expect(CodexHookRegistrar.repair(hooksJSONPath: path, scriptPath: script, defaults: defaults))
+        #expect(CodexHookRegistrar.repair(hooksJSONPath: path, scriptPath: script))
         #expect(!FileManager.default.fileExists(atPath: (path as NSString).deletingLastPathComponent))
     }
 
@@ -210,10 +208,36 @@ final class CodexHookRegistrarTests {
         """, to: target)
         try FileManager.default.createSymbolicLink(atPath: path, withDestinationPath: target)
 
-        #expect(CodexHookRegistrar.repair(hooksJSONPath: path, scriptPath: script, defaults: defaults))
+        #expect(CodexHookRegistrar.repair(hooksJSONPath: path, scriptPath: script))
 
         #expect(try FileManager.default.destinationOfSymbolicLink(atPath: path) == target, "still a link")
         #expect(command(try entries(target, "Stop")[0]) as? String == expected)
+    }
+
+    @Test func repairRewritesAgainWhenAnOlderBuildBringsTheArrayBack() throws {
+        let path = tempPath()
+        defer { try? FileManager.default.removeItem(atPath: (path as NSString).deletingLastPathComponent) }
+        let old = #"{"hooks":{"Stop":[{"hooks":[{"type":"command","command":["/scripts/ghostties-status.sh","codex"]}]}]}}"#
+        for pass in 1...2 {
+            try write(old, to: path)
+            #expect(CodexHookRegistrar.repair(hooksJSONPath: path, scriptPath: script))
+            #expect(command(try entries(path, "Stop")[0]) as? String == expected, "pass \(pass)")
+        }
+    }
+
+    @Test func repairWithNothingToRewriteLeavesTheFileUntouched() throws {
+        let path = tempPath()
+        defer { try? FileManager.default.removeItem(atPath: (path as NSString).deletingLastPathComponent) }
+        // Not how we would serialize it, so any rewrite would change the bytes.
+        let body = #"{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"[ -x '/o/ghostties-status.sh' ] && '/o/ghostties-status.sh' codex || true"}]},{"hooks":[{"type":"command","command":["/usr/bin/other"]}]}]}}"#
+        try write(body, to: path)
+        let past = Date(timeIntervalSince1970: 1_000_000)
+        try FileManager.default.setAttributes([.modificationDate: past], ofItemAtPath: path)
+
+        #expect(CodexHookRegistrar.repair(hooksJSONPath: path, scriptPath: script))
+
+        #expect(try String(contentsOfFile: path, encoding: .utf8) == body)
+        #expect(try FileManager.default.attributesOfItem(atPath: path)[.modificationDate] as? Date == past)
     }
 
     @Test func theWrittenStringRunsFromAPathWithASpaceAndAQuote() throws {
@@ -264,7 +288,6 @@ final class CodexHookRegistrarTests {
         let second = (stop[1]["hooks"] as? [[String: Any]])?.first?["command"] as? [String]
         #expect(second == ["/usr/bin/other"])
         #expect(hooks["PreToolUse"] == nil, "migration must not add entries to other events")
-        #expect(defaults.bool(forKey: CodexHookRegistrar.guardedKey))
     }
 
     @Test func migrationIsIdempotent() throws {
@@ -272,7 +295,6 @@ final class CodexHookRegistrarTests {
         defer { try? FileManager.default.removeItem(atPath: (path as NSString).deletingLastPathComponent) }
         #expect(CodexHookRegistrar.register(hooksJSONPath: path, scriptPath: script, defaults: defaults))
         let first = try #require(FileManager.default.contents(atPath: path))
-        defaults.removeObject(forKey: CodexHookRegistrar.guardedKey)
         defaults.removeObject(forKey: CodexHookRegistrar.registeredKey)
         #expect(CodexHookRegistrar.register(hooksJSONPath: path, scriptPath: script, defaults: defaults))
         #expect(try #require(FileManager.default.contents(atPath: path)) == first)
@@ -313,7 +335,6 @@ final class CodexHookRegistrarTests {
         }
         #expect((try #require(hooks["SessionStart"] as? [[String: Any]])).count == 1)
         #expect(defaults.bool(forKey: CodexHookRegistrar.registeredKey))
-        #expect(defaults.bool(forKey: CodexHookRegistrar.guardedKey))
 
         let first = try #require(FileManager.default.contents(atPath: path))
         #expect(CodexHookRegistrar.register(hooksJSONPath: path, scriptPath: script, defaults: defaults))
@@ -330,7 +351,7 @@ final class CodexHookRegistrarTests {
         #expect((stop[0]["hooks"] as? [[String: Any]])?.first?["command"] as? [String] == ["tail", "/tmp/ghostties-status.sh.log"])
     }
 
-    @Test func malformedFileIsLeftByteIdenticalAndFlagsStayUnsetOnTheMigrationPath() throws {
+    @Test func malformedFileIsLeftByteIdenticalOnTheRepairPath() throws {
         let path = tempPath()
         defer { try? FileManager.default.removeItem(atPath: (path as NSString).deletingLastPathComponent) }
         let bad = "{ not json"
@@ -338,6 +359,5 @@ final class CodexHookRegistrarTests {
         defaults.set(true, forKey: CodexHookRegistrar.registeredKey)
         #expect(!CodexHookRegistrar.register(hooksJSONPath: path, scriptPath: script, defaults: defaults))
         #expect(try String(contentsOfFile: path, encoding: .utf8) == bad)
-        #expect(!defaults.bool(forKey: CodexHookRegistrar.guardedKey))
     }
 }
