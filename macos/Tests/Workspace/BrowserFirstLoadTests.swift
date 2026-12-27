@@ -39,6 +39,7 @@ final class BrowserFirstLoadTests: XCTestCase {
 
         let zones = zoneNames
         XCTAssertEqual(zones.first, "PartitionAlloc", "\(zones)")
+        XCTAssertFalse(zones.contains("DelegatingDefaultZoneForPartitionAlloc"), "CEF did not know the stand-in: \(zones)")
         let system = try XCTUnwrap(zones.lastIndex(of: "DefaultMallocZone"), "\(zones)")
         let purgeable = try XCTUnwrap(zones.firstIndex(of: "DefaultPurgeableMallocZone"), "\(zones)")
         XCTAssertLessThan(system, purgeable, "the system's zone was taken out and put back: \(zones)")
@@ -85,25 +86,18 @@ final class BrowserFirstLoadTests: XCTestCase {
     /// By the time a page finds out the last launch died, Chromium has the
     /// profile open. Moved then, it puts up an alert and the app hangs.
     func testTheProfileIsNotMovedOnceChromiumHasItOpen() throws {
-        let support = FileManager.default.temporaryDirectory.appendingPathComponent("browser-first-load-\(UUID().uuidString)")
         let view = CEFBrowserView(frame: .zero, url: nil)
         XCTAssertTrue(CEFBridgeManager.isInitialized, "CEF did not initialize (this must fail, not skip)")
-        CEFBridgeManager.testOverrideAppSupportBundleDirectory = support.path
-        defer {
-            CEFBridgeManager.testOverrideAppSupportBundleDirectory = nil
-            CEFBridgeManager.acknowledgePriorLaunchAttemptHandled()
-            try? FileManager.default.removeItem(at: support)
-        }
-        let profile = URL(fileURLWithPath: CEFBridgeManager.cefProfileDirectoryPath())
-        try FileManager.default.createDirectory(at: profile, withIntermediateDirectories: true)
-        try "old".write(to: profile.appendingPathComponent("Cookies"), atomically: true, encoding: .utf8)
-        CEFBridgeManager.recordBrowserOpenAttempt()
+        let profile = try profileOfItsOwn()
+        CEFBridgeManager.recordBrowserOpenAttempt() // by a launch that died
 
-        // What happens before Chromium starts.
-        CEFBridgeManager.moveProfileAsideIfPriorLaunchDiedForTesting()
+        // Chromium starts, and must find the old one gone already.
+        XCTAssertTrue(CEFBridgeManager.startWithProfile(forTesting: {
+            XCTAssertFalse(FileManager.default.fileExists(atPath: profile.appendingPathComponent("Cookies").path))
+            try? "new".write(to: profile.appendingPathComponent("Cookies"), atomically: true, encoding: .utf8)
+            return true
+        }))
         XCTAssertTrue(CEFBridgeManager.priorLaunchLeftUnclearedAttempt)
-        // Chromium opens the new one.
-        try "new".write(to: profile.appendingPathComponent("Cookies"), atomically: true, encoding: .utf8)
 
         // What the page does about it.
         var reported: String?
@@ -115,5 +109,39 @@ final class BrowserFirstLoadTests: XCTestCase {
         let moved = URL(fileURLWithPath: try XCTUnwrap(reported))
         XCTAssertEqual(try String(contentsOf: moved.appendingPathComponent("Cookies"), encoding: .utf8), "old")
         XCTAssertFalse(CEFBridgeManager.priorLaunchLeftUnclearedAttempt)
+    }
+
+    /// Chromium refuses to start while another copy of the app has the profile
+    /// open. The next try must leave that profile where it is.
+    func testAFailedStartIsNotACrash() throws {
+        let profile = try profileOfItsOwn()
+        XCTAssertFalse(CEFBridgeManager.startWithProfile(forTesting: {
+            XCTAssertTrue(CEFBridgeManager.hasUnclearedBrowserOpenAttempt())
+            return false
+        }))
+        XCTAssertFalse(CEFBridgeManager.hasUnclearedBrowserOpenAttempt(), "the next launch would reset the profile")
+
+        // The other copy, whose marker is this same file.
+        try "theirs".write(to: profile.appendingPathComponent("Cookies"), atomically: true, encoding: .utf8)
+        CEFBridgeManager.recordBrowserOpenAttempt()
+        _ = CEFBridgeManager.startWithProfile(forTesting: { false })
+        XCTAssertEqual(try String(contentsOf: profile.appendingPathComponent("Cookies"), encoding: .utf8), "theirs")
+    }
+
+    /// In a temporary folder, with this process yet to look at it.
+    private func profileOfItsOwn() throws -> URL {
+        let support = FileManager.default.temporaryDirectory.appendingPathComponent("browser-first-load-\(UUID().uuidString)")
+        CEFBridgeManager.testOverrideAppSupportBundleDirectory = support.path
+        CEFBridgeManager.forgetProfileCheckForTesting()
+        addTeardownBlock { @MainActor in
+            CEFBridgeManager.testOverrideAppSupportBundleDirectory = nil
+            CEFBridgeManager.forgetProfileCheckForTesting()
+            CEFBridgeManager.acknowledgePriorLaunchAttemptHandled()
+            try? FileManager.default.removeItem(at: support)
+        }
+        let profile = URL(fileURLWithPath: CEFBridgeManager.cefProfileDirectoryPath())
+        try FileManager.default.createDirectory(at: profile, withIntermediateDirectories: true)
+        try "old".write(to: profile.appendingPathComponent("Cookies"), atomically: true, encoding: .utf8)
+        return profile
     }
 }

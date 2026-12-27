@@ -40,6 +40,7 @@ static NSTimer *_messageLoopTimer = nil;
 static BOOL _priorLaunchLeftUnclearedAttempt = NO;
 static NSString *_profileMovedAside = nil;
 static NSError *_profileMoveError = nil;
+static BOOL _profileChecked = NO;
 #if DEBUG
 static int _remoteDebuggingPort = 0;
 #endif
@@ -239,6 +240,7 @@ static void GhosttiesInstallExitDiagnostics(void) {
 + (NSInteger)_recordedChromiumMajorVersionOrZero;
 + (void)_performDowngradeGuardIfNeeded;
 + (void)_moveProfileAsideIfPriorLaunchDied;
++ (BOOL)_startWithProfile:(BOOL (NS_NOESCAPE ^)(void))start;
 @end
 
 // ---------------------------------------------------------------------------
@@ -351,19 +353,6 @@ static void GhosttiesInstallExitDiagnostics(void) {
     // release builds don't share a cache (bundle IDs differ by `.dev` suffix).
     NSString *cacheDir = [self cefProfileDirectoryPath];
 
-    // Downgrade guard — must run before anything below touches cacheDir, so
-    // a poisoned profile is moved aside before CEF ever opens it.
-    [self _performDowngradeGuardIfNeeded];
-    [self _moveProfileAsideIfPriorLaunchDied];
-
-    NSError *cacheDirError = nil;
-    if (![[NSFileManager defaultManager] createDirectoryAtPath:cacheDir
-                                  withIntermediateDirectories:YES
-                                                   attributes:nil
-                                                        error:&cacheDirError]) {
-        NSLog(@"[CEFBridge] Failed to create cache directory %@: %@",
-              cacheDir, cacheDirError.localizedDescription);
-    }
     CefString(&settings.root_cache_path) = [cacheDir UTF8String];
     CefString(&settings.cache_path) = [cacheDir UTF8String];
     CefString(&settings.locale) = "en-US";
@@ -422,13 +411,9 @@ static void GhosttiesInstallExitDiagnostics(void) {
     // GhosttiesApp provides the BrowserProcessHandler which implements
     // OnScheduleMessagePumpWork for external_message_pump integration.
 
-    GhosttiesLogSingletonLockState(cacheDir);
-
     os_log(OS_LOG_DEFAULT, "[CEFBridge] Pre-CefInitialize: cacheDir=%{public}@ logFile=%{public}@ verbose=%{public}@",
            cacheDir, logFile, cefLogVerbose ? @"YES" : @"NO");
     CefRefPtr<GhosttiesApp> app(new GhosttiesApp());
-
-    [self recordBrowserOpenAttempt];
 
     // CefInitialize replaces -[NSObject dealloc] for the whole process, to
     // catch over-released objects, with one that takes a global lock. Starting
@@ -436,7 +421,9 @@ static void GhosttiesInstallExitDiagnostics(void) {
     // on its first release and never runs its program. So it is put back.
     Method dealloc = class_getInstanceMethod([NSObject class], NSSelectorFromString(@"dealloc"));
     IMP originalDealloc = method_getImplementation(dealloc);
-    bool success = CefInitialize(mainArgs, settings, app, nullptr);
+    BOOL success = [self _startWithProfile:^BOOL {
+        return CefInitialize(mainArgs, settings, app, nullptr);
+    }];
     method_setImplementation(dealloc, originalDealloc);
     os_log(OS_LOG_DEFAULT, "[CEFBridge] CefInitialize returned %{public}@", success ? @"true" : @"false");
     if (!success) {
@@ -456,10 +443,9 @@ static void GhosttiesInstallExitDiagnostics(void) {
         });
     }
 
-    // Process-level sentinel clear, 3s after CefInitialize returns. This is
-    // the ONLY place the sentinel is cleared — it deliberately does not
-    // belong to any CEFBrowserView (a process can host several tabs at
-    // once via BrowserTabManager.browserViews, while the sentinel is
+    // Process-level sentinel clear, 3s after CefInitialize returns. It
+    // deliberately does not belong to any CEFBrowserView (a process can host
+    // several tabs at once via BrowserTabManager.browserViews, while the sentinel is
     // process-global) and does not fire at OnAfterCreated (our own
     // measurement shows the profile-downgrade crash kills the process
     // ~0.33s AFTER OnAfterCreated fires, i.e. after a browser has already
@@ -467,8 +453,7 @@ static void GhosttiesInstallExitDiagnostics(void) {
     // Surviving 3s past CefInitialize returning does: that window fully
     // contains the ~0.4-0.65s death window regardless of how many browser
     // views are created, torn down, or never created at all in the
-    // meantime. An uncleared sentinel therefore means exactly one thing:
-    // the process died within 3s of CefInitialize.
+    // meantime.
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3000 * NSEC_PER_MSEC),
                     dispatch_get_main_queue(), ^{
         [self clearBrowserOpenAttempt];
@@ -672,9 +657,40 @@ static NSString *_testOverrideAppSupportBundleDirectory = nil;
     return _profileMovedAside;
 }
 
+/// Gets the profile ready, then runs `start`, which is `CefInitialize`.
++ (BOOL)_startWithProfile:(BOOL (NS_NOESCAPE ^)(void))start {
+    // Once per process. A second try means `start` failed, perhaps because
+    // another copy of the app has this profile open: don't move it then.
+    if (!_profileChecked) {
+        _profileChecked = YES;
+        [self _performDowngradeGuardIfNeeded];
+        [self _moveProfileAsideIfPriorLaunchDied];
+    }
+
+    NSString *cacheDir = [self cefProfileDirectoryPath];
+    NSError *error = nil;
+    if (![[NSFileManager defaultManager] createDirectoryAtPath:cacheDir
+                                  withIntermediateDirectories:YES
+                                                   attributes:nil
+                                                        error:&error]) {
+        NSLog(@"[CEFBridge] Failed to create cache directory %@: %@", cacheDir, error.localizedDescription);
+    }
+    GhosttiesLogSingletonLockState(cacheDir);
+
+    [self recordBrowserOpenAttempt];
+    if (start()) return YES;
+    // It failed, and the app lives on: that is no crash.
+    [self clearBrowserOpenAttempt];
+    return NO;
+}
+
 #if DEBUG
-+ (void)moveProfileAsideIfPriorLaunchDiedForTesting {
-    [self _moveProfileAsideIfPriorLaunchDied];
++ (BOOL)startWithProfileForTesting:(BOOL (NS_NOESCAPE ^)(void))start {
+    return [self _startWithProfile:start];
+}
+
++ (void)forgetProfileCheckForTesting {
+    _profileChecked = NO;
 }
 #endif
 
@@ -819,6 +835,8 @@ static const NSInteger kGhosttiesMaxPlausibleChromiumMajor = 999;
         os_log(OS_LOG_DEFAULT, "[CEFDiag] NSApplicationWillTerminateNotification fired at %{public}@",
                [NSDate date]);
     }
+    // A normal quit within 3s of the first browser is no crash.
+    [self clearBrowserOpenAttempt];
     [self shutdown];
 }
 
