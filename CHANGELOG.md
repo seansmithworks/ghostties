@@ -18,6 +18,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Release
 - **Closing a window asks first when any of its threads is busy.** It only looked at the terminal on screen, so a window with an idle shell showing closed without a word while agents worked on other rows. Close All Windows asks too.
 - **Closing a browser right after opening it no longer crashes the app.** A browser closed while its page was still being created could take the whole app down.
 - **Cmd+V pastes a screenshot into Claude Code.** With only an image on the clipboard, the Cmd+V key did nothing; only Edit > Paste worked. The key, the menu and a right-click paste now all hand the image to Claude.
+- **Developer Tools no longer quits the app.** The wrench in the browser bar opens them in a window of their own; press it again, or close that window, to put them away.
+- **Cut, copy, paste and undo work in the browser.** Cmd+X, Cmd+C, Cmd+V, Cmd+A and Cmd+Z did nothing in a page or the address bar. They now work there, and in the app's other text fields.
+- **A new terminal no longer hangs once the browser is open.** With a browser loaded, a new terminal could stay blank and never start.
+- **Closing the browser never ends the thread beside it.** In the browser's last tab, Cmd+W closed the whole thread. It now asks "Close browser?" and closes only the browser, and typing goes back to the terminal. File > Close does the same; with the terminal in focus, both work as before.
 
 ---
 

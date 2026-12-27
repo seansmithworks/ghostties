@@ -1,4 +1,5 @@
 import Foundation
+import XCTest
 @testable import Ghostty
 @testable import GhosttyKit
 
@@ -41,5 +42,17 @@ class TemporaryConfig: Ghostty.Config {
 
     deinit {
         try? FileManager.default.removeItem(at: temporaryFile)
+    }
+}
+
+extension TemporaryConfig {
+    /// The path of a config with these lines, for a `Ghostty.App`, there until `test` ends.
+    static func file(_ lines: String, for test: XCTestCase) throws -> String {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString)
+            .appendingPathExtension("ghostty")
+        try "\(lines)\nconfirm-close-surface = false\n".write(to: url, atomically: true, encoding: .utf8)
+        test.addTeardownBlock { try? FileManager.default.removeItem(at: url) }
+        return url.path
     }
 }

@@ -2,6 +2,7 @@
 #import "CEFBrowserView.h"
 #import <AppKit/AppKit.h>
 #include <atomic>
+#import <objc/runtime.h>
 #import <os/log.h>
 #import <SystemConfiguration/SystemConfiguration.h>
 #include <unistd.h>
@@ -428,7 +429,14 @@ static void GhosttiesInstallExitDiagnostics(void) {
     _priorLaunchLeftUnclearedAttempt = [self hasUnclearedBrowserOpenAttempt];
     [self recordBrowserOpenAttempt];
 
+    // CefInitialize replaces -[NSObject dealloc] for the whole process, to
+    // catch over-released objects, with one that takes a global lock. Starting
+    // a terminal forks: if another thread holds that lock then, the child hangs
+    // on its first release and never runs its program. So it is put back.
+    Method dealloc = class_getInstanceMethod([NSObject class], NSSelectorFromString(@"dealloc"));
+    IMP originalDealloc = method_getImplementation(dealloc);
     bool success = CefInitialize(mainArgs, settings, app, nullptr);
+    method_setImplementation(dealloc, originalDealloc);
     os_log(OS_LOG_DEFAULT, "[CEFBridge] CefInitialize returned %{public}@", success ? @"true" : @"false");
     if (!success) {
         NSLog(@"[CEFBridge] CefInitialize failed.");
@@ -503,6 +511,8 @@ static void GhosttiesInstallExitDiagnostics(void) {
     _messageLoopTimer = nil;
 
 #if GHOSTTIES_CEF_AVAILABLE
+    // With one open, CefShutdown never returns. The process ends anyway.
+    if (![CEFBrowserView closeAllDevTools]) return;
     CefShutdown();
     NSLog(@"[CEFBridge] CEF shut down.");
 #endif
