@@ -274,6 +274,9 @@ class AppDelegate: NSObject,
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // Before the return, so that tests see the Edit menu the app has.
+        setupEditMenu()
+
         if isRunningUnderXCTest {
             return
         }
@@ -802,6 +805,25 @@ class AppDelegate: NSObject,
 
         // We need to keep a strong reference to it so it isn't disabled.
         signals.append(sigusr2)
+    }
+
+    /// Gives the Edit menu a Cut and the Mac's own shortcuts.
+    private func setupEditMenu() {
+        guard let menuCopy, let editMenu = menuCopy.menu else { return }
+        let cutItem = NSMenuItem(title: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        editMenu.insertItem(cutItem, at: editMenu.index(of: menuCopy))
+        setEditMenuKeys()
+    }
+
+    /// Text fields and the browser's pages have no other source of these. They
+    /// can't come from the terminal's config: its default copy, paste, undo and
+    /// redo keys are `performable`, which a config never reports. The terminal
+    /// takes them itself, before the menu (`SurfaceView.performKeyEquivalent`).
+    private func setEditMenuKeys() {
+        for (item, key) in [(menuUndo, "z"), (menuRedo, "z"), (menuCopy, "c"), (menuPaste, "v"), (menuSelectAll, "a")] {
+            item?.keyEquivalent = key
+            item?.keyEquivalentModifierMask = item === menuRedo ? [.command, .shift] : .command
+        }
     }
 
     /// Injects programmatic menu items that aren't defined in the XIB.
@@ -2090,7 +2112,7 @@ extension AppDelegate {
     }
 
     /// Sync all of our menu item keyboard shortcuts with the Ghostty configuration.
-    @MainActor private func syncMenuShortcuts(_ config: Ghostty.Config) {
+    @MainActor func syncMenuShortcuts(_ config: Ghostty.Config) {
         guard ghostty.readiness == .ready else { return }
 
         menuShortcutManager.reset()
@@ -2117,6 +2139,9 @@ extension AppDelegate {
         syncMenuShortcut(config, action: "paste_from_clipboard", menuItem: self.menuPaste)
         syncMenuShortcut(config, action: "paste_from_selection", menuItem: self.menuPasteSelection)
         syncMenuShortcut(config, action: "select_all", menuItem: self.menuSelectAll)
+        // Ghostties: synced so a terminal binding still runs its menu item, but
+        // the menu's own keys stay the Mac's.
+        setEditMenuKeys()
         syncMenuShortcut(config, action: "start_search", menuItem: self.menuFind)
         syncMenuShortcut(config, action: "end_search", menuItem: self.menuHideFindBar)
         syncMenuShortcut(config, action: "search_selection", menuItem: self.menuSelectionForFind)
