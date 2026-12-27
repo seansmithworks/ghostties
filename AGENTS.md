@@ -58,6 +58,13 @@ Editing docs? [docs/INFORMATION-ARCHITECTURE.md](docs/INFORMATION-ARCHITECTURE.m
 says who each file is for and how each one is meant to stay true. Do not add a new
 document without answering the questions in it.
 
+## Checks
+
+- Run `python3 -I scripts/check-repo.py`, `bash scripts/check-test-defaults.sh` and `cd cli && swift test --filter RepoGuardTests` (font, spacing, radius, colour and hook-script guards).
+- A failure means a past bug is back: fix the code, not the guard.
+- `legacyAllowlist` in `ColorLiteralLintTests.swift` may only shrink. Never raise it to get a pass.
+- Rules live in those two scripts and `cli/Tests/RepoGuardTests/`.
+
 ## Directory structure
 
 - `src/` — shared Zig core (upstream's terminal)
