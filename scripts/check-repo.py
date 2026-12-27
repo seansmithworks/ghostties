@@ -36,6 +36,41 @@ def git(root, *args):
     ).stdout.decode("utf-8", "replace")
 
 
+# What the checks read. A check with nothing to read would pass in silence.
+REQUIRED = [
+    "README.md",
+    "CHANGELOG.md",
+    "build.zig.zon",
+    "macos/Ghostties.xcodeproj/project.pbxproj",
+]
+
+
+def check_required(root, files):
+    for path in REQUIRED:
+        if not os.path.isfile(os.path.join(root, path)):
+            error(path, "missing")
+    if not any(re.fullmatch(r"web/[^/]+\.html", path) for path in files):
+        error("web/", "missing, or holds no .html pages")
+
+
+def without_code(markdown):
+    """The text outside fenced blocks and inline code spans."""
+    lines, fence = [], None
+    for line in markdown.split("\n"):
+        marker = re.match(r" {0,3}(`{3,}|~{3,})(.*)", line)
+        if fence:
+            if marker and marker.group(1).startswith(fence) and not marker.group(2).strip():
+                fence = None
+            lines.append("")
+        elif marker:
+            fence = marker.group(1)
+            lines.append("")
+        else:
+            lines.append(line)
+    # A span closes on a run of as many backticks, within its paragraph.
+    return re.sub(r"(?<!`)(`+)(?!`)(?:(?!\n[ \t]*\n).)+?(?<!`)\1(?!`)", " ", "\n".join(lines), flags=re.S)
+
+
 def list_files(root):
     """Returns (files, submodules)."""
     if os.path.exists(os.path.join(root, ".git")):
@@ -56,6 +91,7 @@ def check_readme_links(root):
     text = read(root, "README.md")
     if text is None:
         return
+    text = without_code(text)
     for match in re.finditer(r'\]\(\s*<?([^)\s>]+)|(?:src|href|srcset)="([^"]+)"', text):
         url = match.group(1) or match.group(2)
         if re.match(r"[a-zA-Z][a-zA-Z0-9+.-]*:|//|#", url):
@@ -127,18 +163,23 @@ def check_version(root):
         return
     version = re.search(r'\.version\s*=\s*"([^"]+)"', zon)
     heading = re.search(r"^##\s+\[?v?(\d+\.\d+\.\d+[^\]\s]*)", changelog, re.M)
+    if not version:
+        error("build.zig.zon", "missing a .version")
+    if not heading:
+        error("CHANGELOG.md", "missing a numbered ## heading")
     if not version or not heading:
         return
 
     def plain(v):
-        return re.sub(r"-beta(\.\d+)?", "", v)
+        return v.split("-")[0]  # -beta.2, -rc.1 and the like
 
     if plain(version.group(1)) != plain(heading.group(1)):
         error("build.zig.zon", f"version {version.group(1)} but CHANGELOG.md's newest is {heading.group(1)}")
 
 
 class Page(HTMLParser):
-    """Collects empty links, and em dashes in visible text and meta tags."""
+    """Collects empty links, and em dashes in visible text, meta tags and the
+    attributes that are read out or shown on hover."""
 
     def __init__(self):
         super().__init__(convert_charrefs=True)
@@ -152,7 +193,8 @@ class Page(HTMLParser):
         for name, value in attrs:
             if name == "href" and value == "":
                 self.empty_links.append(self.getpos()[0])
-            if tag == "meta" and name == "content" and "\u2014" in (value or ""):
+            shown = name in ("alt", "aria-label", "title") or (tag == "meta" and name == "content")
+            if shown and "\u2014" in (value or ""):
                 self.em_dashes.append(self.getpos()[0])
 
     def handle_endtag(self, tag):
@@ -189,6 +231,7 @@ def main():
 
     files, submodules = list_files(root)
     files.sort()
+    check_required(root, files)
     check_readme_links(root)
     check_test_plans(root, files)
     check_xcode_project(root, files)

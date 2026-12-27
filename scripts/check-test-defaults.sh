@@ -32,12 +32,27 @@ report() {
 
 check() { # check <message> <regex> <paths...>
   local message="$1" regex="$2"; shift 2
-  local hits
-  hits="$(grep -rnE --include='*.swift' "$regex" "$@" 2>/dev/null | grep -vE '^[^:]+:[0-9]+: *//')"
+  local hits status
+  hits="$(grep -rnE --include='*.swift' "$regex" "$@")"
+  status=$?
+  # 1 is no match; above that grep itself failed, and said why on stderr.
+  if [[ "$status" -gt 1 ]]; then
+    report "grep failed ($status) while checking: $message" "$*"
+  fi
+  hits="$(printf '%s' "$hits" | grep -vE '^[^:]+:[0-9]+: *//')"
   [[ -z "$hits" ]] || report "$message" "$hits"
 }
 
 TESTS=(macos/Tests macos/GhosttyUITests)
+ALL_TESTS=(macos/Tests cli/Tests)
+SOURCES=macos/Sources
+
+# A folder that moved would otherwise pass in silence.
+for dir in "${TESTS[@]}" cli/Tests "$SOURCES" "$SOURCES/Features/Ghostties"; do
+  if [[ -z "$(find "$dir" -type f -name '*.swift' 2>/dev/null | head -n 1)" ]]; then
+    report "nothing to check: folder missing or holds no Swift files" "$dir"
+  fi
+done
 
 check "tests must not write UserDefaults.standard; use AppDefaults, withDials or PrivateDefaultsTestCase" \
   'UserDefaults\.standard\.(set|setValue|setPersistentDomain|removeObject|removePersistentDomain|register|setVolatileDomain|removeVolatileDomain|addSuite|synchronize)\b' \
@@ -52,7 +67,6 @@ check "tests must not open a real Ghostties domain as a suite" \
   'suiteName: *"com\.(seansmithdesign\.ghostties|mitchellh\.ghostty)(\.(dev|debug|demo|capture))?"' \
   "${TESTS[@]}"
 
-SOURCES=macos/Sources
 check "settings go through AppDefaults.store, not UserDefaults.standard" \
   'UserDefaults\.standard\.(set|setValue|removeObject)\b' \
   "$SOURCES"
@@ -64,7 +78,6 @@ check "a defaults: parameter defaults to AppDefaults.store, not UserDefaults.sta
   'defaults: *UserDefaults\?? *= *(UserDefaults)?\.standard\b' \
   "$SOURCES/Features/Ghostties"
 
-ALL_TESTS=(macos/Tests cli/Tests)
 check "tests must not change the working directory; every other test shares it" \
   'changeCurrentDirectoryPath' \
   "${ALL_TESTS[@]}"
