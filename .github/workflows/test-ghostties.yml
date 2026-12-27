@@ -91,6 +91,24 @@ jobs:
           sleep 120 # so this job ends as cancelled too, and a re-run includes it
 
   # ---------------------------------------------------------------------------
+  # Checks that need no build, so they report in seconds.
+  # ---------------------------------------------------------------------------
+  repo-checks:
+    name: Repo checks
+    if: github.repository != 'ghostty-org/ghostty'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Files, links, versions and site copy
+        run: python3 -I scripts/check-repo.py
+
+      - name: Tests stay out of the app's real defaults domain
+        if: always()
+        run: bash scripts/check-test-defaults.sh
+
+  # ---------------------------------------------------------------------------
   # macOS App — Ghostties Xcode project tests
   # ---------------------------------------------------------------------------
   macos-app:
@@ -114,8 +132,8 @@ jobs:
       - name: Xcode version
         run: xcodebuild -version
 
-      # GhosttiesCore, gt and ghostties-mcp: the logic tests, first because they
-      # take minutes. Not --parallel: that hung on macos-15-intel (run
+      # GhosttiesCore, gt, ghostties-mcp and the guards that read macos/: first,
+      # because they take minutes. Not --parallel: that hung on macos-15-intel (run
       # 51248829228), cause unknown.
       - name: swift test (cli/)
         working-directory: cli
@@ -225,8 +243,36 @@ jobs:
             -skipPackagePluginValidation \
             CODE_SIGNING_ALLOWED=NO
 
-      - name: Tests stay out of the app's real defaults domain
-        run: bash scripts/check-test-defaults.sh
+      # The Debug build above does not see what only Release compiles, which
+      # first showed up after tagging (ghostties-release.yml). -Onone is for
+      # speed: `#if DEBUG` code is still left out, as in a shipping build.
+      # Not on pull requests: it took 37 minutes on 2026-12-27, against 22 for
+      # Debug, and Macs are scarce. A push to main runs it, so a break shows
+      # before tagging. For a risky branch, run this workflow by hand.
+      - name: Build Ghostties (Release)
+        if: github.event_name != 'pull_request'
+        working-directory: macos
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -scheme Ghostties \
+            -configuration Release \
+            -destination 'generic/platform=macOS' \
+            -derivedDataPath build \
+            SYMROOT="$(pwd)/build-release" \
+            SWIFT_OPTIMIZATION_LEVEL=-Onone \
+            ONLY_ACTIVE_ARCH=NO \
+            ARCHS=arm64 \
+            -skipPackagePluginValidation \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Assert DialKit absent
+        if: github.event_name != 'pull_request'
+        run: bash scripts/assert-no-dialkit.sh macos/build-release/Release/Ghostties.app
+
+      - name: Assert no coverage instrumentation
+        if: github.event_name != 'pull_request'
+        run: bash scripts/assert-no-coverage.sh macos/build-release/Release/Ghostties.app
 
       # Experiment: does GhosttyUITests/VisualPassUITests launch on a
       # headless GitHub runner? Run 34016193346 (2026-09-06) showed the

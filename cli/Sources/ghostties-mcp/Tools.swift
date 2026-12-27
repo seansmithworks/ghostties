@@ -58,7 +58,7 @@ struct ToolResult {
 /// Compact task summary used in list-style responses. Matches the shape the
 /// Phase 3 spec calls out: id, title, lane, project, source, source_id,
 /// priority, branch, updated.
-func taskSummary(_ t: Task) -> JSONValue {
+func taskSummary(_ t: TaskRecord) -> JSONValue {
     var out: [String: JSONValue] = [
         "id": .string(t.id),
         "title": .string(t.title),
@@ -82,7 +82,7 @@ func taskSummary(_ t: Task) -> JSONValue {
 }
 
 /// Full task detail. Adds raw body + extracted `## Notes` section.
-func taskDetail(_ t: Task) -> JSONValue {
+func taskDetail(_ t: TaskRecord) -> JSONValue {
     var obj: [String: JSONValue]
     if case .object(let o) = taskSummary(t) {
         obj = o

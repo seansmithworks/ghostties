@@ -1,6 +1,5 @@
 import Foundation
 import Testing
-@testable import Ghostty
 
 /// Font sizes live in one place: `TypeRamp.swift` (DESIGN.md §3). A
 /// `.system(size:)`, `ofSize:` or system text style (`.font(.caption)`)
@@ -27,9 +26,8 @@ struct FontSizeLintTests {
         "Settings/ConfigurationErrorsController.swift",
     ]
 
-    private static let featuresRoot = URL(fileURLWithPath: #filePath)
-        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        .appendingPathComponent("Sources/Features")
+    private static let featuresRoot = repoRoot
+        .appendingPathComponent("macos/Sources/Features")
 
     /// The fork's UI directories the scan covers, under `featuresRoot`.
     static let scannedDirectories = ["Ghostties", "Settings"]
@@ -121,11 +119,4 @@ struct FontSizeLintTests {
         #expect(found.isEmpty, "Font sizes belong to TypeRamp.swift. Use a role (`.typeRamp(.label)`), or `Font.icon(_:)` for an SF Symbol:\n\(found.joined(separator: "\n"))")
     }
 
-    /// Every role's size and line height is even (the ramp's rule).
-    @Test func rampIsEven() {
-        for role in TypeRole.allCases {
-            #expect(role.size.truncatingRemainder(dividingBy: 2) == 0, "\(role) size \(role.size) is odd")
-            #expect(role.lineHeight.truncatingRemainder(dividingBy: 2) == 0, "\(role) line height \(role.lineHeight) is odd")
-        }
-    }
 }

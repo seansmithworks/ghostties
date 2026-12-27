@@ -101,7 +101,7 @@ struct ComposerDescriptorGhostText: View {
 enum ComposerWitnessSetting {
     static let storageKey = "ghostties.composerWitness"
 
-    static func isEnabled(defaults: UserDefaults = .standard) -> Bool {
+    static func isEnabled(defaults: UserDefaults = AppDefaults.store) -> Bool {
         defaults.object(forKey: storageKey) as? Bool ?? true
     }
 }
@@ -119,7 +119,7 @@ enum ComposerWitnessGap {
     static let defaultGap: CGFloat = 6
     static let range: ClosedRange<Double> = 0...12
 
-    static func gap(defaults: UserDefaults = .standard) -> CGFloat {
+    static func gap(defaults: UserDefaults = AppDefaults.store) -> CGFloat {
         let stored = defaults.object(forKey: storageKey) as? Double
         return CGFloat(stored ?? Double(defaultGap))
     }
@@ -135,7 +135,7 @@ enum ComposerWitnessSize {
     static let defaultSize: CGFloat = 48
     static let range: ClosedRange<Double> = 12...72
 
-    static func size(defaults: UserDefaults = .standard) -> CGFloat {
+    static func size(defaults: UserDefaults = AppDefaults.store) -> CGFloat {
         let stored = defaults.object(forKey: storageKey) as? Double
         return CGFloat(stored ?? Double(defaultSize))
     }
@@ -152,7 +152,7 @@ enum ComposerWitnessFloatAmplitude {
     static let defaultAmplitude: Double = 4
     static let range: ClosedRange<Double> = 0...8
 
-    static func amplitude(defaults: UserDefaults = .standard) -> Double {
+    static func amplitude(defaults: UserDefaults = AppDefaults.store) -> Double {
         defaults.object(forKey: storageKey) as? Double ?? defaultAmplitude
     }
 }
@@ -163,7 +163,7 @@ enum ComposerWitnessFloatPeriod {
     static let defaultPeriod: Double = 3
     static let range: ClosedRange<Double> = 1.5...6
 
-    static func period(defaults: UserDefaults = .standard) -> Double {
+    static func period(defaults: UserDefaults = AppDefaults.store) -> Double {
         defaults.object(forKey: storageKey) as? Double ?? defaultPeriod
     }
 }
@@ -178,7 +178,7 @@ enum ComposerWitnessFloatHorizontal {
     static let defaultAmplitude: Double = 2
     static let range: ClosedRange<Double> = 0...4
 
-    static func amplitude(defaults: UserDefaults = .standard) -> Double {
+    static func amplitude(defaults: UserDefaults = AppDefaults.store) -> Double {
         defaults.object(forKey: storageKey) as? Double ?? defaultAmplitude
     }
 }
@@ -190,7 +190,7 @@ enum ComposerWitnessOpacity {
     static let defaultOpacity: Double = 1.0
     static let range: ClosedRange<Double> = 0.2...1.0
 
-    static func opacity(defaults: UserDefaults = .standard) -> Double {
+    static func opacity(defaults: UserDefaults = AppDefaults.store) -> Double {
         defaults.object(forKey: storageKey) as? Double ?? defaultOpacity
     }
 }
@@ -202,7 +202,7 @@ enum ComposerWitnessBeatSpeed {
     static let defaultSpeed: Double = 1.0
     static let range: ClosedRange<Double> = 0.5...2.0
 
-    static func speed(defaults: UserDefaults = .standard) -> Double {
+    static func speed(defaults: UserDefaults = AppDefaults.store) -> Double {
         defaults.object(forKey: storageKey) as? Double ?? defaultSpeed
     }
 }
@@ -214,7 +214,7 @@ enum ComposerWitnessGlowRadius {
     static let defaultRadius: CGFloat = 8
     static let range: ClosedRange<Double> = 0...24
 
-    static func radius(defaults: UserDefaults = .standard) -> CGFloat {
+    static func radius(defaults: UserDefaults = AppDefaults.store) -> CGFloat {
         let stored = defaults.object(forKey: storageKey) as? Double
         return CGFloat(stored ?? Double(defaultRadius))
     }
@@ -226,7 +226,7 @@ enum ComposerWitnessGlowStrength {
     static let defaultStrength: Double = 0.5
     static let range: ClosedRange<Double> = 0...1
 
-    static func strength(defaults: UserDefaults = .standard) -> Double {
+    static func strength(defaults: UserDefaults = AppDefaults.store) -> Double {
         defaults.object(forKey: storageKey) as? Double ?? defaultStrength
     }
 }
@@ -299,7 +299,7 @@ enum ComposerFieldTopFraction {
     static let defaultFraction: Double = 1.0 / 3
     static let range: ClosedRange<Double> = 0.15...0.5
 
-    static func fraction(defaults: UserDefaults = .standard) -> Double {
+    static func fraction(defaults: UserDefaults = AppDefaults.store) -> Double {
         defaults.object(forKey: storageKey) as? Double ?? defaultFraction
     }
 }
@@ -394,22 +394,22 @@ enum ComposerSingleLineTuning {
     static let widthRange: ClosedRange<Double> = 480...760
     static let cornerRadiusRange: ClosedRange<Double> = 6...20
 
-    static func fieldSize(defaults: UserDefaults = .standard) -> CGFloat {
+    static func fieldSize(defaults: UserDefaults = AppDefaults.store) -> CGFloat {
         let stored = defaults.object(forKey: fieldSizeStorageKey) as? Double
         return CGFloat(stored ?? Double(defaultFieldSize))
     }
 
-    static func rowSize(defaults: UserDefaults = .standard) -> CGFloat {
+    static func rowSize(defaults: UserDefaults = AppDefaults.store) -> CGFloat {
         let stored = defaults.object(forKey: rowSizeStorageKey) as? Double
         return CGFloat(stored ?? Double(defaultRowSize))
     }
 
-    static func width(defaults: UserDefaults = .standard) -> CGFloat {
+    static func width(defaults: UserDefaults = AppDefaults.store) -> CGFloat {
         let stored = defaults.object(forKey: widthStorageKey) as? Double
         return CGFloat(stored ?? Double(defaultWidth))
     }
 
-    static func cornerRadius(defaults: UserDefaults = .standard) -> CGFloat {
+    static func cornerRadius(defaults: UserDefaults = AppDefaults.store) -> CGFloat {
         let stored = defaults.object(forKey: cornerRadiusStorageKey) as? Double
         return CGFloat(stored ?? Double(defaultCornerRadius))
     }
@@ -447,7 +447,7 @@ enum ComposerSingleLineShadowPreset: String, CaseIterable {
     /// rather than a hardcoded `.soft` — a hardcoded fallback would mislabel
     /// his shadow "Soft" in the picker while it renders as something else
     /// entirely.
-    static func current(defaults: UserDefaults = .standard) -> ComposerSingleLineShadowPreset {
+    static func current(defaults: UserDefaults = AppDefaults.store) -> ComposerSingleLineShadowPreset {
         guard let raw = defaults.string(forKey: storageKey),
               let preset = ComposerSingleLineShadowPreset(rawValue: raw) else {
             return resolved(
@@ -497,21 +497,21 @@ enum ComposerSingleLineShadowDials {
     /// values) — `ComposerSingleLineShadowPreset.resolved` reads these same
     /// fallbacks when nothing is stored, so a literal here avoids a
     /// circular dependency between the dials and the preset enum.
-    static func radius(defaults: UserDefaults = .standard) -> CGFloat {
+    static func radius(defaults: UserDefaults = AppDefaults.store) -> CGFloat {
         guard let stored = defaults.object(forKey: radiusStorageKey) as? Double else {
             return 48
         }
         return CGFloat(stored)
     }
 
-    static func yOffset(defaults: UserDefaults = .standard) -> CGFloat {
+    static func yOffset(defaults: UserDefaults = AppDefaults.store) -> CGFloat {
         guard let stored = defaults.object(forKey: yOffsetStorageKey) as? Double else {
             return 43
         }
         return CGFloat(stored)
     }
 
-    static func opacity(defaults: UserDefaults = .standard) -> Double {
+    static func opacity(defaults: UserDefaults = AppDefaults.store) -> Double {
         defaults.object(forKey: opacityStorageKey) as? Double ?? 0.34
     }
 
@@ -548,7 +548,7 @@ enum ComposerSingleLineTreatment: String, CaseIterable {
     /// availability gate and `.material` degrade-gracefully fallback live at
     /// the `ComposerSingleLineBackgroundChoice.resolve` call site below, not
     /// here.
-    static func current(defaults: UserDefaults = .standard) -> ComposerSingleLineTreatment {
+    static func current(defaults: UserDefaults = AppDefaults.store) -> ComposerSingleLineTreatment {
         guard let raw = defaults.string(forKey: storageKey),
               let treatment = ComposerSingleLineTreatment(rawValue: raw) else {
             return .glass
@@ -571,7 +571,7 @@ enum ComposerSingleLineGlassTint: String, CaseIterable {
 
     static let storageKey = "ghostties.composerSingleLineGlassTint"
 
-    static func current(defaults: UserDefaults = .standard) -> ComposerSingleLineGlassTint {
+    static func current(defaults: UserDefaults = AppDefaults.store) -> ComposerSingleLineGlassTint {
         guard let raw = defaults.string(forKey: storageKey),
               let tint = ComposerSingleLineGlassTint(rawValue: raw) else {
             return .none
