@@ -57,7 +57,7 @@ public enum TaskLane: String, CaseIterable, Sendable {
 
 /// On-disk task view. Only the fields we need for CLI operations — the sidebar
 /// parses more detail but the CLI just shuffles lanes, titles, and notes.
-public struct Task {
+public struct TaskRecord {
     public var id: String
     public var title: String
     public var lane: TaskLane
