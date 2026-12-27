@@ -248,6 +248,11 @@ final class WorkspaceStore: ObservableObject {
            FileManager.default.fileExists(atPath: HookInstaller.scriptPath) {
             ClaudeHookRegistrar.register(scriptPath: HookInstaller.scriptPath)
         }
+        // Repair the Codex entries older versions wrote: they stop Codex
+        // loading any hook at all. Rewrites ours only, never adds one.
+        if !isRunningUnderXCTest, !CaptureFixture.isActive {
+            CodexHookRegistrar.repair(scriptPath: HookInstaller.scriptPath)
+        }
 
         // Load file-based presets from ~/.ghostties/presets/ and sanitize them.
         let presetsResult = PresetLoader.loadPresetsResult()
