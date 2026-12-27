@@ -360,4 +360,76 @@ final class CodexHookRegistrarTests {
         #expect(!CodexHookRegistrar.register(hooksJSONPath: path, scriptPath: script, defaults: defaults))
         #expect(try String(contentsOfFile: path, encoding: .utf8) == bad)
     }
+
+    private func stopFile(_ command: Any) throws -> String {
+        let data = try JSONSerialization.data(
+            withJSONObject: ["hooks": ["Stop": [["hooks": [["type": "command", "command": command]]]]]])
+        return try #require(String(bytes: data, encoding: .utf8))
+    }
+
+    @Test(arguments: [
+        "/Users/x/dotfiles/ghostties-status.sh",
+        "~/fork/ghostties-status.sh codex",
+        "\"$HOME\"/.ghostties/hooks/ghostties-status.sh codex",
+    ])
+    func repairLeavesAStringWeNeverWroteAlone(line: String) throws {
+        let path = tempPath()
+        defer { try? FileManager.default.removeItem(atPath: (path as NSString).deletingLastPathComponent) }
+        try write(try stopFile(line), to: path)
+        #expect(CodexHookRegistrar.repair(hooksJSONPath: path, scriptPath: script))
+        #expect(command(try entries(path, "Stop")[0]) as? String == line)
+    }
+
+    @Test func repairLeavesAOneWordListWeNeverWroteAlone() throws {
+        let path = tempPath()
+        defer { try? FileManager.default.removeItem(atPath: (path as NSString).deletingLastPathComponent) }
+        try write(try stopFile(["/Users/x/dotfiles/ghostties-status.sh"]), to: path)
+        #expect(CodexHookRegistrar.repair(hooksJSONPath: path, scriptPath: script))
+        #expect(command(try entries(path, "Stop")[0]) as? [String] == ["/Users/x/dotfiles/ghostties-status.sh"])
+    }
+
+    /// Hand-made from the old list, and what we write now. Fresh defaults
+    /// (another build) must count both as registered.
+    @Test(arguments: [
+        #"/bin/sh -c '[ -x "$1" ] && "$1" codex || true' sh /Users/x/.ghostties/hooks/ghostties-status.sh"#,
+        #"/bin/sh -c '[ -x "$1" ] && "$1" codex || true' sh '/Users/x y/.ghostties/hooks/ghostties-status.sh'"#,
+        CodexHookRegistrar.guardedCommand(scriptPath: "/Users/x/it's a dir/ghostties-status.sh"),
+    ])
+    func aStringOfOursIsNeitherDuplicatedNorRewritten(line: String) throws {
+        let path = tempPath()
+        defer { try? FileManager.default.removeItem(atPath: (path as NSString).deletingLastPathComponent) }
+        try write(try stopFile(line), to: path)
+
+        #expect(CodexHookRegistrar.register(hooksJSONPath: path, scriptPath: script, defaults: defaults))
+        #expect(CodexHookRegistrar.repair(hooksJSONPath: path, scriptPath: script))
+
+        let stop = try entries(path, "Stop")
+        #expect(stop.count == 1)
+        #expect(command(stop[0]) as? String == line)
+    }
+
+    @Test(arguments: [
+        #"{"hooks":{"Stop":["mine",{"hooks":[{"type":"command","command":"echo a"}]}]}}"#,
+        #"{"hooks":"mine"}"#,
+        #"{"hooks":["mine"]}"#,
+        #"{"hooks":{"Stop":{"mine":true}}}"#,
+    ])
+    func registerRefusesAShapeItWouldHaveToReplace(body: String) throws {
+        let path = tempPath()
+        defer { try? FileManager.default.removeItem(atPath: (path as NSString).deletingLastPathComponent) }
+        try write(body, to: path)
+        #expect(!CodexHookRegistrar.register(hooksJSONPath: path, scriptPath: script, defaults: defaults))
+        #expect(try String(contentsOfFile: path, encoding: .utf8) == body)
+        #expect(!defaults.bool(forKey: CodexHookRegistrar.registeredKey), "a later launch may still add")
+    }
+
+    @Test func slashesAreWrittenUnescaped() throws {
+        let path = tempPath()
+        defer { try? FileManager.default.removeItem(atPath: (path as NSString).deletingLastPathComponent) }
+        try write(#"{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"/usr/bin/mine"}]}]}}"#, to: path)
+        #expect(CodexHookRegistrar.register(hooksJSONPath: path, scriptPath: script, defaults: defaults))
+        let contents = try String(contentsOfFile: path, encoding: .utf8)
+        #expect(contents.contains("/usr/bin/mine"))
+        #expect(!contents.contains(#"\/"#))
+    }
 }
