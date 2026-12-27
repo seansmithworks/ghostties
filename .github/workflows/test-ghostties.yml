@@ -10,11 +10,15 @@
 #     (`build-for-testing`). App-hosted test *execution* is deferred: the
 #     XCTest host hangs on headless runners (see the macos-app job).
 #
-# Both run in one job, so a run needs one Mac. It is an Intel one compiling for
+# Both run in one job, so most runs need one Mac. It is an Intel one compiling for
 # Apple silicon. From 2026-12-02 to 2026-12-23, 83 runs failed only because
 # GitHub had no Mac for them: a job nobody picks up is dropped after 15 minutes
 # or more, and the run reads as failed though nothing in it did. On 2026-12-23 macos-26-intel
 # picked up 19 jobs of 22, the Apple silicon labels about one in five.
+#
+# The exception is loading CEF, which behaves by macOS version and needs Apple
+# silicon: three Macs, on main and on pull requests that touch it. If one is
+# dropped the run reads as failed; Re-run failed jobs asks for that one again.
 #
 # GhosttyKit.xcframework comes from source via Zig (gitignored — not committed
 # to the repo), and is reused until something Zig builds from changes. Signing /
@@ -319,3 +323,96 @@ jobs:
           name: visual-pass-captures
           path: visual-pass-captures
           if-no-files-found: warn
+
+  # ---------------------------------------------------------------------------
+  # CEF takes over the memory allocator as it loads. EarlyMallocZone.c makes that
+  # safe, by a name inside CEF and by the order of a list macOS keeps, so either
+  # can break it. This loads the real CEF on each macOS, without the app.
+  # ---------------------------------------------------------------------------
+  cef-load-changed:
+    name: CEF load (needed?)
+    if: github.repository != 'ghostty-org/ghostty'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.files.outputs.run }}
+    steps:
+      # A pull request is checked out merged, so its parent is the base branch.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - id: files
+        run: |
+          set -euo pipefail
+          run=true
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            changed=$(git diff --name-only HEAD^1 HEAD -- \
+              'macos/Sources/Helpers/CEF/EarlyMallocZone.*' macos/Sources/Helpers/CEF/CEFBridge.mm \
+              scripts/early-malloc-zone-check.c scripts/download-cef.sh .github/workflows/test-ghostties.yml)
+            [ -n "$changed" ] || run=false
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
+  # Built once, with the SDK the release uses: older runners have an older one.
+  cef-load-build:
+    name: CEF load (build)
+    needs: cef-load-changed
+    if: needs.cef-load-changed.outputs.run == 'true'
+    runs-on: macos-26-intel
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: "26.3"
+
+      - name: Build
+        run: |
+          clang -O2 -fno-builtin -Wall -Werror -arch arm64 -mmacosx-version-min=13.0 \
+            -I macos/Sources/Helpers/CEF macos/Sources/Helpers/CEF/EarlyMallocZone.c \
+            scripts/early-malloc-zone-check.c -o early-malloc-zone-check
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: early-malloc-zone-check
+          path: early-malloc-zone-check
+          if-no-files-found: error
+          retention-days: 1
+
+  cef-load:
+    name: CEF load (${{ matrix.os }})
+    needs: cef-load-build
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-14, macos-15, macos-26]
+    steps:
+      - uses: actions/checkout@v4
+
+      # The cache macos-app keeps, paths and all. Not saved from here: without
+      # the wrapper it would leave that job a cache it can't build from.
+      - name: CEF from the cache
+        id: cache-cef
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            vendor/cef
+            vendor/cef-build
+          key: cef-${{ runner.os }}-${{ hashFiles('scripts/download-cef.sh', 'scripts/build-cef-wrapper.sh') }}-v1
+
+      - name: Download CEF
+        if: steps.cache-cef.outputs.cache-hit != 'true'
+        run: bash scripts/download-cef.sh
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: early-malloc-zone-check
+
+      - name: Load CEF into a busy process
+        run: |
+          sw_vers -productVersion
+          chmod +x early-malloc-zone-check
+          ./early-malloc-zone-check "$PWD/vendor/cef/Release/Chromium Embedded Framework.framework"
