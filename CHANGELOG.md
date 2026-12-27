@@ -12,6 +12,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Release
 
 - **Links, files and images open in the thread's browser like a browser would.** In a thread terminal, a click on a web link, a file path or an image opens it in that thread's browser beside the terminal and puts you there; Cmd-click opens it in a background tab and keeps you in the terminal. Paths as Claude Code prints them work too (`docs/foo/index.html`, `build_sn.py:561`): they're found from the terminal's folder, the line number is dropped, and only files that exist open. This also works inside Claude Code's full-screen view, where the click used to open Claude's own file viewer; clicks anywhere else still go to Claude. Shift, Option and Control clicks, drags, split panes, and terminals outside a thread work as before.
 
+### Fixed
+
+- **Threads from a closed window can be opened again.** Closing a window with a running thread left that thread dead to clicks in every other window until you quit. It now opens again once the time to undo the close is up. Undo the close and the window comes back with all its threads still running, their rows and browser included, and never a second copy of one.
+
 ---
 
 ## [0.6.1] — 2026-12-09

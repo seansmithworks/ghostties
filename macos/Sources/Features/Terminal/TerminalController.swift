@@ -43,6 +43,7 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
     init(_ ghostty: Ghostty.App,
          withBaseConfig base: Ghostty.SurfaceConfiguration? = nil,
          withSurfaceTree tree: SplitTree<Ghostty.SurfaceView>? = nil,
+         reopening closed: SessionCoordinator? = nil,
          parent: NSWindow? = nil
     ) {
         // Marketing-capture fixture: this path also covers the default
@@ -71,6 +72,8 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
 
         // Setup our initial derived config based on the current app config
         self.derivedConfig = DerivedConfig(ghostty.config)
+
+        self.closedCoordinator = closed
 
         super.init(ghostty, baseConfig: resolvedBase, surfaceTree: tree)
 
@@ -1061,15 +1064,22 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
         let tabIndex: Int?
         weak var tabGroup: NSWindowTabGroup?
         let tabColor: TerminalTabColor
+        /// Ghostties: keeps every thread of the closed window running, and
+        /// counted as running, until the window is back or can't come back.
+        let coordinator: SessionCoordinator?
     }
 
+    /// Ghostties: the reopened window's threads, until its content is built.
+    private var closedCoordinator: SessionCoordinator?
+
     convenience init(_ ghostty: Ghostty.App, with undoState: UndoState) {
-        self.init(ghostty, withSurfaceTree: undoState.surfaceTree)
+        self.init(ghostty, withSurfaceTree: undoState.surfaceTree, reopening: undoState.coordinator)
 
         // Show the window and restore its frame
         showWindow(nil)
         if let window {
             window.setFrame(undoState.frame, display: true)
+            undoState.coordinator?.syncBrowserPanelToActiveSession()
             if let terminalWindow = window as? TerminalWindow {
                 terminalWindow.tabColor = undoState.tabColor
             }
@@ -1116,7 +1126,8 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
             focusedSurface: focusedSurface?.id,
             tabIndex: window.tabGroup?.windows.firstIndex(of: window),
             tabGroup: window.tabGroup,
-            tabColor: (window as? TerminalWindow)?.tabColor ?? .none)
+            tabColor: (window as? TerminalWindow)?.tabColor ?? .none,
+            coordinator: (window.contentView as? WorkspaceViewContainer)?.coordinator)
     }
 
     // MARK: - NSWindowController
@@ -1155,7 +1166,9 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
             ghostty: self.ghostty,
             viewModel: self,
             delegate: self,
+            reopening: closedCoordinator
         )
+        closedCoordinator = nil
         workspaceContainer.terminalContainer.initialContentSize = focusedSurface?.initialSize
 
         window.contentView = workspaceContainer
