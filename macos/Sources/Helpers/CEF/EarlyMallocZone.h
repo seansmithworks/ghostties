@@ -1,7 +1,10 @@
 #pragma once
 
 /// Lets Chromium take over `malloc` later without a moment in which `free`
-/// fails. Call once, before the process has a second thread.
+/// fails. Call once, before the process has a second thread. If there is one
+/// already, this does nothing: installing takes the system zone out for a
+/// moment too, so it would crash at launch what loading CEF only might later.
+/// `GHOSTTIES_NO_EARLY_MALLOC_ZONE=1` in the environment turns it off.
 ///
 /// Loading the CEF framework makes Chromium's allocator the default malloc
 /// zone. To get in front, it takes the system zone out of the list and puts it

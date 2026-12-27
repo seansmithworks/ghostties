@@ -1,7 +1,9 @@
 #include "EarlyMallocZone.h"
 #include <mach/mach.h>
 #include <malloc/malloc.h>
+#include <os/log.h>
 #include <stddef.h>
+#include <stdlib.h>
 
 // The zone every call is passed to. Its own pointer has to be passed too: the
 // system reads its private data from there.
@@ -62,7 +64,27 @@ static void introStatistics(malloc_zone_t *z, malloc_statistics_t *stats) {
 static boolean_t introNo(malloc_zone_t *z) { return 0; }
 static void introDischarge(malloc_zone_t *z, void *p) {}
 
+static unsigned threadCount(void) {
+    thread_act_array_t threads = NULL;
+    mach_msg_type_number_t count = 0;
+    if (task_threads(mach_task_self(), &threads, &count) != KERN_SUCCESS) return 0;
+    for (unsigned i = 0; i < count; i++) mach_port_deallocate(mach_task_self(), threads[i]);
+    vm_deallocate(mach_task_self(), (vm_address_t)threads, count * sizeof(*threads));
+    return count;
+}
+
 void GhosttiesInstallEarlyMallocZone(void) {
+    const char *off = getenv("GHOSTTIES_NO_EARLY_MALLOC_ZONE");
+    if (off && off[0] == '1' && off[1] == '\0') {
+        os_log(OS_LOG_DEFAULT, "[EarlyMallocZone] Not installed: turned off in the environment.");
+        return;
+    }
+    unsigned threads = threadCount();
+    if (threads != 1) {
+        os_log(OS_LOG_DEFAULT, "[EarlyMallocZone] Not installed: %u threads at launch, not 1.", threads);
+        return;
+    }
+
     // Makes both system zones exist, so neither is added in front later.
     malloc_zone_t *purgeable = malloc_default_purgeable_zone();
     // Not malloc_default_zone(), which does not return the first zone.
