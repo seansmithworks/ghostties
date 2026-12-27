@@ -1,6 +1,5 @@
 import Foundation
 import Testing
-@testable import Ghostty
 
 /// Spacing lives in one place: `SpaceRamp.swift` (DESIGN.md §5). The scan
 /// covers every file in `Features/Ghostties` and fails on:
@@ -42,9 +41,8 @@ struct SpacingLintTests {
         "ComposerSingleLineStyle.swift:defaultGap",
     ]
 
-    private static let featureRoot = URL(fileURLWithPath: #filePath)
-        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        .appendingPathComponent("Sources/Features/Ghostties")
+    private static let featureRoot = repoRoot
+        .appendingPathComponent("macos/Sources/Features/Ghostties")
 
     private static let number = NSRegularExpression.known(pattern: #"(?<![\w.])\d+(?:\.\d+)?(?![\w.])"#)
     private static let spacingCall = NSRegularExpression.known(pattern: #"\.padding\(|\.offset\(|\bspacing:|\bSpacer\(\s*minLength:|\bN?S?EdgeInsets\("#)

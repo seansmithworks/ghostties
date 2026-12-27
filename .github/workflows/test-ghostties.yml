@@ -132,8 +132,8 @@ jobs:
       - name: Xcode version
         run: xcodebuild -version
 
-      # GhosttiesCore, gt and ghostties-mcp: the logic tests, first because they
-      # take minutes. Not --parallel: that hung on macos-15-intel (run
+      # GhosttiesCore, gt, ghostties-mcp and the guards that read macos/: first,
+      # because they take minutes. Not --parallel: that hung on macos-15-intel (run
       # 51248829228), cause unknown.
       - name: swift test (cli/)
         working-directory: cli
