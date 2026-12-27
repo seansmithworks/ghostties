@@ -5,8 +5,8 @@ import XCTest
 
 /// Cmd+W with the keys in a browser that has more than one tab closes the
 /// selected tab, as its close button does; the browser session stays. Its
-/// last tab, and Cmd+W with the keys in the terminal, close the session as
-/// before.
+/// last tab closes the browser (`CloseFocusedBrowserTests` has a thread beside
+/// it), and Cmd+W with the keys in the terminal closes the session.
 ///
 /// Cmd+W arrives as `.workspaceCloseSession` on the window (AppDelegate's
 /// key monitor), so these post that notification. Synthetic keystrokes are

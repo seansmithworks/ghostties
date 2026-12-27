@@ -1438,6 +1438,17 @@ extension Ghostty {
         /// timestamp so we have to protect against that. Fun!
         var lastPerformKeyEvent: TimeInterval?
 
+        /// The Edit menu's shortcuts, which the menu would take (or swallow,
+        /// greyed out) before the terminal saw them.
+        static func isMenuChordForOthers(_ event: NSEvent) -> Bool {
+            guard let key = event.charactersIgnoringModifiers?.lowercased() else { return false }
+            switch event.modifierFlags.intersection([.command, .shift, .control, .option]) {
+            case .command: return ["a", "c", "v", "x", "z"].contains(key)
+            case [.command, .shift]: return key == "z"
+            default: return false
+            }
+        }
+
         /// Special case handling for some control keys
         override func performKeyEquivalent(with event: NSEvent) -> Bool {
             // We only care about key down events. It might not even be possible
@@ -1481,6 +1492,13 @@ extension Ghostty {
                     }
                 }
 
+                self.keyDown(with: event)
+                return true
+            }
+
+            // Ghostties: these belong to the menu for whatever else has the
+            // keys. Unbound here, they are the terminal program's.
+            if Self.isMenuChordForOthers(event) {
                 self.keyDown(with: event)
                 return true
             }

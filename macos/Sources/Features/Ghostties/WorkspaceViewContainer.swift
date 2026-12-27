@@ -767,7 +767,7 @@ class WorkspaceViewContainer: NSView {
 
     /// Whether a full-canvas browser has the terminal card's frame, leaving
     /// the card invisible beneath it (`updateCanvasOccupant`).
-    private var isTerminalCardConcealed = false
+    private(set) var isTerminalCardConcealed = false
 
     /// Whether the browser is the panel beside the terminal.
     private var isBrowserSplit: Bool { browserPresentation == .split }
@@ -2222,16 +2222,25 @@ class WorkspaceViewContainer: NSView {
         updateTerminalCardAccessibility()
         browserShadowHost.isHidden = browserPresentation == .fullCanvas && occupant == .terminalCard
 
-        // Keys never stay with a card nobody can see.
+        handOffKeys(from: keyHolder, showing: browserPresentation, terminalWasConcealed: wasConcealed)
+    }
+
+    /// Keys never stay with a card nobody can see
+    /// (`BrowserPlacement.keyHandOff`).
+    private func handOffKeys(
+        from holder: BrowserPlacement.KeyHolder,
+        showing presentation: BrowserPresentation?,
+        terminalWasConcealed: Bool = false
+    ) {
         let handOff = BrowserPlacement.keyHandOff(
-            holder: keyHolder,
-            presentation: browserPresentation,
+            holder: holder,
+            presentation: presentation,
             isHistoryPresented: coordinator.isHistoryPresented,
-            terminalWasConcealed: wasConcealed
+            terminalWasConcealed: terminalWasConcealed
         )
         switch handOff {
         case .toTerminal:
-            if let terminalKeyTarget { window?.makeFirstResponder(terminalKeyTarget) }
+            window?.makeFirstResponder(terminalKeyTarget)
         case .release:
             window?.makeFirstResponder(nil)
         case nil:
@@ -2522,7 +2531,18 @@ class WorkspaceViewContainer: NSView {
         for subview in browserPanelView.contentArea.subviews {
             subview.removeFromSuperview()
         }
-        guard let tabId, let browserView = manager.browserViews[tabId] else { return }
+        guard let tabId, let browserView = manager.browserViews[tabId] else {
+            // No tab left: the page is gone, and its keys have to go now,
+            // while it is still known that it held them.
+            guard tabId == nil, browserHadKeys else { return }
+            // Alone on the canvas, the empty browser stays and keeps them.
+            if isTerminalCardConcealed {
+                browserPanelView.navigationBar.focusURLField()
+            } else {
+                handOffKeys(from: .browser, showing: nil)
+            }
+            return
+        }
         defer { if browserHadKeys { window?.makeFirstResponder(browserView) } }
 
         browserView.translatesAutoresizingMaskIntoConstraints = false
@@ -2564,7 +2584,7 @@ class WorkspaceViewContainer: NSView {
 
     /// Whether the browser panel is up and holds keyboard focus (its page or
     /// its URL field).
-    private var browserHasKeyboardFocus: Bool {
+    var browserHasKeyboardFocus: Bool {
         isBrowserVisible && BrowserShortcut.browserHasFocus(
             firstResponder: window?.firstResponder,
             contentArea: browserPanelView.contentArea,
@@ -2769,15 +2789,7 @@ class WorkspaceViewContainer: NSView {
     @objc private func browserToggleDevTools() {
         guard let view = activeCEFView else { return }
 
-        if browserPanelView.isDevToolsVisible {
-            // Close inline DevTools and collapse the panel area.
-            view.closeDevTools()
-            browserPanelView.hideDevTools()
-        } else {
-            // Expand the inline DevTools area, then tell CEF to render into it.
-            browserPanelView.showDevTools()
-            view.showInlineDevTools(browserPanelView.devToolsArea)
-        }
+        if view.isDevToolsOpen { view.closeDevTools() } else { view.showDevTools() }
     }
 
     /// Minimum interval between transitions to prevent rapid oscillation
@@ -3831,16 +3843,22 @@ class WorkspaceViewContainer: NSView {
     }
 
     /// Cmd+W. See `handleSelectNextSession(_:)` for why it's handled here.
-    /// A focused browser with more than one tab closes its selected tab, the
-    /// way its close button does (`BrowserShortcut.closeTarget`).
     @objc private func handleCloseSession(_ notification: Notification) {
-        if let manager = _activeBrowserManager,
-           let tabId = manager.activeTabId,
-           BrowserShortcut.closeTarget(browserHasFocus: browserHasKeyboardFocus, tabCount: manager.tabCount) == .browserTab {
-            manager.closeTab(id: tabId)
-            return
+        closeWhatIsInFront()
+    }
+
+    /// What Cmd+W and the Close menu item close. A browser with the keys keeps
+    /// them to itself: its selected tab, or the browser when that is the last
+    /// one, and never the thread beside it. Anywhere else it is the session.
+    func closeWhatIsInFront() {
+        guard browserHasKeyboardFocus, let manager = _activeBrowserManager,
+              let browser = coordinator.browserManagers.first(where: { $0.value === manager })?.key
+        else { return coordinator.closeCurrentSessionWithConfirmation() }
+        if manager.tabCount > 1, let tab = manager.activeTabId {
+            manager.closeTab(id: tab)
+        } else {
+            coordinator.stopSessionWithConfirmation(id: browser)
         }
-        coordinator.closeCurrentSessionWithConfirmation()
     }
 
     /// Next Project (Cmd+Ctrl+]). See `handleSelectNextSession(_:)`.

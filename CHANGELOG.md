@@ -12,6 +12,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Release
 
 - **Links, files and images open in the thread's browser like a browser would.** In a thread terminal, a click on a web link, a file path or an image opens it in that thread's browser beside the terminal and puts you there; Cmd-click opens it in a background tab and keeps you in the terminal. Paths as Claude Code prints them work too (`docs/foo/index.html`, `build_sn.py:561`): they're found from the terminal's folder, the line number is dropped, and only files that exist open. This also works inside Claude Code's full-screen view, where the click used to open Claude's own file viewer; clicks anywhere else still go to Claude. Shift, Option and Control clicks, drags, split panes, and terminals outside a thread work as before.
 
+### Fixed
+
+- **Developer Tools no longer quits the app.** The wrench in the browser bar opens them in a window of their own; press it again, or close that window, to put them away.
+- **Cut, copy, paste and undo work in the browser.** Cmd+X, Cmd+C, Cmd+V, Cmd+A and Cmd+Z did nothing in a page or the address bar. They now work there, and in the app's other text fields.
+- **A new terminal no longer hangs once the browser is open.** With a browser loaded, a new terminal could stay blank and never start.
+- **Closing the browser never ends the thread beside it.** In the browser's last tab, Cmd+W closed the whole thread. It now asks "Close browser?" and closes only the browser, and typing goes back to the terminal. File > Close does the same; with the terminal in focus, both work as before.
+
 ---
 
 ## [0.6.1] — 2026-12-09

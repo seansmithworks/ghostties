@@ -1,6 +1,6 @@
 import AppKit
 
-/// Container for the browser panel content: navigation bar + tab bar + browser view area + inline devtools.
+/// Container for the browser panel content: navigation bar + tab bar + browser view area.
 /// This view sits inside `browserShadowHost` (which provides shadow and rounded corners).
 @MainActor
 final class BrowserPanelView: NSView {
@@ -19,34 +19,10 @@ final class BrowserPanelView: NSView {
     /// not start (watchdog timeout, or CEF unavailable). Hidden by default.
     let failureStateView = BrowserFailureStateView()
 
-    /// Container for inline DevTools. Hidden by default; shown when the user
-    /// toggles DevTools inline. Splits the content area vertically.
-    let devToolsArea: NSView = {
-        let view = NSView()
-        view.translatesAutoresizingMaskIntoConstraints = false
-        view.wantsLayer = true
-        view.isHidden = true
-        return view
-    }()
-
     #if DEBUG
     /// Ring in the driving terminal's ghost colour while an agent is attached.
     private let drivenByRing = BrowserDrivenByRing()
     #endif
-
-    /// Whether inline DevTools are currently visible.
-    private(set) var isDevToolsVisible = false
-
-    /// Height constraint for the devtools area (animated on show/hide).
-    private var devToolsHeightConstraint: NSLayoutConstraint!
-    /// The content area's bottom anchor target switches between panel bottom
-    /// and devtools top depending on visibility.
-    private var contentAreaBottomToPanel: NSLayoutConstraint!
-    private var contentAreaBottomToDevTools: NSLayoutConstraint!
-
-    /// Default DevTools height as a fraction of the panel.
-    private static let devToolsRatio: CGFloat = 0.35
-    private static let devToolsMinHeight: CGFloat = 120
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -68,9 +44,8 @@ final class BrowserPanelView: NSView {
         addSubview(tabBar)
         addSubview(contentArea)
         addSubview(failureStateView)
-        addSubview(devToolsArea)
         #if DEBUG
-        // Last, so it draws over the page and DevTools.
+        // Last, so it draws over the page.
         addSubview(drivenByRing)
         drivenByRing.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
@@ -85,15 +60,6 @@ final class BrowserPanelView: NSView {
         tabBar.translatesAutoresizingMaskIntoConstraints = false
         failureStateView.translatesAutoresizingMaskIntoConstraints = false
 
-        // DevTools area constraints — anchored to the bottom, hidden by default.
-        devToolsHeightConstraint = devToolsArea.heightAnchor.constraint(equalToConstant: 0)
-
-        // Content area bottom: two mutually exclusive targets.
-        contentAreaBottomToPanel = contentArea.bottomAnchor.constraint(equalTo: bottomAnchor)
-        contentAreaBottomToDevTools = contentArea.bottomAnchor.constraint(equalTo: devToolsArea.topAnchor)
-        contentAreaBottomToPanel.isActive = true
-        contentAreaBottomToDevTools.isActive = false
-
         NSLayoutConstraint.activate([
             // Navigation bar (top, fixed height)
             navigationBar.topAnchor.constraint(equalTo: topAnchor),
@@ -107,22 +73,17 @@ final class BrowserPanelView: NSView {
             tabBar.leadingAnchor.constraint(equalTo: leadingAnchor),
             tabBar.trailingAnchor.constraint(equalTo: trailingAnchor),
 
-            // Content area (fills between tab bar and bottom / devtools)
+            // Content area (fills between tab bar and bottom)
             contentArea.topAnchor.constraint(equalTo: tabBar.bottomAnchor),
             contentArea.leadingAnchor.constraint(equalTo: leadingAnchor),
             contentArea.trailingAnchor.constraint(equalTo: trailingAnchor),
+            contentArea.bottomAnchor.constraint(equalTo: bottomAnchor),
 
             // Failure state overlays the content area exactly.
             failureStateView.topAnchor.constraint(equalTo: contentArea.topAnchor),
             failureStateView.leadingAnchor.constraint(equalTo: contentArea.leadingAnchor),
             failureStateView.trailingAnchor.constraint(equalTo: contentArea.trailingAnchor),
             failureStateView.bottomAnchor.constraint(equalTo: contentArea.bottomAnchor),
-
-            // DevTools area (anchored to bottom)
-            devToolsArea.leadingAnchor.constraint(equalTo: leadingAnchor),
-            devToolsArea.trailingAnchor.constraint(equalTo: trailingAnchor),
-            devToolsArea.bottomAnchor.constraint(equalTo: bottomAnchor),
-            devToolsHeightConstraint,
         ])
     }
 
@@ -135,51 +96,4 @@ final class BrowserPanelView: NSView {
         navigationBar.setDrivenBy(name: name, color: color)
     }
     #endif
-
-    // MARK: - Inline DevTools
-
-    /// Show the inline DevTools area with animation.
-    func showDevTools() {
-        guard !isDevToolsVisible else { return }
-        isDevToolsVisible = true
-        devToolsArea.isHidden = false
-
-        // Switch content area bottom anchor to devtools top.
-        contentAreaBottomToPanel.isActive = false
-        contentAreaBottomToDevTools.isActive = true
-
-        let targetHeight = max(bounds.height * Self.devToolsRatio, Self.devToolsMinHeight)
-
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.2
-            context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-            devToolsHeightConstraint.animator().constant = targetHeight
-        }
-    }
-
-    /// Hide the inline DevTools area with animation.
-    func hideDevTools() {
-        guard isDevToolsVisible else { return }
-        isDevToolsVisible = false
-
-        NSAnimationContext.runAnimationGroup({ context in
-            context.duration = 0.2
-            context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-            devToolsHeightConstraint.animator().constant = 0
-        }, completionHandler: { [weak self] in
-            guard let self = self else { return }
-            self.devToolsArea.isHidden = true
-            self.contentAreaBottomToDevTools.isActive = false
-            self.contentAreaBottomToPanel.isActive = true
-        })
-    }
-
-    /// Toggle inline DevTools visibility.
-    func toggleDevTools() {
-        if isDevToolsVisible {
-            hideDevTools()
-        } else {
-            showDevTools()
-        }
-    }
 }
