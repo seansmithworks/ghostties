@@ -4,7 +4,8 @@ import AppKit
 /// treats links: a plain click opens it in the thread's paired browser in
 /// front, Cmd-click opens it in a background tab. Web links, folders that
 /// exist, and files the browser can show (images, html, PDF, text) all go
-/// there. Anything else keeps the terminal's own click.
+/// there. Cmd-click on a file the browser can't show is the engine's to open,
+/// as in a plain shell. Anything else keeps the terminal's own click.
 enum LinkRouting {
     enum Placement: Equatable {
         /// The browser shows it and takes the keys.
@@ -40,27 +41,26 @@ enum LinkRouting {
         return Open(target: target, placement: placement)
     }
 
-    /// Where a click goes when the terminal reads it more than one way: the
-    /// link's own target first, then the word shown. The first that names a
-    /// real file decides, even when the browser can't show it. Falling through
-    /// to the word could open a different file of the same name.
-    static func route(
-        candidates: [String],
+    /// Which of a click's candidates it is about: the link's own target first,
+    /// then the word shown. The first that names a web link or a real file
+    /// decides, even when the browser can't show it. Falling through to the
+    /// word could open a different file of the same name.
+    static func deciding(_ candidates: [String], pwd: String?, fileManager: FileManager = .default) -> String? {
+        candidates.first { target(for: $0, pwd: pwd, fileManager: fileManager) != nil }
+    }
+
+    /// A Cmd-click on a file or folder that exists and the browser won't
+    /// show: the engine opens or refuses it, as it would in a plain shell.
+    static func isEnginesClick(
+        link: String,
         modifiers: NSEvent.ModifierFlags,
-        sessionId: UUID?,
-        browserAvailable: Bool,
         pwd: String?,
         fileManager: FileManager = .default
-    ) -> Open? {
-        for link in candidates {
-            if let open = route(
-                link: link, modifiers: modifiers, sessionId: sessionId,
-                browserAvailable: browserAvailable, pwd: pwd, fileManager: fileManager) {
-                return open
-            }
-            if case .path = target(for: link, pwd: pwd, fileManager: fileManager) { return nil }
-        }
-        return nil
+    ) -> Bool {
+        guard placement(for: modifiers) == .background,
+              case .path(let path) = target(for: link, pwd: pwd, fileManager: fileManager)
+        else { return false }
+        return !LocalContentServer.canShow(path, pwd: pwd)
     }
 
     /// No modifier opens in front, Command alone behind. Shift, Option and

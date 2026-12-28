@@ -43,6 +43,7 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
     init(_ ghostty: Ghostty.App,
          withBaseConfig base: Ghostty.SurfaceConfiguration? = nil,
          withSurfaceTree tree: SplitTree<Ghostty.SurfaceView>? = nil,
+         reopening closed: SessionCoordinator? = nil,
          parent: NSWindow? = nil
     ) {
         // Marketing-capture fixture: this path also covers the default
@@ -71,6 +72,8 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
 
         // Setup our initial derived config based on the current app config
         self.derivedConfig = DerivedConfig(ghostty.config)
+
+        self.closedCoordinator = closed
 
         super.init(ghostty, baseConfig: resolvedBase, surfaceTree: tree)
 
@@ -1019,8 +1022,7 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
         // needs quit confirmation. This lets us attach the confirmation to something
         // that is running.
         guard let confirmWindow = all
-            .first(where: { $0.surfaceTree.contains(where: { $0.needsConfirmQuit }) })?
-            .surfaceTree.first(where: { $0.needsConfirmQuit })?
+            .first(where: { $0.needsConfirmClose })?
             .window
         else {
             closeAllWindowsImmediately()
@@ -1056,20 +1058,39 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
     /// The state that we require to recreate a TerminalController from an undo.
     struct UndoState {
         let frame: NSRect
+        /// Ghostties: empty when a thread was on screen. Its tree is the
+        /// coordinator's, which knows what became of it since.
         let surfaceTree: SplitTree<Ghostty.SurfaceView>
         let focusedSurface: UUID?
         let tabIndex: Int?
         weak var tabGroup: NSWindowTabGroup?
         let tabColor: TerminalTabColor
+        /// Ghostties: keeps every thread of the closed window running, and
+        /// counted as running, until the window is back or can't come back.
+        let coordinator: SessionCoordinator?
     }
 
+    private var coordinator: SessionCoordinator? {
+        (window?.contentView as? WorkspaceViewContainer)?.coordinator
+    }
+
+    /// Ghostties: closing the window ends every thread in it, not only the one
+    /// on screen.
+    private var needsConfirmClose: Bool {
+        (Array(surfaceTree) + (coordinator?.terminals ?? [])).contains { $0.needsConfirmQuit }
+    }
+
+    /// Ghostties: the reopened window's threads, until its content is built.
+    private var closedCoordinator: SessionCoordinator?
+
     convenience init(_ ghostty: Ghostty.App, with undoState: UndoState) {
-        self.init(ghostty, withSurfaceTree: undoState.surfaceTree)
+        self.init(ghostty, withSurfaceTree: undoState.coordinator?.shownTree ?? undoState.surfaceTree, reopening: undoState.coordinator)
 
         // Show the window and restore its frame
         showWindow(nil)
         if let window {
             window.setFrame(undoState.frame, display: true)
+            undoState.coordinator?.syncBrowserPanelToActiveSession()
             if let terminalWindow = window as? TerminalWindow {
                 terminalWindow.tabColor = undoState.tabColor
             }
@@ -1106,17 +1127,20 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
         }
     }
 
-    /// The current undo state for this controller
+    /// The state to undo the closing of this window with. Only for a window that
+    /// is about to close: its threads leave it here.
     var undoState: UndoState? {
         guard let window else { return nil }
-        guard !surfaceTree.isEmpty else { return nil }
+        guard !surfaceTree.isEmpty || coordinator?.terminals.isEmpty == false else { return nil }
+        coordinator?.leaveWindow()
         return .init(
             frame: window.frame,
-            surfaceTree: surfaceTree,
+            surfaceTree: coordinator?.shownTree == nil ? surfaceTree : .init(),
             focusedSurface: focusedSurface?.id,
             tabIndex: window.tabGroup?.windows.firstIndex(of: window),
             tabGroup: window.tabGroup,
-            tabColor: (window as? TerminalWindow)?.tabColor ?? .none)
+            tabColor: (window as? TerminalWindow)?.tabColor ?? .none,
+            coordinator: coordinator)
     }
 
     // MARK: - NSWindowController
@@ -1155,7 +1179,9 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
             ghostty: self.ghostty,
             viewModel: self,
             delegate: self,
+            reopening: closedCoordinator
         )
+        closedCoordinator = nil
         workspaceContainer.terminalContainer.initialContentSize = focusedSurface?.initialSize
 
         window.contentView = workspaceContainer
@@ -1412,6 +1438,17 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
         (window?.contentView as? WorkspaceViewContainer)?.focusSwap(.left)
     }
 
+    // Ghostties: with the keys in the browser, or the browser alone on the
+    // canvas, Close is for the browser. It must not end the agent's terminal
+    // beside or beneath it.
+    @IBAction override func close(_ sender: Any) {
+        if let container = window?.contentView as? WorkspaceViewContainer,
+           container.browserHasKeyboardFocus || container.isTerminalCardConcealed {
+            return container.closeWhatIsInFront()
+        }
+        super.close(sender)
+    }
+
     @IBAction func selectNextProject(_ sender: Any?) {
         NotificationCenter.default.post(name: .workspaceSelectNextProject, object: window)
     }
@@ -1502,7 +1539,7 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
             return
         }
 
-        guard surfaceTree.contains(where: { $0.needsConfirmQuit }) else {
+        guard needsConfirmClose else {
             closeTabImmediately()
             return
         }
@@ -1533,7 +1570,7 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
             }
 
             // Check if any surfaces require confirmation
-            return controller.surfaceTree.contains(where: { $0.needsConfirmQuit })
+            return controller.needsConfirmClose
         }) else {
             self.closeOtherTabsImmediately()
             return
@@ -1560,7 +1597,7 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
                 return false
             }
 
-            return controller.surfaceTree.contains(where: { $0.needsConfirmQuit })
+            return controller.needsConfirmClose
         }
 
         if !needsConfirm {
@@ -1619,7 +1656,7 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
         let windows: [NSWindow] = window.tabGroup?.windows ?? [window]
         let confirmControllers = windows
             .compactMap({ $0.windowController as? TerminalController })
-            .filter({ $0.surfaceTree.contains(where: { $0.needsConfirmQuit }) })
+            .filter({ $0.needsConfirmClose })
         guard
             !confirmControllers.isEmpty
         else {

@@ -33,6 +33,7 @@ final class BrowserNavigationBar: NSView {
             symbolName: "wrench.and.screwdriver",
             accessibilityDescription: "Developer Tools"
         )
+        devToolsButton.toolTip = "Developer Tools"
 
         urlField = NSTextField()
         urlField.translatesAutoresizingMaskIntoConstraints = false

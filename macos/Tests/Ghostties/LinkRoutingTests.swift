@@ -223,8 +223,10 @@ final class LinkRoutingTests: XCTestCase {
         try FileManager.default.createDirectory(atPath: dir + "/other", withIntermediateDirectories: true)
         write("other/report", Data([0x00, 0x01]))
         func route(_ candidates: [String]) -> AgentBrowserTarget? {
-            LinkRouting.route(candidates: candidates, modifiers: .command, sessionId: thread,
-                              browserAvailable: true, pwd: dir)?.target
+            LinkRouting.deciding(candidates, pwd: dir).flatMap {
+                LinkRouting.route(link: $0, modifiers: .command, sessionId: thread,
+                                  browserAvailable: true, pwd: dir)?.target
+            }
         }
 
         XCTAssertNil(route(["file://" + dir + "/other/report", "report"]))
@@ -242,5 +244,36 @@ final class LinkRoutingTests: XCTestCase {
     func testBrowserUnavailableStaysTheTerminals() {
         XCTAssertNil(route("https://example.com", available: false))
         XCTAssertNil(route("shot.png", .command, available: false))
+    }
+
+    // MARK: Cmd-click on a file the browser can't show
+
+    private func isEngines(_ link: String, _ modifiers: NSEvent.ModifierFlags = .command) -> Bool {
+        LinkRouting.isEnginesClick(link: link, modifiers: modifiers, pwd: dir)
+    }
+
+    func testCmdClickOnAFileTheBrowserCannotShowIsTheEngines() {
+        write("a.zip", Data([0x00, 0x01]))
+        write(".env")
+        for link in ["a.zip", "./a.zip:3", ".env", URL(fileURLWithPath: dir + "/a.zip").absoluteString] {
+            XCTAssertTrue(isEngines(link), link)
+        }
+    }
+
+    /// A text script is shown by the browser, never handed on to be opened.
+    func testCmdClickOnATextScriptIsTheBrowsers() {
+        write("run.py")
+        XCTAssertEqual(route("run.py", .command)?.target, file("run.py"))
+        XCTAssertFalse(isEngines("run.py"))
+    }
+
+    func testEveryOtherClickIsNotTheEngines() {
+        write("a.zip", Data([0x00, 0x01]))
+        for modifiers: NSEvent.ModifierFlags in [[], .shift, .option, .control, [.command, .shift]] {
+            XCTAssertFalse(isEngines("a.zip", modifiers), "\(modifiers.rawValue)")
+        }
+        for link in ["notes.txt", "docs/foo/", "https://example.com/a.zip", "mailto:a@example.com", "missing.zip"] {
+            XCTAssertFalse(isEngines(link), link)
+        }
     }
 }

@@ -116,8 +116,14 @@ extension Ghostty {
 
         // MARK: App Operations
 
+        /// Ghostties: a clipboard read from inside a tick is a program's (OSC
+        /// 52), and any other is the user's paste.
+        private static var isTicking = false
+
         func appTick() {
             guard let app = self.app else { return }
+            Self.isTicking = true
+            defer { Self.isTicking = false }
             ghostty_app_tick(app)
         }
 
@@ -369,6 +375,12 @@ extension Ghostty {
             // With nothing to serve and no listing requested there is
             // nothing to complete the read with.
             if contents.isEmpty && !list {
+                // Ghostties: every paste comes through here, whether from the
+                // menu, a key or the mouse.
+                if !isTicking, surfaceView.smartPaste(from: pasteboard) {
+                    ghostty_surface_deny_clipboard_request(surface, state)
+                    return GHOSTTY_CLIPBOARD_READ_STARTED
+                }
                 return GHOSTTY_CLIPBOARD_READ_UNAVAILABLE
             }
 
@@ -921,13 +933,10 @@ extension Ghostty {
         private static func undo(_ app: ghostty_app_t, target: ghostty_target_s) -> Bool {
             let undoManager: UndoManager?
             switch target.tag {
-            case GHOSTTY_TARGET_APP:
+            // Ghostties: not the surface's, which is a text field's own while
+            // the Command Palette's search has the keys.
+            case GHOSTTY_TARGET_APP, GHOSTTY_TARGET_SURFACE:
                 undoManager = (NSApp.delegate as? AppDelegate)?.undoManager
-
-            case GHOSTTY_TARGET_SURFACE:
-                guard let surface = target.target.surface else { return false }
-                guard let surfaceView = self.surfaceView(from: surface) else { return false }
-                undoManager = surfaceView.undoManager
 
             default:
                 assertionFailure()
@@ -942,13 +951,10 @@ extension Ghostty {
         private static func redo(_ app: ghostty_app_t, target: ghostty_target_s) -> Bool {
             let undoManager: UndoManager?
             switch target.tag {
-            case GHOSTTY_TARGET_APP:
+            // Ghostties: not the surface's, which is a text field's own while
+            // the Command Palette's search has the keys.
+            case GHOSTTY_TARGET_APP, GHOSTTY_TARGET_SURFACE:
                 undoManager = (NSApp.delegate as? AppDelegate)?.undoManager
-
-            case GHOSTTY_TARGET_SURFACE:
-                guard let surface = target.target.surface else { return false }
-                guard let surfaceView = self.surfaceView(from: surface) else { return false }
-                undoManager = surfaceView.undoManager
 
             default:
                 assertionFailure()

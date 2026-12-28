@@ -39,7 +39,7 @@ struct RailSessionShortcutTests {
         let projectOrder: [UUID]
         let claudeStateDir: URL
 
-        var coordinator: SessionCoordinator { container.coordinatorForTesting }
+        var coordinator: SessionCoordinator { container.coordinator }
 
         func tearDown() {
             window.contentView = nil
@@ -84,9 +84,9 @@ struct RailSessionShortcutTests {
         let claudeStateDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("rail-shortcuts-\(UUID().uuidString)")
         try? FileManager.default.createDirectory(at: claudeStateDir, withIntermediateDirectories: true)
-        container.coordinatorForTesting.claudeStateStoreForTesting = ClaudeStateStore(directoryURL: claudeStateDir)
+        container.coordinator.claudeStateStoreForTesting = ClaudeStateStore(directoryURL: claudeStateDir)
         for session in sessions {
-            container.coordinatorForTesting.seedEmptySessionTreeForTesting(id: session.id)
+            container.coordinator.seedEmptySessionTreeForTesting(id: session.id)
         }
         let window = NSWindow(
             contentRect: NSRect(x: -20_000, y: -20_000, width: 900, height: 600),

@@ -5,8 +5,8 @@ import XCTest
 
 /// Cmd+W with the keys in a browser that has more than one tab closes the
 /// selected tab, as its close button does; the browser session stays. Its
-/// last tab, and Cmd+W with the keys in the terminal, close the session as
-/// before.
+/// last tab closes the browser (`CloseFocusedBrowserTests` has a thread beside
+/// it), and Cmd+W with the keys in the terminal closes the session.
 ///
 /// Cmd+W arrives as `.workspaceCloseSession` on the window (AppDelegate's
 /// key monitor), so these post that notification. Synthetic keystrokes are
@@ -63,7 +63,7 @@ final class BrowserCmdWTests: XCTestCase {
     private func host() -> (WorkspaceViewContainer, NSWindow) {
         let store = WorkspaceStore(testingProjects: [], testingSessions: [])
         let container = WorkspaceViewContainer(ghostty: Ghostty.App(), viewModel: StubViewModel(), store: store)
-        let coordinator = container.coordinatorForTesting
+        let coordinator = container.coordinator
         coordinator.agentKindLookupStoreForTesting = store
         coordinator.confirmCloseOverrideForTesting = { [weak self] _, _, proceed in
             self?.asked += 1
@@ -93,7 +93,7 @@ final class BrowserCmdWTests: XCTestCase {
         in container: WorkspaceViewContainer,
         presentation: BrowserPresentation
     ) throws -> (UUID, BrowserTabManager) {
-        let coordinator = container.coordinatorForTesting
+        let coordinator = container.coordinator
         let id = UUID()
         coordinator.seedBrowserSessionForTesting(id: id)
         seeded.append(id)
@@ -110,7 +110,7 @@ final class BrowserCmdWTests: XCTestCase {
 
     private func terminal(in container: WorkspaceViewContainer) -> UUID {
         let id = UUID()
-        container.coordinatorForTesting.seedEmptySessionTreeForTesting(id: id)
+        container.coordinator.seedEmptySessionTreeForTesting(id: id)
         seeded.append(id)
         return id
     }
@@ -148,7 +148,7 @@ final class BrowserCmdWTests: XCTestCase {
         try requireCEF()
         let (container, window) = host()
         let (id, manager) = try browser(tabs: 2, in: container, presentation: .fullCanvas)
-        container.coordinatorForTesting.setActiveSessionIdForTesting(id)
+        container.coordinator.setActiveSessionIdForTesting(id)
         manager.switchTab(id: manager.tabs[1].id)
         let kept = manager.tabs[0].id
         try focusPage(of: manager, window)
@@ -158,7 +158,7 @@ final class BrowserCmdWTests: XCTestCase {
 
         XCTAssertEqual(manager.tabs.map(\.id), [kept], "Cmd+W closes the selected tab only")
         XCTAssertEqual(manager.activeTabId, kept, "the remaining tab is selected, as after its close button")
-        XCTAssertTrue(container.coordinatorForTesting.isSessionBrowser(id), "the browser session stays open")
+        XCTAssertTrue(container.coordinator.isSessionBrowser(id), "the browser session stays open")
         XCTAssertEqual(asked, 0, "closing a tab never asks")
         XCTAssertEqual(windowCloses, 0)
         XCTAssertTrue(window.isVisible, "closing a tab never closes the window")
@@ -168,13 +168,13 @@ final class BrowserCmdWTests: XCTestCase {
         try requireCEF()
         let (container, window) = host()
         let (id, manager) = try browser(tabs: 1, in: container, presentation: .fullCanvas)
-        container.coordinatorForTesting.setActiveSessionIdForTesting(id)
+        container.coordinator.setActiveSessionIdForTesting(id)
         try focusPage(of: manager, window)
 
         pressCmdW(window)
 
         XCTAssertEqual(asked, 1, "the last tab closes the browser through its existing confirmation")
-        XCTAssertFalse(container.coordinatorForTesting.isSessionBrowser(id), "the browser session closes")
+        XCTAssertFalse(container.coordinator.isSessionBrowser(id), "the browser session closes")
     }
 
     // MARK: - Browser beside a terminal
@@ -182,7 +182,7 @@ final class BrowserCmdWTests: XCTestCase {
     func testCmdWInAPairedBrowserWithTwoTabsClosesOnlyTheTab() throws {
         try requireCEF()
         let (container, window) = host()
-        let coordinator = container.coordinatorForTesting
+        let coordinator = container.coordinator
         let t = terminal(in: container)
         let (b, manager) = try browser(tabs: 2, in: container, presentation: .split)
         coordinator.seedPairedBrowserForTesting(terminal: t, browser: b)
@@ -202,7 +202,7 @@ final class BrowserCmdWTests: XCTestCase {
     func testCmdWInTheTerminalBesideABrowserClosesTheTerminalSession() throws {
         try requireCEF()
         let (container, window) = host()
-        let coordinator = container.coordinatorForTesting
+        let coordinator = container.coordinator
         let t = terminal(in: container)
         let (b, manager) = try browser(tabs: 2, in: container, presentation: .split)
         coordinator.seedPairedBrowserForTesting(terminal: t, browser: b)

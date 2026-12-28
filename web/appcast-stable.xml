@@ -4,21 +4,21 @@
     <title>Ghostties Stable Releases</title>
     <description>Stable releases of Ghostties</description>
   <item>
-    <title>Ghostties v0.6.1</title>
-    <pubDate>Fri, 11 Dec 2026 01:31:20 +0000</pubDate>
-    <sparkle:version>19832</sparkle:version>
-    <sparkle:shortVersionString>0.6.1</sparkle:shortVersionString>
+    <title>Ghostties v0.6.2</title>
+    <pubDate>Mon, 28 Dec 2026 13:26:26 +0000</pubDate>
+    <sparkle:version>19891</sparkle:version>
+    <sparkle:shortVersionString>0.6.2</sparkle:shortVersionString>
     <sparkle:minimumSystemVersion>13.0.0</sparkle:minimumSystemVersion>
     <description><![CDATA[
-      <h1>Ghostties v0.6.1</h1>
-      <p>Built from commit <a href="https://github.com/seansmithworks/ghostties/commits/ec8887fcd9f37320a477739d886c8774c6bcce73">ec8887fcd</a>.</p>
-      <p>See <a href="https://github.com/seansmithworks/ghostties/releases/tag/v0.6.1">release notes</a> on GitHub.</p>
+      <h1>Ghostties v0.6.2</h1>
+      <p>Built from commit <a href="https://github.com/seansmithworks/ghostties/commits/aa23c112c071d1bd52b38c1d29bdf973333a6aec">aa23c112c</a>.</p>
+      <p>See <a href="https://github.com/seansmithworks/ghostties/releases/tag/v0.6.2">release notes</a> on GitHub.</p>
     ]]></description>
     <enclosure
-      url="https://github.com/seansmithworks/ghostties/releases/download/v0.6.1/Ghostties.dmg"
+      url="https://github.com/seansmithworks/ghostties/releases/download/v0.6.2/Ghostties.dmg"
       type="application/octet-stream"
-      sparkle:edSignature="SQrqWwl4/y5Ll6A/4j2STguWMl+M+PJ+lQPEvqtQQs0I3zgsXAxNvR1Y6IGWjt5zFwq5wshE9drEgbpb3AvRBg=="
-      length="155934485" />
+      sparkle:edSignature="CRTVr6R92RLPHdO9YsbyObwAGHj25E9EEM52QhVqUe+nSNWsO2ALRmpzQ0gjtC9JuYLfAu8icU2OhSH5HF3kDA=="
+      length="156037135" />
   </item>
   </channel>
 </rss>

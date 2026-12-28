@@ -52,7 +52,7 @@ struct SidebarTrayOverlapGateTests {
             }
             store.updateSidebarMode(.pinned)
             let container = WorkspaceViewContainer(ghostty: Ghostty.App(), viewModel: StubViewModel(), store: store)
-            container.coordinatorForTesting.setActiveSessionIdForTesting(sessions[0].id)
+            container.coordinator.setActiveSessionIdForTesting(sessions[0].id)
             let window = NSWindow(
                 contentRect: .init(x: 0, y: 0, width: 900, height: 620),
                 styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],

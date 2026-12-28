@@ -1310,7 +1310,7 @@ class BaseTerminalController: NSWindowController,
         window.contentView = nil
 
         // Make sure we clean up all our undos
-        window.undoManager?.removeAllActions(withTarget: self)
+        undoManager?.removeAllActions(withTarget: self)
     }
 
     func windowDidBecomeKey(_ notification: Notification) {
@@ -1359,9 +1359,13 @@ class BaseTerminalController: NSWindowController,
     }
 
     func windowWillReturnUndoManager(_ window: NSWindow) -> UndoManager? {
+        // Ghostties: a text field undoes its own typing, and never a closed terminal.
+        // A field's editor asks before it takes over, while the field has the keys.
+        if window.firstResponder is NSText || window.firstResponder is NSTextField { return textUndoManager }
         guard let appDelegate = NSApplication.shared.delegate as? AppDelegate else { return nil }
         return appDelegate.undoManager
     }
+    private let textUndoManager = UndoManager()
 
     // MARK: First Responder
 

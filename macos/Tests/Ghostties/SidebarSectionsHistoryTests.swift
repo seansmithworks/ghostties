@@ -265,11 +265,11 @@ final class SidebarSectionsHistoryTests: XCTestCase {
         settle()
         XCTAssertFalse(container.isHistoryBrowserMountedForTesting)
 
-        container.coordinatorForTesting.presentHistory()
+        container.coordinator.presentHistory()
         settle()
         XCTAssertTrue(container.isHistoryBrowserMountedForTesting)
 
-        container.coordinatorForTesting.dismissHistory()
+        container.coordinator.dismissHistory()
         settle()
         XCTAssertFalse(container.isHistoryBrowserMountedForTesting)
     }
@@ -302,7 +302,7 @@ final class SidebarSectionsHistoryTests: XCTestCase {
         container.terminalContainer.addSubview(terminalStandIn)
         XCTAssertTrue(window.makeFirstResponder(terminalStandIn))
 
-        container.coordinatorForTesting.presentHistory()
+        container.coordinator.presentHistory()
         let deadline = Date().addingTimeInterval(5)
         while !(container.historyBrowserHasKeyFocusForTesting && window.firstResponder is NSTextView), Date() < deadline {
             RunLoop.main.run(until: Date().addingTimeInterval(0.02))

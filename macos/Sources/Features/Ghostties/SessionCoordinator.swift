@@ -1768,6 +1768,26 @@ final class SessionCoordinator: ObservableObject {
         sessionTrees[shownId] = controller.surfaceTree
     }
 
+    /// The window is closing, but may be back (Undo). Until then the stored
+    /// trees are the only record of its terminals: a thread that is stopped or
+    /// ends is gone from the window that comes back, and one that is selected
+    /// is the one it shows.
+    func leaveWindow() {
+        snapshotShownTree()
+        containerView = nil
+    }
+
+    /// The stored tree of the thread on screen, or to be on screen when the
+    /// window is back. Nil when what is on screen belongs to no thread.
+    var shownTree: SplitTree<Ghostty.SurfaceView>? {
+        shownTerminalId.flatMap { sessionTrees[$0] }
+    }
+
+    /// Every terminal of this window's threads, on screen or not.
+    var terminals: [Ghostty.SurfaceView] {
+        sessionTrees.keys.compactMap { liveTree(for: $0) }.flatMap { Array($0) }
+    }
+
     /// Call when `id` loses its tree or is given a new one.
     private func forgetShownTerminal(_ id: UUID) {
         if shownTerminalId == id { shownTerminalId = nil }
@@ -1785,7 +1805,10 @@ final class SessionCoordinator: ObservableObject {
     /// pane closes). Those target the controller; reopening a closed window or
     /// tab targets `ghostty` and is kept.
     private func showSession(_ id: UUID) {
-        guard let controller = terminalController else { return }
+        guard let controller = terminalController else {
+            if sessionTrees[id] != nil { shownTerminalId = id }
+            return
+        }
         snapshotShownTree()
         guard let tree = sessionTrees[id] else { return }
         let oldFocused = controller.focusedSurface
@@ -1877,7 +1900,7 @@ final class SessionCoordinator: ObservableObject {
     /// Close all sessions belonging to a project. Called before the project is
     /// removed from the store, so that running terminals are properly terminated.
     func closeAllSessions(forProject projectId: UUID) {
-        let projectSessions = WorkspaceStore.shared.sessions.filter { $0.projectId == projectId }
+        let projectSessions = sessionStore.sessions.filter { $0.projectId == projectId }
         for session in projectSessions {
             if sessionTrees[session.id] != nil || browserManagers[session.id] != nil {
                 closeSession(id: session.id)
@@ -1983,17 +2006,15 @@ final class SessionCoordinator: ObservableObject {
         // For the shown session, read the live tree from the controller (which
         // BaseTerminalController has already updated to remove the closed surface).
         // For background sessions, remove the surface from our stored tree.
-        if sessionId == shownTerminalId {
-            if let controller = terminalController {
-                let liveTree = controller.surfaceTree
-                if liveTree.isEmpty {
-                    terminalSurfacesEnded(sessionId: sessionId, status: exitStatus)
-                } else {
-                    sessionTrees[sessionId] = liveTree
-                }
+        if sessionId == shownTerminalId, let controller = terminalController {
+            let liveTree = controller.surfaceTree
+            if liveTree.isEmpty {
+                terminalSurfacesEnded(sessionId: sessionId, status: exitStatus)
+            } else {
+                sessionTrees[sessionId] = liveTree
             }
         } else {
-            // Background session: remove the closed surface's node from our stored tree.
+            // Background session, or no window: remove the closed surface's node from our stored tree.
             if let tree = sessionTrees[sessionId],
                let node = tree.root?.node(view: closedSurface) {
                 let updated = tree.removing(node)
@@ -2847,9 +2868,10 @@ final class SessionCoordinator: ObservableObject {
         // so assumeIsolated is safe here.
         MainActor.assumeIsolated {
             for server in localContentServers.values.joined() { server.stop() }
-            // A thread stopped here may be running in another window by now.
-            let otherWindows = Self.allWindows.allObjects
-            for id in statuses.keys where !otherWindows.contains(where: { $0.isRunning(id: id) }) {
+            // A thread that ended here may have been started in another window
+            // since, and its entries are that window's.
+            let others = Self.allWindows.allObjects.filter { $0 !== self }
+            for id in statuses.keys where isRunning(id: id) || !others.contains(where: { $0.statuses[id] != nil }) {
                 sessionStore.removeSessionStatus(id: id)
                 sessionStore.removeIndicatorState(id: id)
             }

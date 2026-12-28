@@ -20,13 +20,20 @@ import OSLog
 ///
 /// Add once, self-guarding: `registeredKey` records the first successful
 /// registration so a user who removes the hook keeps it removed (Codex
-/// launches call `register` every time). The written command is a silent
-/// no-op when the script is gone (`guardedCommand`), and a one-time
-/// migration (`guardedKey`) rewrites older unguarded entries in place, at
-/// the same array position. Because Codex trust is keyed to the entry, a
-/// rewritten entry may need approving once more in Codex's review UI.
+/// launches call `register` every time).
 ///
-/// The read-modify-write in `register(hooksJSONPath:scriptPath:)` takes no
+/// `command` must be ONE shell string. Codex rejects the whole file when any
+/// `command` is an array, which turns off every hook the user has, not just
+/// ours (verified with codex-cli 0.178.0). The written string is a silent
+/// no-op when the script is gone (`guardedCommand`). `repair` rewrites the
+/// arrays older versions wrote, in place, at the same array position, and
+/// never a string. It runs at every app launch, not once, because an older
+/// build sharing this file can write the arrays back; it writes only when
+/// one of our entries needs rewriting. Because Codex trust is keyed to the
+/// entry, a rewritten entry may need approving once more in Codex's review
+/// UI.
+///
+/// The read-modify-write behind `register` and `repair` takes no
 /// file lock. A Codex process writing to `hooks.json` concurrently (e.g.
 /// approving a hook in its own review UI) between this type's read and its
 /// atomic replace could have that write silently lost. Acceptable: Codex
@@ -40,10 +47,6 @@ struct CodexHookRegistrar {
 
     /// Set in Ghostties' defaults once the hook has been registered.
     static let registeredKey = "ghostties.codexHookRegistered"
-
-    /// Set once existing Ghostties entries have been rewritten to the
-    /// guarded command. Versioned: bump to re-run the migration.
-    static let guardedKey = "ghostties.codexHookGuarded.v1"
 
     /// Default location of Codex's hook config file.
     static var defaultHooksJSONPath: String {
@@ -71,34 +74,45 @@ struct CodexHookRegistrar {
         scriptPath: String,
         defaults: UserDefaults = AppDefaults.store
     ) -> Bool {
-        let needsAdd = !defaults.bool(forKey: registeredKey)
-        let needsGuard = !defaults.bool(forKey: guardedKey)
-        if !needsAdd && !needsGuard { return true }
-        guard sync(hooksJSONPath: hooksJSONPath, scriptPath: scriptPath, addMissing: needsAdd) else { return false }
+        if defaults.bool(forKey: registeredKey) {
+            return repair(hooksJSONPath: hooksJSONPath, scriptPath: scriptPath)
+        }
+        guard sync(hooksJSONPath: hooksJSONPath, scriptPath: scriptPath, addMissing: true) else { return false }
         defaults.set(true, forKey: registeredKey)
-        defaults.set(true, forKey: guardedKey)
         return true
     }
 
-    /// The exec-form argv for the hook: `sh -c '[ -x "$1" ] && "$1" codex ||
-    /// true' sh <script>`. The script path travels as its own argument, so
-    /// no quoting of the path is needed. A silent no-op (exit 0) when the
-    /// script is missing; the path element keeps the literal script name, so
-    /// `isGhosttiesCommand` still recognises it.
-    static func guardedCommand(scriptPath: String) -> [String] {
-        ["/bin/sh", "-c", "[ -x \"$1\" ] && \"$1\" codex || true", "sh", scriptPath]
+    /// Rewrite any of our entries that are in an old form, and nothing else:
+    /// never adds an entry, so a removed hook stays removed, and writes
+    /// nothing when there is nothing of ours to rewrite.
+    @discardableResult
+    static func repair(
+        hooksJSONPath: String = defaultHooksJSONPath,
+        scriptPath: String
+    ) -> Bool {
+        sync(hooksJSONPath: hooksJSONPath, scriptPath: scriptPath, addMissing: false)
     }
 
-    /// The edit behind `register`, in one read-modify-write: rewrites every
-    /// existing Ghostties command to the guarded form and, if `addMissing`,
+    /// The hook's command line: `ClaudeHookRegistrar.guardedCommand` (path
+    /// single-quoted, silent no-op when the script is missing) with the
+    /// `codex` argument.
+    static func guardedCommand(scriptPath: String) -> String {
+        ClaudeHookRegistrar.guardedCommand(scriptPath: scriptPath, args: " codex")
+    }
+
+    /// The edit behind `register` and `repair`, in one read-modify-write:
+    /// rewrites every array we wrote to the guarded string and, if `addMissing`,
     /// appends our entry to events that have none.
     private static func sync(hooksJSONPath: String, scriptPath: String, addMissing: Bool) -> Bool {
         let fm = FileManager.default
+        // Write through a symlinked hooks.json (dotfiles repos) rather than
+        // replacing the link with a plain file.
+        let path = URL(fileURLWithPath: hooksJSONPath).resolvingSymlinksInPath().path
 
         var root: [String: Any]
-        if fm.fileExists(atPath: hooksJSONPath) {
-            guard let data = fm.contents(atPath: hooksJSONPath) else {
-                logger.error("Could not read \(hooksJSONPath, privacy: .public)")
+        if fm.fileExists(atPath: path) {
+            guard let data = fm.contents(atPath: path) else {
+                logger.error("Could not read \(path, privacy: .public)")
                 return false
             }
             // Empty file: treat as "no hooks yet", not malformed — some
@@ -116,7 +130,17 @@ struct CodexHookRegistrar {
             root = [:]
         }
 
+        // A key that exists with an unexpected shape is the user's, not ours
+        // to replace: leave the whole file untouched rather than overwrite it.
+        if root["hooks"] != nil, !(root["hooks"] is [String: Any]) {
+            logger.error("hooks.json \"hooks\" is not an object — leaving untouched")
+            return false
+        }
         var hooks = root["hooks"] as? [String: Any] ?? [:]
+        for event in events where hooks[event] != nil && !(hooks[event] is [[String: Any]]) {
+            logger.error("hooks.json hooks.\(event, privacy: .public) is not an array of objects — leaving untouched")
+            return false
+        }
         var changed = false
 
         for event in events {
@@ -136,12 +160,12 @@ struct CodexHookRegistrar {
         guard changed else { return true }
         root["hooks"] = hooks
 
-        guard let data = try? JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys]) else {
+        guard let data = try? JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]) else {
             logger.error("Failed to serialize hooks.json")
             return false
         }
 
-        let dir = (hooksJSONPath as NSString).deletingLastPathComponent
+        let dir = (path as NSString).deletingLastPathComponent
         if !dir.isEmpty, !fm.fileExists(atPath: dir) {
             do {
                 try fm.createDirectory(atPath: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
@@ -153,13 +177,13 @@ struct CodexHookRegistrar {
 
         // Same-directory temp file + rename/replace, matching HookInstaller
         // and ghostties-status.sh — never leaves the destination half-written.
-        let tmpPath = hooksJSONPath + ".tmp"
+        let tmpPath = path + ".tmp"
         do {
             try data.write(to: URL(fileURLWithPath: tmpPath))
-            if fm.fileExists(atPath: hooksJSONPath) {
-                _ = try fm.replaceItemAt(URL(fileURLWithPath: hooksJSONPath), withItemAt: URL(fileURLWithPath: tmpPath))
+            if fm.fileExists(atPath: path) {
+                _ = try fm.replaceItemAt(URL(fileURLWithPath: path), withItemAt: URL(fileURLWithPath: tmpPath))
             } else {
-                try fm.moveItem(atPath: tmpPath, toPath: hooksJSONPath)
+                try fm.moveItem(atPath: tmpPath, toPath: path)
             }
         } catch {
             logger.error("Failed to write hooks.json: \(error.localizedDescription)")
@@ -170,7 +194,7 @@ struct CodexHookRegistrar {
         return true
     }
 
-    /// One `{"matcher": "", "hooks": [{"type": "command", "command": [...],
+    /// One `{"matcher": "", "hooks": [{"type": "command", "command": "...",
     /// "async": true}]}` entry, invoking the script (guarded) with a trailing
     /// "codex" argument so `ghostties-status.sh` tags every state file it writes
     /// `"agent":"codex"`.
@@ -187,24 +211,30 @@ struct CodexHookRegistrar {
         ]
     }
 
-    /// True if `command` is a Ghostties hook: an exec-form array whose first
-    /// element is the script (old form) or that is our guarded `sh -c` form,
-    /// or a legacy string command (see `ClaudeHookRegistrar.classify`).
-    /// Anchored on the script's basename, not a substring.
+    /// True if `command` counts as our hook being registered: a command line
+    /// (see `ClaudeHookRegistrar.classify`), the `/bin/sh -c` array typed out
+    /// by hand as a line, or an array we wrote. Broader than what `repair`
+    /// rewrites, which is arrays only.
     private static func isGhosttiesCommand(_ command: Any?) -> Bool {
-        if let argv = command as? [String] {
-            if let first = argv.first, ClaudeHookRegistrar.isScriptWord(first) { return true }
-            return isGuarded(argv)
+        if let argv = command as? [String] { return isOurArray(argv) }
+        guard let line = command as? String else { return false }
+        let shLine = "/bin/sh -c '[ -x \"$1\" ] && \"$1\" codex || true' sh "
+        if line.hasPrefix(shLine) {
+            let script = line.dropFirst(shLine.count).trimmingCharacters(in: CharacterSet(charactersIn: "'\""))
+            return ClaudeHookRegistrar.isScriptWord(script)
         }
-        if let line = command as? String {
-            return ClaudeHookRegistrar.classify(line) != nil
-        }
-        return false
+        return ClaudeHookRegistrar.classify(line) != nil
     }
 
-    private static func isGuarded(_ argv: [String]) -> Bool {
-        argv.count >= 5 && argv[0] == "/bin/sh" && argv[1] == "-c"
-            && ClaudeHookRegistrar.isScriptWord(argv[argv.count - 1])
+    /// Exactly the two array forms we wrote: `[script, "codex"]` and
+    /// `["/bin/sh", "-c", <guard>, "sh", script]`.
+    private static func isOurArray(_ argv: [String]) -> Bool {
+        if let first = argv.first, ClaudeHookRegistrar.isScriptWord(first) {
+            return Array(argv.dropFirst()) == ["codex"]
+        }
+        return argv.count == 5
+            && Array(argv.prefix(4)) == ["/bin/sh", "-c", "[ -x \"$1\" ] && \"$1\" codex || true", "sh"]
+            && ClaudeHookRegistrar.isScriptWord(argv[4])
     }
 
     private static func containsGhosttiesEntry(_ entries: [[String: Any]]) -> Bool {
@@ -213,21 +243,17 @@ struct CodexHookRegistrar {
         }
     }
 
-    /// Rewrite the `command` of every unguarded Ghostties hook in `entries`
-    /// to the guarded form in place (same array positions), leaving every
-    /// other key as parsed. An array with arguments other than the single
-    /// `codex` this type writes is not ours to reshape and is left alone.
-    /// `true` if any changed.
+    /// Rewrite every `command` that is one of our old arrays to the guarded
+    /// string in place (same array positions), leaving every other key as
+    /// parsed. `true` if any changed.
     private static func guardExistingCommands(_ entries: inout [[String: Any]], scriptPath: String) -> Bool {
         let guarded = guardedCommand(scriptPath: scriptPath)
         var changed = false
         for i in entries.indices {
             guard var inner = entries[i]["hooks"] as? [[String: Any]] else { continue }
             var entryChanged = false
-            for j in inner.indices where isGhosttiesCommand(inner[j]["command"]) {
-                if let argv = inner[j]["command"] as? [String] {
-                    if isGuarded(argv) || !(argv.count == 1 || Array(argv.dropFirst()) == ["codex"]) { continue }
-                }
+            for j in inner.indices {
+                guard let argv = inner[j]["command"] as? [String], isOurArray(argv) else { continue }
                 inner[j]["command"] = guarded
                 entryChanged = true
             }

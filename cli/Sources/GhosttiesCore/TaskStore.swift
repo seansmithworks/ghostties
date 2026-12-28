@@ -12,14 +12,14 @@ public struct TaskStore {
 
     /// Load all tasks in the directory. Silently skips files that don't parse;
     /// a malformed fixture should never take down `gt list`.
-    public func loadAll() -> [Task] {
+    public func loadAll() -> [TaskRecord] {
         let fm = FileManager.default
         guard let entries = try? fm.contentsOfDirectory(at: directory,
                                                        includingPropertiesForKeys: nil,
                                                        options: [.skipsHiddenFiles]) else {
             return []
         }
-        var tasks: [Task] = []
+        var tasks: [TaskRecord] = []
         for url in entries where url.pathExtension.lowercased() == "md" {
             if let task = loadFile(at: url) {
                 tasks.append(task)
@@ -29,7 +29,7 @@ public struct TaskStore {
     }
 
     /// Load a single file by URL. Returns nil if missing or unparseable.
-    public func loadFile(at url: URL) -> Task? {
+    public func loadFile(at url: URL) -> TaskRecord? {
         guard let raw = try? String(contentsOf: url, encoding: .utf8) else { return nil }
         guard let (pairs, body) = Frontmatter.split(raw) else { return nil }
 
@@ -49,7 +49,7 @@ public struct TaskStore {
             return TaskPriority(rawValue: raw) ?? .none
         }()
 
-        return Task(
+        return TaskRecord(
             id: id,
             title: title,
             lane: lane,
@@ -68,7 +68,7 @@ public struct TaskStore {
     /// Resolve a task by full id or unambiguous prefix. Matches file stems
     /// first (the authoritative filename), falling back to `source-id` or the
     /// `id` we return from `loadFile`.
-    public func resolve(idOrPrefix needle: String) throws -> (task: Task, url: URL) {
+    public func resolve(idOrPrefix needle: String) throws -> (task: TaskRecord, url: URL) {
         let fm = FileManager.default
         guard let entries = try? fm.contentsOfDirectory(at: directory,
                                                        includingPropertiesForKeys: nil,
@@ -77,8 +77,8 @@ public struct TaskStore {
         }
 
         let lowerNeedle = needle.lowercased()
-        var exact: [(URL, Task)] = []
-        var prefix: [(URL, Task)] = []
+        var exact: [(URL, TaskRecord)] = []
+        var prefix: [(URL, TaskRecord)] = []
 
         for url in entries where url.pathExtension.lowercased() == "md" {
             guard let task = loadFile(at: url) else { continue }
@@ -111,7 +111,7 @@ public struct TaskStore {
     /// only when no exact filename match exists. Used by `gt done` so marking a
     /// task complete with its full id completes in a single file read rather than
     /// a full directory scan.
-    public func resolveByFilename(idOrPrefix needle: String) throws -> (task: Task, url: URL) {
+    public func resolveByFilename(idOrPrefix needle: String) throws -> (task: TaskRecord, url: URL) {
         guard !needle.contains("/"), !needle.contains(".."), !needle.hasPrefix("/") else {
             throw CLIError.usage("invalid task id \"\(needle)\": must not contain \"/\" or \"..\"")
         }

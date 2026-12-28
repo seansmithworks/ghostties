@@ -228,6 +228,8 @@ extension Ghostty {
         // Ghostties: a left click on a link in a thread, held back from the
         // terminal until release opens it (see `PendingLinkClick`).
         private var pendingLinkClick: PendingLinkClick?
+        /// Whether a window can host this thread's browser. Tests replace it.
+        var canOpenLinks: @MainActor (UUID) -> Bool = BrowserAgentControl.canOpen
 
         // A small delay that is introduced before a title change to avoid flickers
         private var titleChangeTimer: Timer?
@@ -1044,7 +1046,7 @@ extension Ghostty {
             // terminal gets the click it would have had.
             if let click = pendingLinkClick {
                 pendingLinkClick = nil
-                if BrowserAgentControl.openClickedLink(click.open, sessionId: click.sessionId) { return }
+                if openLinkClick(click) { return }
                 ghostty_surface_mouse_button(surface, GHOSTTY_MOUSE_PRESS, GHOSTTY_MOUSE_LEFT, click.mods)
             }
 
@@ -1438,6 +1440,17 @@ extension Ghostty {
         /// timestamp so we have to protect against that. Fun!
         var lastPerformKeyEvent: TimeInterval?
 
+        /// The Edit menu's shortcuts, which the menu would take (or swallow,
+        /// greyed out) before the terminal saw them.
+        static func isMenuChordForOthers(_ event: NSEvent) -> Bool {
+            guard let key = event.charactersIgnoringModifiers?.lowercased() else { return false }
+            switch event.modifierFlags.intersection([.command, .shift, .control, .option]) {
+            case .command: return ["a", "c", "v", "x", "z"].contains(key)
+            case [.command, .shift]: return key == "z"
+            default: return false
+            }
+        }
+
         /// Special case handling for some control keys
         override func performKeyEquivalent(with event: NSEvent) -> Bool {
             // We only care about key down events. It might not even be possible
@@ -1481,6 +1494,13 @@ extension Ghostty {
                     }
                 }
 
+                self.keyDown(with: event)
+                return true
+            }
+
+            // Ghostties: these belong to the menu for whatever else has the
+            // keys. Unbound here, they are the terminal program's.
+            if Self.isMenuChordForOthers(event) {
                 self.keyDown(with: event)
                 return true
             }
@@ -1783,19 +1803,6 @@ extension Ghostty {
 
         @IBAction func paste(_ sender: Any?) {
             guard let surface = self.surface else { return }
-            // Smart paste: image-only clipboard while Claude runs here (hook
-            // state or foreground process) becomes a real Ctrl+V (Claude Code
-            // reads the image itself).
-            if let model = surfaceModel,
-               SmartPaste.decision(
-                   sessionId: ghosttiesSessionId,
-                   store: .shared,
-                   foregroundIsClaude: model.foregroundPID.map(SmartPaste.isClaudeProcess(pid:)) ?? false,
-                   pasteboardTypes: (NSPasteboard.general.types ?? []).map(\.rawValue)
-               ) == .sendCtrlV {
-                SmartPaste.sendCtrlV(to: model)
-                return
-            }
             let action = "paste_from_clipboard"
             if !ghostty_surface_binding_action(surface, action, UInt(action.lengthOfBytes(using: .utf8))) {
                 AppDelegate.logger.warning("action failed action=\(action, privacy: .public)")

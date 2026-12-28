@@ -36,6 +36,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly) BOOL canGoForward;
 @property (nonatomic, readonly, nullable) NSString *currentURL;
 @property (nonatomic, readonly, nullable) NSString *currentTitle;
+/// Whether this page's developer tools are open. Asked of CEF each time, since
+/// their window has a close button of its own.
 @property (nonatomic, readonly) BOOL isDevToolsOpen;
 /// YES once browser creation has been attempted (successfully or not) for
 /// the current attempt. Attempting again after a failure requires
@@ -60,14 +62,22 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)goForward;
 - (void)reload;
 - (void)stopLoading;
-/// Open DevTools inline inside the given parent view.
-- (void)showInlineDevTools:(NSView *)parentView;
-/// Close DevTools (works for both popup and inline).
+/// Opens this page's developer tools in a window of their own. Never inside a
+/// view of ours: CEF's developer tools are a Chrome-style window, and giving
+/// them a parent view kills the process.
+- (void)showDevTools;
+/// Closes them. They also close with their page.
 - (void)closeDevTools;
 - (void)closeBrowser;
+/// Closes every page's developer tools and waits for their windows to go. NO
+/// if one is still there after five seconds: CEF cannot shut down then.
++ (BOOL)closeAllDevTools;
 /// YES for the URL schemes `-loadURL:` accepts (http, https, about). Lets a
 /// caller reject a URL before creating anything for it.
 + (BOOL)isAllowedURL:(NSString *)url;
+/// Lets go of every view still waiting for its page. Only for after CEF has
+/// shut down, when no page can arrive.
++ (void)releasePagesAwaitingCreation;
 /// Asks Chromium for this browser's DevTools target id (the id CDP clients
 /// see in `/json/list` and `Target.getTargets`). Waits for the browser to
 /// materialise, then runs `Target.getTargetInfo` in-process. Calls
@@ -83,6 +93,10 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)retryCreateBrowser;
 
 #if DEBUG
+/// TEST-ONLY. How many page creations CEF has yet to answer.
+@property (class, nonatomic, readonly) NSUInteger pagesAwaitingCreation;
+/// TEST-ONLY. YES while the "couldn't start" timer is still running.
+@property (nonatomic, readonly) BOOL isAwaitingCreationReport;
 /// TEST-ONLY. Runs a parameterless DevTools method on this browser in-process
 /// (e.g. `Page.close`), standing in for an agent's CDP call. Returns NO if the
 /// browser does not exist yet or CEF rejected the message.
@@ -90,17 +104,16 @@ NS_ASSUME_NONNULL_BEGIN
 
 /// TEST-ONLY. Delivers the life-span callbacks (created, DoClose,
 /// OnBeforeClose) for `other`'s browser to THIS view's handler, exactly what
-/// happens when inline DevTools, which shares this view's CEF client, opens
-/// and closes. Real DevTools cannot be used in the test host (ShowDevTools
-/// crashes it), so this stands in for it.
+/// happens when DevTools, which shares this view's CEF client, opens and
+/// closes.
 - (void)simulateSharedClientEventsForTesting:(CEFBrowserView *)other;
 #endif
 
-/// Moves the CEF profile directory aside (never deletes — cookies/logins
-/// are preserved at the new path), clears the crash sentinel, then retries
-/// creation once. `completion` is called on the main thread with the path
-/// the old profile was moved to (nil if there was nothing to move) and any
-/// filesystem error, before the retry attempt is made.
+/// Reports how the CEF profile directory was moved aside before CEF started
+/// (never deleted — cookies/logins are preserved at the new path), then
+/// retries creation once. `completion` is called on the main thread with the
+/// path the old profile was moved to (nil if there was nothing to move) and
+/// any filesystem error, before the retry attempt is made.
 - (void)resetProfileDataAndRetry:(void (^_Nullable)(NSString * _Nullable movedToPath, NSError * _Nullable error))completion;
 
 @end

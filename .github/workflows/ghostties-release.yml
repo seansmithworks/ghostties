@@ -220,6 +220,9 @@ jobs:
       - name: Assert no coverage instrumentation
         run: bash scripts/assert-no-coverage.sh macos/build/Release/Ghostties.app
 
+      - name: Assert stand-in malloc zone present
+        run: bash scripts/assert-early-malloc-zone.sh macos/build/Release/Ghostties.app
+
       # Inject version metadata and Sparkle public key into Info.plist.
       # SUPublicEDKey is NOT secret — it's the public half of the EdDSA keypair.
       - name: Update Info.plist

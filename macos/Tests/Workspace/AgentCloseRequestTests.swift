@@ -117,12 +117,12 @@ struct AgentCloseRequestTests {
         window.orderOut(nil)
     }
 
-    /// Inline DevTools is a second CEF browser that shares the view's client
+    /// DevTools is a second CEF browser that shares the view's client
     /// and so its life-span handler. Opening and closing it is not the page
     /// being replaced or closed: the page stays, no close is requested (the
     /// coordinator would otherwise kill the whole browser session), and the
     /// view stays in its window. The second view's browser stands in for
-    /// DevTools, which cannot run in the test host (ShowDevTools crashes it).
+    /// DevTools here; `BrowserDevToolsTests` opens the real ones.
     @Test func aSecondBrowserOnTheSameClientNeverClosesThePage() async {
         CEFBridgeManager.initializeIfNeeded()
         guard CEFBridgeManager.isInitialized else {

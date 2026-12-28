@@ -41,9 +41,8 @@ struct ColorLiteralLintTests {
         "Helpers/Extensions/OSColor+Extension.swift": 3,  // upstream
     ]
 
-    private static let sourcesRoot = URL(fileURLWithPath: #filePath)
-        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        .appendingPathComponent("Sources")
+    private static let sourcesRoot = repoRoot
+        .appendingPathComponent("macos/Sources")
 
     /// `#RRGGBB`, `0xRRGGBB`, `Color(red:` / `(white:` / `(srgbRed:` / `(hue:`
     /// (also `NSColor`), and `.white` / `.black` `.opacity(<number>)`.
