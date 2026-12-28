@@ -39,6 +39,9 @@ final class TaskFileWatcher {
     private var pendingReload: DispatchWorkItem?
     /// Latest time the current burst may fire; nil between bursts.
     private var burstDeadline: DispatchTime?
+    /// An event arrived too close to the cap to move the pending fire, so one
+    /// more fire is owed once things go quiet.
+    private var owesTrailingFire = false
     private var retryItem: DispatchWorkItem?
     private var isRunning = false
 
@@ -140,13 +143,22 @@ final class TaskFileWatcher {
         burstDeadline = deadline
         // Near the cap, leave the pending fire alone: rescheduling it again
         // is what would let steady traffic starve it.
-        if pendingReload != nil, current + debounceInterval >= deadline { return }
+        // That fire may be milliseconds away and catch this event's file half
+        // written, so another follows it.
+        if pendingReload != nil, current + debounceInterval >= deadline {
+            owesTrailingFire = true
+            return
+        }
 
         pendingReload?.cancel()
         let work = DispatchWorkItem { [weak self] in
             guard let self = self else { return }
             self.pendingReload = nil
             self.burstDeadline = nil
+            if self.owesTrailingFire {
+                self.owesTrailingFire = false
+                self.scheduleDebouncedFire()
+            }
             let callback = self.onChange
             let stopFlag = self.stopFlag
             DispatchQueue.main.async {
@@ -169,6 +181,7 @@ final class TaskFileWatcher {
         pendingReload?.cancel()
         pendingReload = nil
         burstDeadline = nil
+        owesTrailingFire = false
         retryItem?.cancel()
         retryItem = nil
         // Invariant: exactly one path ever closes `fd`, and `fd` is cleared

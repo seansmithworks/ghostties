@@ -68,17 +68,16 @@ extension Ghostty.SurfaceView {
 
         // Without mouse reporting the engine gets a click handed back anyway.
         let captured = ghostty_surface_mouse_captured(surface)
-        for link in candidates {
-            let enginesLink = captured && link == found
-            if let open = LinkRouting.route(
-                link: link, modifiers: event.modifierFlags, sessionId: sessionId,
-                browserAvailable: true, pwd: pwd) {
-                return pending(.browser(open, orEngine: enginesLink && open.placement == .background))
-            }
-            if enginesLink,
-               LinkRouting.isEnginesClick(link: link, modifiers: event.modifierFlags, pwd: pwd) {
-                return pending(.engine)
-            }
+        guard let link = LinkRouting.deciding(candidates, pwd: pwd) else { return nil }
+        let enginesLink = captured && link == found
+        if let open = LinkRouting.route(
+            link: link, modifiers: event.modifierFlags, sessionId: sessionId,
+            browserAvailable: true, pwd: pwd) {
+            return pending(.browser(open, orEngine: enginesLink && open.placement == .background))
+        }
+        if enginesLink,
+           LinkRouting.isEnginesClick(link: link, modifiers: event.modifierFlags, pwd: pwd) {
+            return pending(.engine)
         }
         return nil
     }

@@ -205,6 +205,28 @@ final class TaskFileWatcherTests: XCTestCase {
         XCTAssertGreaterThan(rig.fires, 1, "steady events held the reload back")
     }
 
+    /// An event just before the capped fire may be a file still being
+    /// written, so a quiet-time fire follows, once.
+    func testAnEventJustBeforeTheCapIsReadAgainOnceQuiet() {
+        let rig = Rig(url: tmp)
+        rig.watcher?.debugSimulateEvent()     // cap at 600
+        rig.advance(milliseconds: 200)
+        rig.watcher?.debugSimulateEvent()     // fire moves to 500
+        rig.advance(milliseconds: 200)
+        rig.watcher?.debugSimulateEvent()     // 400: too near the cap to move it
+        rig.advance(milliseconds: 100)
+        drainMain()
+        XCTAssertEqual(rig.fires, 1, "the cap holds")
+
+        rig.advance(milliseconds: 300)
+        drainMain()
+        XCTAssertEqual(rig.fires, 2, "the late event was never read after settling")
+
+        rig.advance(milliseconds: 2_000)
+        drainMain()
+        XCTAssertEqual(rig.fires, 2, "it must not keep firing by itself")
+    }
+
     func testQueuedCallbackDoesNotFireAfterStop() {
         let rig = Rig(url: tmp)
         rig.watcher?.debugSimulateEvent()

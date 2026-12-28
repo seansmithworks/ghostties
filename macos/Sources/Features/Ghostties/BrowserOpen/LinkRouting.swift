@@ -41,6 +41,14 @@ enum LinkRouting {
         return Open(target: target, placement: placement)
     }
 
+    /// Which of a click's candidates it is about: the link's own target first,
+    /// then the word shown. The first that names a web link or a real file
+    /// decides, even when the browser can't show it. Falling through to the
+    /// word could open a different file of the same name.
+    static func deciding(_ candidates: [String], pwd: String?, fileManager: FileManager = .default) -> String? {
+        candidates.first { target(for: $0, pwd: pwd, fileManager: fileManager) != nil }
+    }
+
     /// A Cmd-click on a file or folder that exists and the browser won't
     /// show: the engine opens or refuses it, as it would in a plain shell.
     static func isEnginesClick(

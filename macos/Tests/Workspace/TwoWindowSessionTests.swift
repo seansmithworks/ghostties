@@ -119,4 +119,61 @@ struct TwoWindowSessionTests {
         // Cleared whether the launch worked or not.
         #expect(!fixture.second.isRunningInAnyWindow(id: fixture.thread.id))
     }
+
+    /// A thread stopped in one window and started in another keeps its status
+    /// when the first window closes.
+    @Test func closingAWindowKeepsTheStatusOfAThreadRunningElsewhere() {
+        let fixture = makeFixture()
+        weak var closed: SessionCoordinator?
+        // The pool lets go of anything still holding the window on return.
+        autoreleasepool {
+            let closing = SessionCoordinator()
+            closed = closing
+            closing.agentKindLookupStoreForTesting = fixture.store
+            closing.setStatusForTesting(.killed, for: fixture.thread.id)
+            fixture.first.setStatusForTesting(.running, for: fixture.thread.id)
+        }
+
+        #expect(closed == nil, "precondition: the window is gone")
+        #expect(fixture.store.globalStatuses[fixture.thread.id] == .running)
+    }
+
+    /// Stop, from either window, while the command is still being found. The
+    /// launch gives up, and the thread is free to be started again at once.
+    @Test(arguments: [true, false])
+    func stoppingALaunchingThreadCallsItOff(fromItsOwnWindow: Bool) async {
+        let fixture = makeFixture()
+        let id = fixture.thread.id
+        fixture.first.closeSession(id: id)
+        fixture.store.setSessionOpen(id: id, isOpen: true)
+        var restarted = false
+        fixture.second.launchOverrideForTesting = { true }
+        fixture.first.launchOverrideForTesting = {
+            let window = fromItsOwnWindow ? fixture.first : fixture.second
+            window.stopSessionWithConfirmation(id: id)
+            #expect(!fixture.second.isRunningInAnyWindow(id: id))
+            #expect(fixture.store.sessions.first?.isOpen == false, "it must not reopen at the next launch")
+            restarted = await fixture.second.relaunch(session: fixture.thread, mode: .fresh)
+            return true
+        }
+
+        let opened = await fixture.first.relaunch(session: fixture.thread, mode: .fresh)
+
+        #expect(!opened, "a stopped launch must not open a terminal")
+        #expect(restarted, "starting it again works")
+        #expect(!fixture.second.isRunningInAnyWindow(id: id))
+    }
+
+    /// Deleted while it waited its turn to reopen at launch.
+    @Test func aDeletedThreadIsNotRelaunched() async {
+        let fixture = makeFixture()
+        fixture.first.closeSession(id: fixture.thread.id)
+        fixture.first.deleteSession(id: fixture.thread.id, from: fixture.store)
+        var launches = 0
+        fixture.first.launchOverrideForTesting = { launches += 1; return true }
+
+        await fixture.first.relaunch(session: fixture.thread, mode: .resume)
+
+        #expect(launches == 0)
+    }
 }
