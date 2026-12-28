@@ -110,12 +110,12 @@ final class LinkHover {
             let destination = query.destination
             DispatchQueue.main.async {
                 guard let self else { return }
-                checking = false
-                guard asked == query else { return check() }
+                self.checking = false
+                guard self.asked == query else { return self.check() }
                 // `wouldOpen` moves the engine's mouse, which must not drag.
-                guard NSEvent.pressedMouseButtons == 0 else { return asked = nil }
-                answered = true
-                show(view.wouldOpen(destination, query.modifiers))
+                guard NSEvent.pressedMouseButtons == 0 else { return self.asked = nil }
+                self.answered = true
+                self.show(self.view.wouldOpen(destination, query.modifiers))
             }
         }
     }
