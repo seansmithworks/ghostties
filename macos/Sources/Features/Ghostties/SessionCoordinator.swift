@@ -809,18 +809,17 @@ final class SessionCoordinator: ObservableObject {
         #endif
     }
 
-    /// Opens a new tab in `manager`'s browser and makes it the active one
-    /// (unless `select` is false: a Cmd-clicked link's background tab).
+    /// Opens a new tab in `manager`'s browser and makes it the active one.
     /// Every new-tab entry point (Cmd+T in the browser, the tab bar's +) goes
     /// through here, so a tab always has a page view behind it.
     @discardableResult
-    func addBrowserTab(to manager: BrowserTabManager, url: String = "about:blank", select: Bool = true) -> BrowserTabManager.Tab? {
+    func addBrowserTab(to manager: BrowserTabManager, url: String = "about:blank") -> BrowserTabManager.Tab? {
         guard let bridge = bridge(for: manager) else { return nil }
         let tab = manager.createTab(url: url)
         let view = CEFBrowserView(frame: NSRect(x: 0, y: 0, width: 800, height: 600), url: url)
         view.delegate = bridge
         manager.registerBrowserView(view, for: tab.id)
-        if select { manager.switchTab(id: tab.id) }
+        manager.switchTab(id: tab.id)
         return tab
     }
 
@@ -879,9 +878,8 @@ final class SessionCoordinator: ObservableObject {
     /// It never moves the user: the new browser is not selected, and the
     /// terminal keeps focus. A path target is served over loopback by a
     /// `LocalContentServer` that lives as long as the browser; a folder that
-    /// browser already serves is reused. `newTab` opens it in a new
-    /// background tab instead of the current one.
-    func openAgentBrowserTarget(sessionId: UUID, target: AgentBrowserTarget, newTab: Bool = false) -> AgentBrowserOpenOutcome {
+    /// browser already serves is reused.
+    func openAgentBrowserTarget(sessionId: UUID, target: AgentBrowserTarget) -> AgentBrowserOpenOutcome {
         var server: LocalContentServer?
         let url: String
         switch target {
@@ -922,14 +920,7 @@ final class SessionCoordinator: ObservableObject {
         if let pairedId = pairedBrowserByTerminal[sessionId],
            let existing = browserManagers[pairedId],
            let view = existing.activeBrowserView as? CEFBrowserView {
-            if newTab {
-                guard addBrowserTab(to: existing, url: url, select: false) != nil else {
-                    server?.stop()
-                    return .failed(.json(503, ["error": "the browser could not start"]))
-                }
-            } else {
-                view.loadURL(url)
-            }
+            view.loadURL(url)
             manager = existing
             browserId = pairedId
         } else {
@@ -982,15 +973,13 @@ final class SessionCoordinator: ObservableObject {
         return true
     }
 
-    /// A link clicked in the terminal `sessionId` (`LinkRouting`). In front,
-    /// it loads in the thread's browser and the page takes the keys; behind,
-    /// it loads in a new tab and the terminal keeps them. Either way the
-    /// browser is shown beside the terminal. False when it did not open.
-    func openClickedLink(_ open: LinkRouting.Open, sessionId: UUID) -> Bool {
-        guard case .opened(let opened) = openAgentBrowserTarget(
-            sessionId: sessionId, target: open.target, newTab: open.placement == .background)
+    /// A link Command-clicked in the terminal `sessionId` (`LinkRouting`). It
+    /// loads in the thread's browser beside the terminal and the page takes
+    /// the keys. False when it did not open.
+    func openClickedLink(_ target: AgentBrowserTarget, sessionId: UUID) -> Bool {
+        guard case .opened(let opened) = openAgentBrowserTarget(sessionId: sessionId, target: target)
         else { return false }
-        if open.placement == .foreground, opened.shown, let page = opened.manager.activeBrowserView {
+        if opened.shown, let page = opened.manager.activeBrowserView {
             page.window?.makeFirstResponder(page)
         }
         return true

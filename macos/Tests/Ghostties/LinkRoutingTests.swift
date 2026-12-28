@@ -26,7 +26,7 @@ final class LinkRoutingTests: XCTestCase {
     private func route(_ link: String, _ modifiers: NSEvent.ModifierFlags = .command,
                        sessionId: UUID? = nil, available: Bool = true) -> AgentBrowserTarget? {
         LinkRouting.route(link: link, modifiers: modifiers, sessionId: sessionId ?? thread,
-                          browserAvailable: available, pwd: dir)?.target
+                          browserAvailable: available, pwd: dir)
     }
 
     private func file(_ relative: String) -> AgentBrowserTarget { .path(dir + "/" + relative) }

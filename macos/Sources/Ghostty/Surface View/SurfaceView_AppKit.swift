@@ -229,7 +229,7 @@ extension Ghostty {
         // or matching mouse-up to the terminal.
         private var suppressLeftMouseUntilRelease: Bool = false
 
-        // Ghostties: a left click on a link in a thread, held back from the
+        // Ghostties: a Command-click on a link in a thread, held back from the
         // terminal until release opens it (see `PendingLinkClick`).
         private var pendingLinkClick: PendingLinkClick?
         /// Keeps `overOpenableLink` true to the mouse. Nil outside a thread.
@@ -1025,7 +1025,7 @@ extension Ghostty {
             // mouseUp suppresses the matching release.
             if suppressLeftMouseUntilRelease { return }
             guard let surface = self.surface else { return }
-            // Ghostties: a click on a link in a thread goes to its browser.
+            // Ghostties: a Command-click on a link in a thread goes to its browser.
             // The press is held back so the app in the terminal never sees it.
             if let click = linkClick(for: event) {
                 pendingLinkClick = click

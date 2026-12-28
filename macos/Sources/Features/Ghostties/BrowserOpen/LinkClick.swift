@@ -1,7 +1,7 @@
 import AppKit
 import GhosttyKit
 
-/// A left click held on a link in a thread terminal. Its press has not been
+/// A Command-click held on a link in a thread terminal. Its press has not been
 /// sent to the terminal, so neither the shell nor a full-screen app with
 /// mouse reporting on (Claude Code) sees it. Release opens the link; a drag
 /// hands the press back so a selection starts where it began.
@@ -9,7 +9,7 @@ struct PendingLinkClick {
     enum Destination: Equatable {
         /// `orEngine`: the engine gets the click if the browser won't serve
         /// the file.
-        case browser(LinkRouting.Open, orEngine: Bool)
+        case browser(AgentBrowserTarget, orEngine: Bool)
         /// The engine's own link click, though the program has the mouse.
         case engine
     }
@@ -45,10 +45,10 @@ struct LinkQuery: Equatable {
         for link in candidates {
             // Without mouse reporting the engine gets a click handed back anyway.
             let enginesLink = captured && link == found
-            if let open = LinkRouting.route(
+            if let target = LinkRouting.route(
                 link: link, modifiers: modifiers, sessionId: sessionId,
                 browserAvailable: true, pwd: pwd) {
-                return .browser(open, orEngine: enginesLink && open.placement == .background)
+                return .browser(target, orEngine: enginesLink)
             }
             if enginesLink,
                LinkRouting.isEnginesClick(link: link, modifiers: modifiers, pwd: pwd) {
@@ -64,7 +64,7 @@ struct LinkQuery: Equatable {
     /// looking inside it would download it.
     var openingDestination: PendingLinkClick.Destination? {
         guard !candidates.contains(where: isCloudOnly), let destination else { return nil }
-        guard case .browser(let open, let orEngine) = destination, case .path(let path) = open.target,
+        guard case .browser(let target, let orEngine) = destination, case .path(let path) = target,
               case .failure = LocalContentServer.plan(for: path)
         else { return destination }
         return orEngine ? .engine : nil
@@ -79,8 +79,8 @@ struct LinkQuery: Equatable {
 
 extension Ghostty.SurfaceView {
     /// The link click a left press at the mouse starts, or nil when the press
-    /// is the terminal's: not a thread, no browser for it, a modifier other
-    /// than Command, or nothing openable under the pointer. The link is what
+    /// is the terminal's: not Command alone, not a thread, no browser for it,
+    /// or nothing openable under the pointer. The link is what
     /// the terminal's own link detection finds there (URLs, paths, OSC 8),
     /// else the word there, which opens only if it names a file. A word
     /// never goes to the engine.
@@ -98,7 +98,7 @@ extension Ghostty.SurfaceView {
     /// no link there could open.
     func linkQuery(_ modifiers: NSEvent.ModifierFlags) -> LinkQuery? {
         guard let sessionId = ghosttiesSessionId,
-              LinkRouting.placement(for: modifiers) != nil,
+              LinkRouting.isLinkClick(modifiers),
               let surface,
               canOpenLinks(sessionId)
         else { return nil }
@@ -131,8 +131,8 @@ extension Ghostty.SurfaceView {
     /// Opens a released link click. False when the browser could not.
     func openLinkClick(_ click: PendingLinkClick) -> Bool {
         switch click.destination {
-        case .browser(let open, let orEngine):
-            if BrowserAgentControl.openClickedLink(open, sessionId: click.sessionId) { return true }
+        case .browser(let target, let orEngine):
+            if BrowserAgentControl.openClickedLink(target, sessionId: click.sessionId) { return true }
             return orEngine && clickEngineLink(click)
         case .engine:
             return clickEngineLink(click)
