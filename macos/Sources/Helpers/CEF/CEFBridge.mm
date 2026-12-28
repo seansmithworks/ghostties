@@ -835,8 +835,7 @@ static const NSInteger kGhosttiesMaxPlausibleChromiumMajor = 999;
         os_log(OS_LOG_DEFAULT, "[CEFDiag] NSApplicationWillTerminateNotification fired at %{public}@",
                [NSDate date]);
     }
-    // A normal quit within 3s of the first browser is no crash.
-    [self clearBrowserOpenAttempt];
+    // Don't clear the sentinel: Chromium quitting over a bad profile comes through here too.
     [self shutdown];
 }
 

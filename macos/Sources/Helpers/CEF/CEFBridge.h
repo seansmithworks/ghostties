@@ -62,10 +62,9 @@ NS_ASSUME_NONNULL_BEGIN
 // The sentinel is therefore cleared by a process-level timer in
 // `+initializeIfNeeded`, started immediately after `CefInitialize` returns
 // and firing at the 3s mark — independent of whether any browser view ever
-// gets created, how many exist, or when any of them are torn down. Two other
-// ends are no crash either and clear it too: `CefInitialize` failing, and a
-// normal quit. An uncleared sentinel means exactly one thing: the process
-// died in `CefInitialize` or within 3s of it.
+// gets created, how many exist, or when any of them are torn down. Only
+// `CefInitialize` failing clears it too, as the app lives on. An uncleared
+// sentinel means the process ended in `CefInitialize` or within 3s of it.
 
 /// Path to the CEF profile/cache directory (CefSettings.root_cache_path /
 /// cache_path).
