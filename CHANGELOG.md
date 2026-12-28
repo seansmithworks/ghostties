@@ -32,7 +32,7 @@ Click a link or a file path in a thread and it opens in that thread's browser. T
 - **Closing the browser never ends the thread beside it.** In the browser's last tab, Cmd+W closed the whole thread. It now asks "Close browser?" and closes only the browser, and typing goes back to the terminal. File > Close does the same; with the terminal in focus, both work as before.
 - **A new terminal no longer hangs once the browser is open.** With a browser loaded, a new terminal could stay blank and never start.
 - **Developer Tools no longer quits the app.** The wrench in the browser bar opens them in a window of their own; press it again, or close that window, to put them away.
-- **Opening the browser for the first time no longer crashes the app.** It could, while terminals were busy.
+- **Opening the browser for the first time no longer crashes the app, on macOS 15 and newer.** It could, while terminals were busy.
 - **Closing a browser right after opening it no longer crashes the app.**
 - **Cmd+V pastes a screenshot into Claude Code.** With only an image copied, pressing Cmd+V did nothing. It now hands the image to Claude, including in resumed threads and split panes, and so do Edit > Paste and a right-click paste.
 - **Cut, copy, paste and undo work in the browser.** Cmd+X, Cmd+C, Cmd+V, Cmd+A and Cmd+Z did nothing in a page or the address bar. They now work there, and in the app's other text fields.

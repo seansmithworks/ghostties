@@ -126,21 +126,92 @@ static void caseAllocate(void) {
     malloc_zone_pressure_relief(NULL, 0);
 }
 
-// Opening a terminal forks.
+// What the child of a fork does. Opening a terminal forks and then runs a program.
+static void childAllocates(void) {
+    alarm(10);  // A lock left held by a thread that is not here would hang it.
+    free(malloc(16));
+    void *block = realloc(malloc(100), 5000);
+    free(block);
+    _exit(block ? 0 : 1);
+}
+static void childRunsProgram(void) {
+    alarm(10);
+    free(strdup("the program to run"));
+    execl("/usr/bin/true", "true", NULL);
+    _exit(1);
+}
+
+static void forkMany(int times, void (*child)(void)) {
+    for (int i = 0; i < times; i++) {
+        pid_t pid = fork();
+        if (pid == 0) child();
+        int status = 0;
+        waitpid(pid, &status, 0);
+        CHECK(pid > 0 && status == 0, "fork %d: status %d", i, status);
+    }
+}
+
+// The same forks without the stand-in: if these fail too, it is not to blame.
+static void caseForkControl(void) {
+    startThreads();
+    forkMany(300, childAllocates);
+    stopThreads();
+}
+static void caseForkQuiet(void) {
+    install();
+    forkMany(300, childAllocates);
+}
 static void caseFork(void) {
     install();
     startThreads();
-    for (int i = 0; i < 300; i++) {
-        pid_t child = fork();
-        if (child == 0) {
-            alarm(10);  // A lock left held by a thread that is not here would hang it.
-            void *block = realloc(malloc(100), 5000);
-            free(block);
-            _exit(block ? 0 : 1);
-        }
+    forkMany(300, childAllocates);
+    stopThreads();
+}
+static void caseForkExec(void) {
+    install();
+    startThreads();
+    forkMany(100, childRunsProgram);
+    stopThreads();
+}
+
+// On macOS 15 and older the system zone is usually the nano zone, which drops
+// its `try_free_default` in the child of a fork. Newer ones rarely use it, so
+// this does the same to whatever zone is there.
+static void caseForkNano(void) {
+    install();
+    malloc_zone_t *system = NULL;
+    vm_address_t *zones = NULL;
+    unsigned count = 0;
+    malloc_get_all_zones(mach_task_self(), NULL, &zones, &count);
+    for (unsigned i = 0; i < count; i++) {
+        malloc_zone_t *zone = (malloc_zone_t *)zones[i];
+        if (zone->zone_name && !strcmp(zone->zone_name, "DefaultMallocZone")) system = zone;
+    }
+    CHECK(system, "no system zone");
+    vm_address_t page = trunc_page((vm_address_t)system);
+    vm_size_t size = round_page((vm_address_t)system + sizeof *system) - page;
+    CHECK(vm_protect(mach_task_self(), page, size, 0, VM_PROT_READ | VM_PROT_WRITE) == KERN_SUCCESS,
+          "the system zone can't be changed");
+    __typeof__(system->try_free_default) tryFree = system->try_free_default;
+    system->try_free_default = NULL;
+    pid_t pid = fork();
+    if (pid == 0) childAllocates();
+    system->try_free_default = tryFree;
+    int status = 0;
+    waitpid(pid, &status, 0);
+    CHECK(pid > 0 && status == 0, "status %d", status);
+}
+
+static void caseSpawn(void) {
+    install();
+    startThreads();
+    for (int i = 0; i < 100; i++) {
+        pid_t pid;
         int status = 0;
-        waitpid(child, &status, 0);
-        CHECK(child > 0 && status == 0, "fork %d: status %d", i, status);
+        char *arguments[] = {"true", NULL};
+        CHECK(posix_spawn(&pid, "/usr/bin/true", NULL, NULL, arguments, environ) == 0, "posix_spawn %d", i);
+        waitpid(pid, &status, 0);
+        CHECK(status == 0, "posix_spawn %d: status %d", i, status);
     }
     stopThreads();
 }
@@ -199,7 +270,12 @@ int main(int count, char **arguments) {
     if (count == 3) {
         const char *name = arguments[2];
         if (!strcmp(name, "allocate")) caseAllocate();
+        else if (!strcmp(name, "fork-control")) caseForkControl();
+        else if (!strcmp(name, "fork-quiet")) caseForkQuiet();
         else if (!strcmp(name, "fork")) caseFork();
+        else if (!strcmp(name, "fork-exec")) caseForkExec();
+        else if (!strcmp(name, "fork-nano")) caseForkNano();
+        else if (!strcmp(name, "posix-spawn")) caseSpawn();
         else if (!strcmp(name, "load-cef")) caseLoad(arguments[1]);
         else if (!strcmp(name, "late-install")) caseLateInstall();
         else if (!strcmp(name, "turned-off")) caseTurnedOff();
@@ -210,8 +286,13 @@ int main(int count, char **arguments) {
         fprintf(stderr, "usage: %s <Chromium Embedded Framework.framework>\n", arguments[0]);
         return 2;
     }
-    int failed = run(arguments[0], "allocate", arguments[1], 3) + run(arguments[0], "fork", arguments[1], 1) +
-                 run(arguments[0], "late-install", arguments[1], 20) +
-                 run(arguments[0], "turned-off", arguments[1], 1) + run(arguments[0], "load-cef", arguments[1], 20);
+    static const struct { char *name; int times; } cases[] = {
+        {"allocate", 3}, {"fork-control", 1}, {"fork-quiet", 1}, {"fork", 1}, {"fork-exec", 1},
+        {"fork-nano", 1}, {"posix-spawn", 1}, {"late-install", 20}, {"turned-off", 1}, {"load-cef", 20},
+    };
+    int failed = 0;
+    for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
+        failed += run(arguments[0], cases[i].name, arguments[1], cases[i].times);
+    }
     return failed ? 1 : 0;
 }

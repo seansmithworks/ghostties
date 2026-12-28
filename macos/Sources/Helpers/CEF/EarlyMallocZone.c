@@ -8,6 +8,7 @@
 // The zone every call is passed to. Its own pointer has to be passed too: the
 // system reads its private data from there.
 static malloc_zone_t *sys;
+static malloc_zone_t zone;
 
 static void *zoneMalloc(malloc_zone_t *z, size_t size) { return sys->malloc(sys, size); }
 static void *zoneCalloc(malloc_zone_t *z, size_t n, size_t size) { return sys->calloc(sys, n, size); }
@@ -58,6 +59,12 @@ static boolean_t introCheck(malloc_zone_t *z) { return 1; }
 static void introPrint(malloc_zone_t *z, boolean_t verbose) {}
 static void introLog(malloc_zone_t *z, void *address) {}
 static void introLock(malloc_zone_t *z) {}
+// Called in the child of a fork. If the system zone is the nano zone, it has just
+// dropped its own `try_free_default`, so passing a `free` on would crash. Without
+// one here either, macOS asks every zone who owns the memory.
+static void introReinitLock(malloc_zone_t *z) {
+    if (zone.try_free_default && !sys->try_free_default) zone.try_free_default = NULL;
+}
 static void introStatistics(malloc_zone_t *z, malloc_statistics_t *stats) {
     *stats = (malloc_statistics_t){0};
 }
@@ -77,6 +84,11 @@ void GhosttiesInstallEarlyMallocZone(void) {
     const char *off = getenv("GHOSTTIES_NO_EARLY_MALLOC_ZONE");
     if (off && off[0] == '1' && off[1] == '\0') {
         os_log(OS_LOG_DEFAULT, "[EarlyMallocZone] Not installed: turned off in the environment.");
+        return;
+    }
+    if (__builtin_available(macOS 15, *)) {
+    } else {
+        os_log(OS_LOG_DEFAULT, "[EarlyMallocZone] Not installed: only tested on macOS 15 and newer.");
         return;
     }
     unsigned threads = threadCount();
@@ -106,9 +118,9 @@ void GhosttiesInstallEarlyMallocZone(void) {
         .enable_discharge_checking = introNo,
         .disable_discharge_checking = introLock,
         .discharge = introDischarge,
-        .reinit_lock = introLock,
+        .reinit_lock = introReinitLock,
     };
-    static malloc_zone_t zone = {
+    zone = (malloc_zone_t){
         .zone_name = "DelegatingDefaultZoneForPartitionAlloc",  // Chromium looks for this name.
         .introspect = &introspection,
         .size = zoneSize,
