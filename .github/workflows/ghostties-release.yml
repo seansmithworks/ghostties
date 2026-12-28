@@ -41,7 +41,7 @@ name: Ghostties Release
 
 # Only one release can run at a time to prevent artifact corruption.
 concurrency:
-  group: ${{ github.workflow }}
+  group: ${{ github.workflow }}${{ inputs.dry_run && '-dry-run' || '' }}
   cancel-in-progress: false
 
 jobs:
@@ -121,7 +121,7 @@ jobs:
     # references NSGlassEffectView and SurfaceView.swift references
     # ConcentricRectangle, both gated by @available(macOS 26, *) but still
     # needing the type to exist at compile time.
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 60
     permissions:
       contents: read
@@ -163,9 +163,9 @@ jobs:
             ~/.cache/zig
             zig-out
             .zig-cache
-          key: zig-${{ runner.os }}-${{ hashFiles('build.zig.zon') }}
+          key: zig-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('build.zig.zon') }}
           restore-keys: |
-            zig-${{ runner.os }}-
+            zig-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Build GhosttyKit.xcframework
         run: zig build -Demit-macos-app=false -Doptimize=ReleaseFast
@@ -451,7 +451,7 @@ jobs:
       contents: write
     # Skip appcast generation on dry-run — we're not publishing.
     if: ${{ github.event_name != 'workflow_dispatch' || inputs.dry_run != true }}
-    runs-on: macos-26
+    runs-on: macos-26-intel
     env:
       GHOSTTIES_VERSION: ${{ needs.setup.outputs.version }}
       GHOSTTIES_BUILD: ${{ needs.setup.outputs.build }}
