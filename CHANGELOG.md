@@ -8,6 +8,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Release
 
 ## [Unreleased]
 
+### Added
+
+- **A hand cursor over what you can click.** Point at a web link, folder or file in a thread terminal and the pointer turns into a hand when a click would open it, including inside Claude Code. Hold Cmd to see where a Cmd-click works.
+
 ---
 
 ## [0.6.2] — 2026-12-27
@@ -20,7 +24,7 @@ Click a link or a file path in a thread and it opens in that thread's browser. T
 
 ### Changed
 
-- **Links, files and images open in the thread's browser like a browser would.** In a thread terminal, click a web link, a folder, or a file the browser can show (web page, image, PDF or text) to open it beside the terminal and go there; Cmd-click opens it in a background tab. Paths work as Claude Code prints them (`docs/foo/index.html`, `build_sn.py:561`), including in its full-screen view. For what the browser won't show, such as archives, hidden files, and files sitting directly in your home folder, Desktop, Documents, Downloads or Library, a plain click goes to the terminal as before, and Cmd-click on a path (`./build.zip`) does what any terminal does: it opens the file in its Mac app. Scripts, apps, installers, Finder aliases and location files are never launched from a click: they show in the browser or are refused. Shift+Cmd-click on a web link now opens it in your default browser. Other Shift, Option and Control clicks, drags, split panes, and terminals outside a thread work as before.
+- **Links, files and images open in the thread's browser like a browser would.** In a thread terminal, click a web link, a folder, or a file the browser can show (web page, image, PDF or text) to open it beside the terminal and go there; Cmd-click opens it in a background tab. Paths work as Claude Code prints them (`docs/foo/index.html`, `build_sn.py:561`), including in its full-screen view. For what the browser won't show, such as archives, hidden files, and files sitting directly in your home folder, Desktop, Documents, Downloads or Library, a plain click goes to the terminal as before, and Cmd-click on a path (`./build.zip`) does what any terminal does: it opens the file in its Mac app. Scripts, apps, installers, Finder aliases and location files are never launched from a click: they show in the browser or are refused. Inside a full-screen program such as Claude Code, Shift+Cmd-click on a web link now opens it in your default browser. Other Shift, Option and Control clicks, drags, split panes, and terminals outside a thread work as before.
 - **Closing a window ends all of its threads, and asks first if any of them is busy.** It only checked the terminal on screen, and other threads could keep running out of sight. Undo the close in time and they all come back, still running. Close All Windows asks too.
 
 ### Fixed
