@@ -101,6 +101,11 @@ pub fn encode(
         if (!opts.any_button_pressed) return;
     }
 
+    // Ghostties: a button with no code reports nothing, in any format, and
+    // records no cell. The app holds one to move the mouse unreported
+    // (`quietly` in LinkClick.swift).
+    const button_code = buttonCode(event, opts) orelse return;
+
     const cell = posToCell(event.pos, opts.size);
 
     // We only send motion events when the cell changed unless
@@ -116,7 +121,6 @@ pub fn encode(
     // Update the last reported cell if we are tracking it.
     if (opts.last_cell) |last| last.* = cell;
 
-    const button_code = buttonCode(event, opts) orelse return;
     switch (opts.format) {
         .x10 => {
             if (cell.x > 222 or cell.y > 222) {
@@ -202,15 +206,7 @@ fn buttonCode(event: Event, opts: Options) ?u8 {
             break :code 3;
         }
 
-        if (event.action == .release and
-            opts.format != .sgr and
-            opts.format != .sgr_pixels)
-        {
-            // Legacy releases are always encoded as button 3.
-            break :code 3;
-        }
-
-        break :code switch (event.button.?) {
+        const button: u8 = switch (event.button.?) {
             .left => 0,
             .middle => 1,
             .right => 2,
@@ -222,6 +218,16 @@ fn buttonCode(event: Event, opts: Options) ?u8 {
             .nine => 129,
             else => return null,
         };
+
+        if (event.action == .release and
+            opts.format != .sgr and
+            opts.format != .sgr_pixels)
+        {
+            // Legacy releases are always encoded as button 3.
+            break :code 3;
+        }
+
+        break :code button;
     };
 
     // X10 does not include modifiers.
@@ -642,6 +648,30 @@ test "unsupported button is ignored" {
     });
 
     try testing.expectEqual(@as(usize, 0), writer.buffered().len);
+}
+
+test "unsupported button is ignored in every format" {
+    inline for (.{ .x10, .utf8, .sgr, .urxvt, .sgr_pixels }) |format| {
+        inline for (.{ .press, .release, .motion }) |action| {
+            var last: ?point.Coordinate = null;
+            var data: [32]u8 = undefined;
+            var writer: std.Io.Writer = .fixed(&data);
+            try encode(&writer, .{
+                .button = .eleven,
+                .action = action,
+            }, .{
+                .event = .any,
+                .format = format,
+                .size = testSize(),
+                .last_cell = &last,
+            });
+
+            try testing.expectEqualStrings("", writer.buffered());
+
+            // Nothing was reported, so the next motion here is not a repeat.
+            try testing.expect(last == null);
+        }
+    }
 }
 
 test "sgr pixels uses terminal-space cursor coordinates" {

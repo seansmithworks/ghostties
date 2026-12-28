@@ -203,7 +203,8 @@ extension Ghostty.SurfaceView {
     }
 
     /// Moves in `body` are not reported to the program. The engine reports a
-    /// move as the held button's, and has no code to send for button eleven.
+    /// move as the held button's, and has no code to send for button eleven
+    /// (`buttonCode` in src/input/mouse_encode.zig, which we changed for this).
     /// Not with text selected: under mouse reporting any button clears it.
     private func quietly(_ surface: ghostty_surface_t, _ mods: ghostty_input_mods_e, _ body: () -> Void) {
         ghostty_surface_mouse_button(surface, GHOSTTY_MOUSE_PRESS, GHOSTTY_MOUSE_ELEVEN, mods)

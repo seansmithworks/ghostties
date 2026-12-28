@@ -393,6 +393,44 @@ final class LinkClickTests: XCTestCase {
         XCTAssertEqual(late.input, "", "tracking came on under a still mouse")
     }
 
+    /// The same in the older report formats, X10, UTF-8 and urxvt, which send
+    /// every release as button 3: hover, a thread switched in, and a click.
+    func testOlderMouseFormatsHearNothingEither() async throws {
+        for format in ["", "\\033[?1005h", "\\033[?1015h"] {
+            let thread = try await makeHoverThread("\\033[?1006l\(format)./a.zip")
+            let window = try XCTUnwrap(thread.window as? KeyWindow)
+            await assertPointer(.arrow, thread, format)
+            try thread.flags(.command)
+            await assertPointer(.pointingHand, thread, format)
+            XCTAssertEqual(thread.input, "", "hover \(format)")
+
+            var heard = thread.input
+            let host = try XCTUnwrap(window.contentView)
+            window.contentView = NSView()
+            window.mouse = NSPoint(x: 40, y: thread.view.frame.height - 34)
+            window.contentView = host
+            window.makeFirstResponder(thread.view)
+            await settle()
+            XCTAssertNotNil(thread.view.mouseLocationInSurface, "setup: the mouse was found")
+            XCTAssertEqual(thread.input, heard, "thread switch \(format)")
+
+            heard = thread.input
+            opened = []
+            try thread.click(.command)
+            await settle()
+            XCTAssertEqual(opened.map(\.lastPathComponent), ["a.zip"], format)
+            XCTAssertEqual(thread.input, heard, "Command-click \(format)")
+
+            // Real clicks are still heard, release and all.
+            heard = thread.input
+            try thread.click([])
+            await settle()
+            XCTAssertEqual(
+                thread.input.dropFirst(heard.count).components(separatedBy: "\u{1b}[").count - 1, 2,
+                "\(format): \(thread.input.debugDescription)")
+        }
+    }
+
     /// Our hand is up, and the engine, asked with Shift, says no: the click
     /// must reach the program as made, with no Shift added.
     func testOurHandDoesNotPassForTheEngines() async throws {
