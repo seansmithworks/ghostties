@@ -57,6 +57,24 @@ struct LinkQuery: Equatable {
         }
         return nil
     }
+
+    /// Where a click that opens something goes, for the pointer: `destination`
+    /// less what the browser then refuses (`plan(for:)`), which goes on to the
+    /// engine or opens nothing. A cloud-only file counts as nothing, since
+    /// looking inside it would download it.
+    var openingDestination: PendingLinkClick.Destination? {
+        guard !candidates.contains(where: isCloudOnly), let destination else { return nil }
+        guard case .browser(let open, let orEngine) = destination, case .path(let path) = open.target,
+              case .failure = LocalContentServer.plan(for: path)
+        else { return destination }
+        return orEngine ? .engine : nil
+    }
+
+    private func isCloudOnly(_ link: String) -> Bool {
+        guard case .path(let path) = LinkRouting.target(for: link, pwd: pwd) else { return false }
+        var info = stat()
+        return stat(path, &info) == 0 && info.st_flags & UInt32(SF_DATALESS) != 0
+    }
 }
 
 extension Ghostty.SurfaceView {
@@ -149,7 +167,8 @@ extension Ghostty.SurfaceView {
 
     /// Runs `body` with the mouse taken back by Shift, if the engine then sees
     /// a link at `location`. `pointerStyle` is the engine's word for that;
-    /// `overOpenableLink` is ours and proves nothing here.
+    /// `overOpenableLink` is ours and proves nothing here. The program is told
+    /// of none of the asking.
     private func withEnginesLink(
         at location: NSPoint, mods: ghostty_input_mods_e,
         _ body: (ghostty_surface_t, ghostty_input_mods_e) -> Void
@@ -157,16 +176,38 @@ extension Ghostty.SurfaceView {
         guard let surface, !ghostty_surface_has_selection(surface) else { return false }
         let point = convert(location, from: nil)
         let shifted = ghostty_input_mods_e(rawValue: mods.rawValue | GHOSTTY_MODS_SHIFT.rawValue)
-        // Leaving first makes the engine look again at a cell it has checked.
-        func move(_ mods: ghostty_input_mods_e) {
-            ghostty_surface_mouse_pos(surface, -1, -1, mods)
-            ghostty_surface_mouse_pos(surface, point.x, frame.height - point.y, mods)
-        }
+        var found = false
+        quietly(surface, mods) {
+            // Leaving first makes the engine look again at a cell it has checked.
+            func move(_ mods: ghostty_input_mods_e) {
+                ghostty_surface_mouse_pos(surface, -1, -1, mods)
+                ghostty_surface_mouse_pos(surface, point.x, frame.height - point.y, mods)
+            }
 
-        move(shifted)
-        defer { move(mods) }
-        guard pointerStyle == .link else { return false }
-        body(surface, shifted)
+            move(shifted)
+            found = pointerStyle == .link
+            if found { body(surface, shifted) }
+            move(mods)
+        }
+        return found
+    }
+
+    /// Moves the engine's mouse to `location` without telling the program.
+    /// False, and not moved, with text selected, which that could clear.
+    func placeEnginesMouse(at location: NSPoint, mods: ghostty_input_mods_e) -> Bool {
+        guard let surface, !ghostty_surface_has_selection(surface) else { return false }
+        quietly(surface, mods) {
+            ghostty_surface_mouse_pos(surface, location.x, frame.height - location.y, mods)
+        }
         return true
+    }
+
+    /// Moves in `body` are not reported to the program. The engine reports a
+    /// move as the held button's, and has no code to send for button eleven.
+    /// Not with text selected: under mouse reporting any button clears it.
+    private func quietly(_ surface: ghostty_surface_t, _ mods: ghostty_input_mods_e, _ body: () -> Void) {
+        ghostty_surface_mouse_button(surface, GHOSTTY_MOUSE_PRESS, GHOSTTY_MOUSE_ELEVEN, mods)
+        body()
+        ghostty_surface_mouse_button(surface, GHOSTTY_MOUSE_RELEASE, GHOSTTY_MOUSE_ELEVEN, mods)
     }
 }

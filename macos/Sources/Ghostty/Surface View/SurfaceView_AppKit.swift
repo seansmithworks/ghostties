@@ -1134,6 +1134,26 @@ extension Ghostty {
                 mods: .init(nsFlags: event.modifierFlags)
             )
             surfaceModel.sendMousePos(mouseEvent)
+            linkHover?.mouseMoved(event, linkHeld: false)
+        }
+
+        /// Ghostties: AppKit sends no `mouseEntered` for a mouse that was
+        /// already here when the view arrived. False when it is not here.
+        func findMouse(_ modifiers: NSEvent.ModifierFlags) -> Bool {
+            let pos = window.map { convert($0.mouseLocationOutsideOfEventStream, from: nil) }
+            guard let pos, visibleRect.contains(pos),
+                  placeEnginesMouse(at: pos, mods: Ghostty.ghosttyMods(modifiers))
+            else {
+                mouseLocationInSurface = nil
+                return false
+            }
+            mouseLocationInSurface = pos
+            return true
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            linkHover?.viewMoved()
         }
 
         override func mouseExited(with event: NSEvent) {

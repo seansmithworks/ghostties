@@ -136,7 +136,7 @@ final class LinkClickTests: XCTestCase {
         config.command = "/bin/sh \(script)"
         config.workingDirectory = root.path
         if inThread { config.environmentVariables["GHOSTTIES_SESSION_ID"] = UUID().uuidString }
-        let view = Ghostty.SurfaceView(try XCTUnwrap(app.app), baseConfig: config)
+        let view = WatchedView(try XCTUnwrap(app.app), baseConfig: config)
         view.canOpenLinks = { _ in true }
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 800, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
@@ -157,15 +157,31 @@ final class LinkClickTests: XCTestCase {
 
     /// Key whenever the test says, wherever it is and whatever has the Mac.
     private final class KeyWindow: NSWindow {
-        var key = true
+        var key = true {
+            didSet {
+                NotificationCenter.default.post(
+                    name: key ? NSWindow.didBecomeKeyNotification : NSWindow.didResignKeyNotification, object: self)
+            }
+        }
+        var mouse = NSPoint(x: -1, y: -1)
         override var isKeyWindow: Bool { key }
+        override var mouseLocationOutsideOfEventStream: NSPoint { mouse }
+    }
+
+    /// Counts who asks for its window, as every look for a link does first.
+    private final class WatchedView: Ghostty.SurfaceView {
+        var windowReads = 0
+        override var window: NSWindow? {
+            windowReads += 1
+            return super.window
+        }
     }
 
     /// A thread as the app shows it: in the scroll view that sets the pointer,
     /// in the key window, focused, with the mouse on the printed text.
     private func makeHoverThread(
         _ printed: String = "./note.txt", mouseReporting: Bool = true, inThread: Bool = true,
-        modifiers: NSEvent.ModifierFlags = []
+        modifiers: NSEvent.ModifierFlags = [], moved: Bool = true
     ) async throws -> Thread {
         let made = try await makeThread(printed, mouseReporting: mouseReporting, inThread: inThread)
         let window = KeyWindow(
@@ -178,7 +194,7 @@ final class LinkClickTests: XCTestCase {
         window.makeFirstResponder(made.view)
         addTeardownBlock { @MainActor in window.close() }
         let thread = Thread(root: made.root, view: made.view, window: window)
-        try thread.move(modifiers)
+        if moved { try thread.move(modifiers) }
         return thread
     }
 
@@ -264,6 +280,70 @@ final class LinkClickTests: XCTestCase {
         await assertPointer(.arrow, thread, "the mouse left")
     }
 
+    /// The browser won't serve all of /Users, so a plain click there is the
+    /// program's, and Command's goes on to the engine.
+    func testNoHandOverAFolderTheBrowserRefuses() async throws {
+        // Spelled so that the engine finds a link in it too.
+        let thread = try await makeHoverThread("/Users/../Users")
+        await assertPointer(.arrow, thread, "a plain click opens nothing")
+        try thread.flags(.command)
+        await assertPointer(.pointingHand, thread, "Command opens it in Finder")
+        try thread.click(.command)
+        await settle()
+        XCTAssertEqual(opened.map(\.path), ["/Users"])
+    }
+
+    func testTheHandFollowsFilesUnderAStillMouse() async throws {
+        let thread = try await makeHoverThread("./later.txt")
+        let file = thread.root.appendingPathComponent("later.txt")
+        await assertPointer(.arrow, thread, "no such file yet")
+        try "hello\n".write(to: file, atomically: true, encoding: .utf8)
+        await assertPointer(.pointingHand, thread, "the file came")
+        for _ in 0..<100 {
+            try? await _Concurrency.Task.sleep(nanoseconds: 10_000_000)
+            XCTAssertEqual(pointer(thread), .pointingHand, "looking again does not flicker")
+        }
+        try FileManager.default.removeItem(at: file)
+        await assertPointer(.arrow, thread, "the file went")
+    }
+
+    func testTheHandComesToAMouseThatWasAlreadyThere() async throws {
+        let thread = try await makeHoverThread(moved: false)
+        await settle()
+        XCTAssertNotEqual(pointer(thread), .pointingHand, "the mouse is elsewhere")
+        let window = try XCTUnwrap(thread.window as? KeyWindow)
+        let host = try XCTUnwrap(window.contentView)
+        window.contentView = NSView()
+        window.mouse = NSPoint(x: 40, y: thread.view.frame.height - 34)
+        window.contentView = host
+        window.makeFirstResponder(thread.view)
+        await assertPointer(.pointingHand, thread)
+        XCTAssertEqual(thread.input, "")
+    }
+
+    func testNothingLooksOffScreenOrInTheBackground() async throws {
+        let thread = try await makeHoverThread()
+        await assertPointer(.pointingHand, thread)
+        let window = try XCTUnwrap(thread.window as? KeyWindow)
+        let view = try XCTUnwrap(thread.view as? WatchedView)
+        func reads() async -> Int {
+            await settle()
+            view.windowReads = 0
+            try? await _Concurrency.Task.sleep(nanoseconds: 1_500_000_000)
+            return view.windowReads
+        }
+        let onScreen = await reads()
+        XCTAssertGreaterThan(onScreen, 3, "setup: looks are counted")
+        window.key = false
+        let background = await reads()
+        XCTAssertEqual(background, 0, "in the background")
+        window.key = true
+        await assertPointer(.pointingHand, thread)
+        window.contentView = NSView()
+        let offScreen = await reads()
+        XCTAssertEqual(offScreen, 0, "off screen")
+    }
+
     func testADragDropsTheHand() async throws {
         let thread = try await makeHoverThread()
         await assertPointer(.pointingHand, thread)
@@ -298,6 +378,19 @@ final class LinkClickTests: XCTestCase {
         XCTAssertEqual(
             motion.input.components(separatedBy: "\u{1b}[<").count - 1, 1,
             "only the real move: \(motion.input.debugDescription)")
+
+        let pixels = try await makeHoverThread("\\033[?1003h\\033[?1016h./a.zip", modifiers: .command)
+        await assertPointer(.pointingHand, pixels)
+        XCTAssertEqual(
+            pixels.input.components(separatedBy: "\u{1b}[<").count - 1, 1,
+            "only the real move: \(pixels.input.debugDescription)")
+
+        let late = try await makeHoverThread("./a.zip")
+        try late.output("\u{1b}[?1003h")
+        await settle()
+        try late.flags(.command)
+        await assertPointer(.pointingHand, late)
+        XCTAssertEqual(late.input, "", "tracking came on under a still mouse")
     }
 
     /// Our hand is up, and the engine, asked with Shift, says no: the click
