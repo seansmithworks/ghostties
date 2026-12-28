@@ -53,12 +53,13 @@ final class LinkClickTests: XCTestCase {
         /// A click on the first row, where the link is printed, dragged
         /// `drag` points along it before release.
         func click(_ modifiers: NSEvent.ModifierFlags, count: Int = 1, drag: CGFloat = 0) throws {
-            let y = view.frame.height - 10
+            // Inside the text: Ghostties pads it 24 points on each side.
+            let x: CGFloat = 40, y = view.frame.height - 34
             var steps: [(NSEvent.EventType, CGFloat, (NSEvent) -> Void)] = [
-                (.mouseMoved, 30, view.mouseMoved), (.leftMouseDown, 30, view.mouseDown),
+                (.mouseMoved, x, view.mouseMoved), (.leftMouseDown, x, view.mouseDown),
             ]
-            if drag > 0 { steps.append((.leftMouseDragged, 30 + drag, view.mouseDragged)) }
-            steps.append((.leftMouseUp, 30 + drag, view.mouseUp))
+            if drag > 0 { steps.append((.leftMouseDragged, x + drag, view.mouseDragged)) }
+            steps.append((.leftMouseUp, x + drag, view.mouseUp))
             for (type, x, send) in steps {
                 send(try XCTUnwrap(NSEvent.mouseEvent(
                     with: type, location: CGPoint(x: x, y: y), modifierFlags: modifiers,
@@ -90,10 +91,12 @@ final class LinkClickTests: XCTestCase {
             try Data([0x50, 0x4b, 0x03, 0x04, 0x00]).write(to: root.appendingPathComponent(name))
         }
         let modes = mouseReporting ? "\\033[?1000h\\033[?1006h" : ""
-        // OSC 7 gives the terminal the folder a relative path is under.
+        // Clearing first puts the link on the first row, not under login's
+        // "Last login" line. OSC 7 gives the terminal the folder a relative
+        // path is under.
         let script = try write("""
             stty raw -echo
-            printf '\\033]7;file://localhost\(root.path)\\007\(modes)\(printed) ready'
+            printf '\\033[2J\\033[H\\033]7;file://localhost\(root.path)\\007\(modes)\(printed) ready'
             cat > '\(root.path)/input'
 
             """, "record.sh")
@@ -113,8 +116,10 @@ final class LinkClickTests: XCTestCase {
         window.orderFront(nil)
         window.makeFirstResponder(view)
         addTeardownBlock { @MainActor in window.close() }
-        let ready = await waitUntil(10) { view.cachedVisibleContents.get().contains("ready") && view.pwd != nil }
-        XCTAssertTrue(ready, "setup: the program never started")
+        let ready = await waitUntil(10) {
+            view.cachedVisibleContents.get().prefix { $0 != "\n" }.hasSuffix(" ready") && view.pwd != nil
+        }
+        XCTAssertTrue(ready, "setup: the link never showed on the first row")
         return Thread(root: root, view: view, window: window)
     }
 
