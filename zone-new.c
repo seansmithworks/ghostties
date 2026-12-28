@@ -86,6 +86,11 @@ void GhosttiesInstallEarlyMallocZone(void) {
         os_log(OS_LOG_DEFAULT, "[EarlyMallocZone] Not installed: turned off in the environment.");
         return;
     }
+    if (__builtin_available(macOS 15, *)) {
+    } else {
+        os_log(OS_LOG_DEFAULT, "[EarlyMallocZone] Not installed: only tested on macOS 15 and newer.");
+        return;
+    }
     unsigned threads = threadCount();
     if (threads != 1) {
         os_log(OS_LOG_DEFAULT, "[EarlyMallocZone] Not installed: %u threads at launch, not 1.", threads);
