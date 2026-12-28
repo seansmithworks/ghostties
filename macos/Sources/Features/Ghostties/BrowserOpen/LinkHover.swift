@@ -105,9 +105,10 @@ final class LinkHover {
     private func check() {
         guard !checking, !answered, let query = asked else { return }
         checking = true
-        DispatchQueue.global(qos: .userInitiated).async {
+        // Weak all the way: a hung look must not outlive the terminal it is for.
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let destination = query.destination
-            DispatchQueue.main.async { [weak self] in
+            DispatchQueue.main.async {
                 guard let self else { return }
                 checking = false
                 guard asked == query else { return check() }
