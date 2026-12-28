@@ -922,8 +922,9 @@ private:
 
 - (void)resetProfileDataAndRetry:(void (^)(NSString * _Nullable movedToPath, NSError * _Nullable error))completion {
 #if GHOSTTIES_CEF_AVAILABLE
+    // Moved before CEF started, as it is in use by now. This reports it.
     NSError *error = nil;
-    NSString *movedToPath = [CEFBridgeManager resetProfileDirectoryPreservingDataError:&error];
+    NSString *movedToPath = [CEFBridgeManager profileMovedAsideAfterPriorLaunch:&error];
 
     if (error) {
         // The move failed (permissions, file busy, etc.) — the profile is

@@ -33,8 +33,7 @@ final class ClosedWindowThreadTests: XCTestCase {
         super.tearDown()
     }
 
-    /// Before any terminal: loading CEF swaps memory functions under whatever
-    /// other threads are doing, and can crash them.
+    /// Before any terminal, so each test starts with Chromium already running.
     private func loadCEF() {
         CEFBridgeManager.initializeIfNeeded()
         XCTAssertTrue(CEFBridgeManager.isInitialized, "CEF did not initialize (this must fail, not skip)")
