@@ -241,6 +241,13 @@ final class LinkRoutingTests: XCTestCase {
         }
     }
 
+    /// A text script is shown by the browser, never handed on to be opened.
+    func testCmdClickOnATextScriptIsTheBrowsers() {
+        write("run.py")
+        XCTAssertEqual(route("run.py", .command)?.target, file("run.py"))
+        XCTAssertFalse(isEngines("run.py"))
+    }
+
     func testEveryOtherClickIsNotTheEngines() {
         write("a.zip", Data([0x00, 0x01]))
         for modifiers: NSEvent.ModifierFlags in [[], .shift, .option, .control, [.command, .shift]] {

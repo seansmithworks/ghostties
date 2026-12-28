@@ -1,11 +1,13 @@
 import AppKit
+import GhosttyKit
 import XCTest
 @testable import Ghostty
 
 /// Cmd-click and plain click on a file the browser can't show, in a real
 /// terminal whose program records what it is sent. Nothing is really opened:
 /// every open, the app's or the engine's, is counted here instead, and so is
-/// every "blocked" alert.
+/// every "blocked" alert. No window owns these threads, so the browser turns
+/// every file down, as it does one in a folder too broad to serve.
 @MainActor
 final class LinkClickTests: XCTestCase {
     /// A surface must never outlive the `ghostty_app_t` it was created from.
@@ -84,7 +86,7 @@ final class LinkClickTests: XCTestCase {
             try text.write(to: file, atomically: true, encoding: .utf8)
             return file.path
         }
-        for name in ["a.zip", "run.command"] {
+        for name in ["a.zip", "run.command", "shot.png", "run.py"] {
             try Data([0x50, 0x4b, 0x03, 0x04, 0x00]).write(to: root.appendingPathComponent(name))
         }
         let modes = mouseReporting ? "\\033[?1000h\\033[?1006h" : ""
@@ -155,12 +157,33 @@ final class LinkClickTests: XCTestCase {
         XCTAssertEqual(thread.input, "")
     }
 
+    /// The second click of a Cmd-double-click is the program's.
     func testCmdDoubleClickOpensOnce() async throws {
         let thread = try await makeThread()
         try thread.click(.command)
         try thread.click(.command, count: 2)
         await settle()
         XCTAssertEqual(opened.map(\.lastPathComponent), ["a.zip"])
+        XCTAssertEqual(
+            thread.input.components(separatedBy: "\u{1b}[<").count - 1, 2,
+            "one press and release: \(thread.input.debugDescription)")
+    }
+
+    func testAFileTheBrowserTurnsDownOpensAsInAPlainShell() async throws {
+        try await assertCmdClick("./shot.png", opens: ["shot.png"])
+        try await assertCmdClick("./run.py", opens: [], refusals: 1)
+    }
+
+    func testWithTextSelectedTheClickIsTheProgramsAndClearsIt() async throws {
+        let thread = try await makeThread()
+        let surface = try XCTUnwrap(thread.view.surface)
+        let action = "select_all"
+        XCTAssertTrue(ghostty_surface_binding_action(surface, action, UInt(action.utf8.count)))
+        XCTAssertTrue(ghostty_surface_has_selection(surface), "setup: text is selected")
+        try thread.click(.command)
+        await assertProgramGotTheClick(thread)
+        XCTAssertEqual(opened, [])
+        XCTAssertFalse(ghostty_surface_has_selection(surface))
     }
 
     func testWhatCouldRunCodeIsRefused() async throws {

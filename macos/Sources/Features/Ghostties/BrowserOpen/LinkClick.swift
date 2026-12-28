@@ -7,7 +7,9 @@ import GhosttyKit
 /// hands the press back so a selection starts where it began.
 struct PendingLinkClick {
     enum Destination: Equatable {
-        case browser(LinkRouting.Open)
+        /// `orEngine`: the engine gets the click if the browser won't serve
+        /// the file.
+        case browser(LinkRouting.Open, orEngine: Bool)
         /// The engine's own link click, though the program has the mouse.
         case engine
     }
@@ -64,14 +66,16 @@ extension Ghostty.SurfaceView {
                 mods: Ghostty.ghosttyMods(event.modifierFlags))
         }
 
+        // Without mouse reporting the engine gets a click handed back anyway.
+        let captured = ghostty_surface_mouse_captured(surface)
         for link in candidates {
+            let enginesLink = captured && link == found
             if let open = LinkRouting.route(
                 link: link, modifiers: event.modifierFlags, sessionId: sessionId,
                 browserAvailable: true, pwd: pwd) {
-                return pending(.browser(open))
+                return pending(.browser(open, orEngine: enginesLink && open.placement == .background))
             }
-            // Without mouse reporting the engine gets the click anyway.
-            if link == found, ghostty_surface_mouse_captured(surface),
+            if enginesLink,
                LinkRouting.isEnginesClick(link: link, modifiers: event.modifierFlags, pwd: pwd) {
                 return pending(.engine)
             }
@@ -82,8 +86,9 @@ extension Ghostty.SurfaceView {
     /// Opens a released link click. False when the browser could not.
     func openLinkClick(_ click: PendingLinkClick) -> Bool {
         switch click.destination {
-        case .browser(let open):
-            return BrowserAgentControl.openClickedLink(open, sessionId: click.sessionId)
+        case .browser(let open, let orEngine):
+            if BrowserAgentControl.openClickedLink(open, sessionId: click.sessionId) { return true }
+            return orEngine && clickEngineLink(click)
         case .engine:
             return clickEngineLink(click)
         }
@@ -91,10 +96,11 @@ extension Ghostty.SurfaceView {
 
     /// Makes the engine's own Cmd-click while the program has the mouse, by
     /// adding Shift, which takes the mouse back. So what opens or is refused
-    /// is the engine's decision, made now. False when it found no link: the
-    /// program has claimed Shift-clicks.
+    /// is the engine's decision, made now. False when the click is still the
+    /// program's: it has claimed Shift-clicks, or text is selected, which
+    /// Shift would stretch.
     private func clickEngineLink(_ click: PendingLinkClick) -> Bool {
-        guard let surface else { return false }
+        guard let surface, !ghostty_surface_has_selection(surface) else { return false }
         let point = convert(click.location, from: nil)
         let shifted = ghostty_input_mods_e(rawValue: click.mods.rawValue | GHOSTTY_MODS_SHIFT.rawValue)
         // Leaving first makes the engine look again at a cell it has checked.
@@ -107,10 +113,8 @@ extension Ghostty.SurfaceView {
         defer { move(click.mods) }
         guard pointerStyle == .link else { return false }
         // The press clears an earlier drag, which would stop the release from
-        // opening. With text selected it would stretch the selection instead.
-        if !ghostty_surface_has_selection(surface) {
-            ghostty_surface_mouse_button(surface, GHOSTTY_MOUSE_PRESS, GHOSTTY_MOUSE_LEFT, shifted)
-        }
+        // opening.
+        ghostty_surface_mouse_button(surface, GHOSTTY_MOUSE_PRESS, GHOSTTY_MOUSE_LEFT, shifted)
         ghostty_surface_mouse_button(surface, GHOSTTY_MOUSE_RELEASE, GHOSTTY_MOUSE_LEFT, shifted)
         return true
     }

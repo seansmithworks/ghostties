@@ -99,7 +99,7 @@ struct UntrustedURLTests {
     }
 
     // Ghostties: opening one of these follows it to a target never checked.
-    @Test(arguments: ["a.fileloc", "a.vncloc", "a.afploc", "a.ftploc", "a.jnlp", "a.inetloc", "a.webloc"])
+    @Test(arguments: ["a.fileloc", "a.vncloc", "a.afploc", "a.ftploc", "a.jnlp", "a.mailloc", "a.newsloc", "a.inetloc", "a.webloc"])
     func rejectsLocationFiles(_ filename: String) throws {
         let directory = try makeTemporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
