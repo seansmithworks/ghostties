@@ -229,50 +229,25 @@ final class LinkRoutingTests: XCTestCase {
 
     // MARK: Cmd-click on a file the browser can't show
 
-    private func terminalOpen(_ link: String, _ modifiers: NSEvent.ModifierFlags = .command) -> String? {
-        LinkRouting.terminalOpen(link: link, modifiers: modifiers, sessionId: thread, browserAvailable: true, pwd: dir)
+    private func isEngines(_ link: String, _ modifiers: NSEvent.ModifierFlags = .command) -> Bool {
+        LinkRouting.isEnginesClick(link: link, modifiers: modifiers, pwd: dir)
     }
 
-    func testCmdClickOnAFileTheBrowserCannotShowIsTheTerminalsOpen() {
+    func testCmdClickOnAFileTheBrowserCannotShowIsTheEngines() {
         write("a.zip", Data([0x00, 0x01]))
         write(".env")
-        XCTAssertEqual(terminalOpen("a.zip"), dir + "/a.zip")
-        XCTAssertEqual(terminalOpen("./a.zip:3"), dir + "/a.zip")
-        XCTAssertEqual(terminalOpen(".env"), dir + "/.env")
-        let url = URL(fileURLWithPath: dir + "/a.zip").absoluteString
-        XCTAssertEqual(terminalOpen(url), url)
+        for link in ["a.zip", "./a.zip:3", ".env", URL(fileURLWithPath: dir + "/a.zip").absoluteString] {
+            XCTAssertTrue(isEngines(link), link)
+        }
     }
 
-    func testEveryOtherClickIsNotTheTerminalsOpen() {
+    func testEveryOtherClickIsNotTheEngines() {
         write("a.zip", Data([0x00, 0x01]))
         for modifiers: NSEvent.ModifierFlags in [[], .shift, .option, .control, [.command, .shift]] {
-            XCTAssertNil(terminalOpen("a.zip", modifiers), "\(modifiers.rawValue)")
+            XCTAssertFalse(isEngines("a.zip", modifiers), "\(modifiers.rawValue)")
         }
         for link in ["notes.txt", "docs/foo/", "https://example.com/a.zip", "mailto:a@example.com", "missing.zip"] {
-            XCTAssertNil(terminalOpen(link), link)
-        }
-        XCTAssertNil(LinkRouting.terminalOpen(link: "a.zip", modifiers: .command, sessionId: nil, browserAvailable: true, pwd: dir))
-        XCTAssertNil(LinkRouting.terminalOpen(link: "a.zip", modifiers: .command, sessionId: thread, browserAvailable: false, pwd: dir))
-    }
-
-    /// The terminal's check allows a `.fileloc`, which can point at an app.
-    func testAFilelocIsNotHandedToTheTerminalsOpen() throws {
-        write("app.fileloc", Data([0x00, 0x01]))
-        try FileManager.default.createSymbolicLink(atPath: dir + "/link", withDestinationPath: dir + "/app.fileloc")
-        XCTAssertNil(terminalOpen("./app.fileloc"))
-        XCTAssertNil(terminalOpen("./link"))
-    }
-
-    /// The hand-off reaches the terminal's safety check, which refuses these.
-    @MainActor
-    func testTheTerminalsOpenStillRefusesWhatCouldRunCode() throws {
-        for (name, executable) in [("run.command", false), ("tool.jar", false), ("x.pkg", false), ("binary", true)] {
-            write(name, Data([0x00, 0x01]))
-            if executable {
-                try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dir + "/" + name)
-            }
-            let text = try XCTUnwrap(terminalOpen("./" + name), name)
-            XCTAssertEqual(UntrustedURL(Ghostty.App.untrustedTarget(text)).decision, .deny(.unsafeFile), name)
+            XCTAssertFalse(isEngines(link), link)
         }
     }
 }

@@ -98,6 +98,33 @@ struct UntrustedURLTests {
         #expect(UntrustedURL(link.absoluteString).decision == .deny(.unsafeFile))
     }
 
+    // Ghostties: opening one of these follows it to a target never checked.
+    @Test(arguments: ["a.fileloc", "a.vncloc", "a.afploc", "a.ftploc", "a.jnlp", "a.inetloc", "a.webloc"])
+    func rejectsLocationFiles(_ filename: String) throws {
+        let directory = try makeTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appending(path: filename)
+        try Data([0x00, 0x01]).write(to: file)
+
+        #expect(UntrustedURL(file.absoluteString).decision == .deny(.unsafeFile))
+    }
+
+    @Test
+    func rejectsAFinderAliasWhateverItsName() throws {
+        let directory = try makeTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let payload = directory.appending(path: "payload.command")
+        try "#!/bin/sh\n".write(to: payload, atomically: true, encoding: .utf8)
+        let alias = directory.appending(path: "report.zip")
+        try URL.writeBookmarkData(
+            payload.bookmarkData(options: .suitableForBookmarkFile), to: alias)
+        let link = directory.appending(path: "link.zip")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: alias)
+
+        #expect(UntrustedURL(alias.absoluteString).decision == .deny(.unsafeFile))
+        #expect(UntrustedURL(link.absoluteString).decision == .deny(.unsafeFile))
+    }
+
     @Test(arguments: ["\u{0085}", "\u{2028}", "\u{2029}"])
     func previewShowsTheEffectiveStandardizedPath(_ separator: String) {
         let value = "/tmp/preview\(separator)////../payload.command////"

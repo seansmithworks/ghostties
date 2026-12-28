@@ -4,19 +4,37 @@ import XCTest
 
 /// Cmd-click and plain click on a file the browser can't show, in a real
 /// terminal whose program records what it is sent. Nothing is really opened:
-/// every open, the app's or the engine's, is counted here instead.
+/// every open, the app's or the engine's, is counted here instead, and so is
+/// every "blocked" alert.
 @MainActor
 final class LinkClickTests: XCTestCase {
     /// A surface must never outlive the `ghostty_app_t` it was created from.
     private static var apps: [Ghostty.App] = []
     private var opened: [URL] = []
+    private var blocked = 0
 
     override func setUp() async throws {
         opened = []
+        blocked = 0
+        swizzle(NSAlert.self, "runModal", { [weak self] (_: AnyObject) -> Int in
+            MainActor.assumeIsolated { self?.blocked += 1 }
+            return NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
+        } as @convention(block) (AnyObject) -> Int)
+        swizzle(NSAlert.self, "beginSheetModalForWindow:completionHandler:", { [weak self] (_: AnyObject, _: AnyObject, _: AnyObject?) in
+            MainActor.assumeIsolated { self?.blocked += 1 }
+        } as @convention(block) (AnyObject, AnyObject, AnyObject?) -> Void)
         let method = try XCTUnwrap(class_getInstanceMethod(NSWorkspace.self, NSSelectorFromString("openURL:")))
         let block: @convention(block) (AnyObject, NSURL) -> Bool = { [weak self] _, url in
             MainActor.assumeIsolated { self?.opened.append(url as URL) }
             return true
+        }
+        let original = method_setImplementation(method, imp_implementationWithBlock(block))
+        addTeardownBlock { method_setImplementation(method, original) }
+    }
+
+    private func swizzle(_ type: AnyClass, _ selector: String, _ block: Any) {
+        guard let method = class_getInstanceMethod(type, NSSelectorFromString(selector)) else {
+            return XCTFail("no \(selector)")
         }
         let original = method_setImplementation(method, imp_implementationWithBlock(block))
         addTeardownBlock { method_setImplementation(method, original) }
@@ -30,18 +48,20 @@ final class LinkClickTests: XCTestCase {
 
         var input: String { (try? String(contentsOf: root.appendingPathComponent("input"), encoding: .utf8)) ?? "" }
 
-        /// A click on the first row, where the file's path is printed.
-        func click(_ modifiers: NSEvent.ModifierFlags) throws {
-            let point = CGPoint(x: 30, y: view.frame.height - 10)
-            for (type, send) in [
-                (NSEvent.EventType.mouseMoved, view.mouseMoved),
-                (.leftMouseDown, view.mouseDown),
-                (.leftMouseUp, view.mouseUp),
-            ] {
+        /// A click on the first row, where the link is printed, dragged
+        /// `drag` points along it before release.
+        func click(_ modifiers: NSEvent.ModifierFlags, count: Int = 1, drag: CGFloat = 0) throws {
+            let y = view.frame.height - 10
+            var steps: [(NSEvent.EventType, CGFloat, (NSEvent) -> Void)] = [
+                (.mouseMoved, 30, view.mouseMoved), (.leftMouseDown, 30, view.mouseDown),
+            ]
+            if drag > 0 { steps.append((.leftMouseDragged, 30 + drag, view.mouseDragged)) }
+            steps.append((.leftMouseUp, 30 + drag, view.mouseUp))
+            for (type, x, send) in steps {
                 send(try XCTUnwrap(NSEvent.mouseEvent(
-                    with: type, location: point, modifierFlags: modifiers,
+                    with: type, location: CGPoint(x: x, y: y), modifierFlags: modifiers,
                     timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-                    context: nil, eventNumber: 0, clickCount: 1, pressure: 1)))
+                    context: nil, eventNumber: 0, clickCount: count, pressure: 1)))
             }
         }
     }
@@ -52,9 +72,9 @@ final class LinkClickTests: XCTestCase {
         return done()
     }
 
-    /// A thread whose program prints `./a.zip` and records its input, with
-    /// mouse reporting on (as Claude Code has it) or off.
-    private func makeThread(mouseReporting: Bool) async throws -> Thread {
+    /// A thread whose program prints `printed` (printf format) and records
+    /// its input, with mouse reporting on (as Claude Code has it) or off.
+    private func makeThread(_ printed: String = "./a.zip", mouseReporting: Bool = true) async throws -> Thread {
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("LinkClickTests-\(UUID().uuidString)").standardizedFileURL
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -64,12 +84,14 @@ final class LinkClickTests: XCTestCase {
             try text.write(to: file, atomically: true, encoding: .utf8)
             return file.path
         }
-        try Data([0x50, 0x4b, 0x03, 0x04, 0x00]).write(to: root.appendingPathComponent("a.zip"))
+        for name in ["a.zip", "run.command"] {
+            try Data([0x50, 0x4b, 0x03, 0x04, 0x00]).write(to: root.appendingPathComponent(name))
+        }
         let modes = mouseReporting ? "\\033[?1000h\\033[?1006h" : ""
         // OSC 7 gives the terminal the folder a relative path is under.
         let script = try write("""
             stty raw -echo
-            printf '\\033]7;file://localhost\(root.path)\\007\(modes)./a.zip ready'
+            printf '\\033]7;file://localhost\(root.path)\\007\(modes)\(printed) ready'
             cat > '\(root.path)/input'
 
             """, "record.sh")
@@ -99,22 +121,79 @@ final class LinkClickTests: XCTestCase {
         try? await _Concurrency.Task.sleep(nanoseconds: 700_000_000)
     }
 
+    private func assertProgramGotTheClick(_ thread: Thread, line: UInt = #line) async {
+        let sent = await waitUntil(3) { thread.input.contains("\u{1b}[<") && thread.input.hasSuffix("m") }
+        XCTAssertTrue(sent, "press and release reach the program: \(thread.input.debugDescription)", line: line)
+    }
+
+    /// `opens` and `refusals` after one Cmd-click, which the program never sees.
+    private func assertCmdClick(
+        _ printed: String, mouseReporting: Bool = true, opens: [String], refusals: Int = 0, line: UInt = #line
+    ) async throws {
+        opened = []
+        blocked = 0
+        let thread = try await makeThread(printed, mouseReporting: mouseReporting)
+        try thread.click(.command)
+        await settle()
+        XCTAssertEqual(opened.map(\.lastPathComponent), opens, printed, line: line)
+        XCTAssertEqual(blocked, refusals, printed, line: line)
+        XCTAssertEqual(thread.input, "", printed, line: line)
+    }
+
     func testCmdClickOpensOnceAndTheProgramSeesNothing() async throws {
+        try await assertCmdClick("./a.zip", opens: ["a.zip"])
+        try await assertCmdClick("./a.zip", mouseReporting: false, opens: ["a.zip"])
+    }
+
+    func testTheSameLinkOpensAgain() async throws {
+        let thread = try await makeThread()
+        try thread.click(.command)
+        await settle()
+        try thread.click(.command)
+        await settle()
+        XCTAssertEqual(opened.map(\.lastPathComponent), ["a.zip", "a.zip"])
+        XCTAssertEqual(thread.input, "")
+    }
+
+    func testCmdDoubleClickOpensOnce() async throws {
+        let thread = try await makeThread()
+        try thread.click(.command)
+        try thread.click(.command, count: 2)
+        await settle()
+        XCTAssertEqual(opened.map(\.lastPathComponent), ["a.zip"])
+    }
+
+    func testWhatCouldRunCodeIsRefused() async throws {
+        try await assertCmdClick("./run.command", opens: [], refusals: 1)
+    }
+
+    func testAnOSC8LinkIsTreatedAsInAPlainShell() async throws {
+        let label = { (target: String) in "\\033]8;;\(target)\\033\\\\report\\033]8;;\\033\\\\" }
         for mouseReporting in [true, false] {
-            opened = []
-            let thread = try await makeThread(mouseReporting: mouseReporting)
-            try thread.click(.command)
-            await settle()
-            XCTAssertEqual(opened.map(\.lastPathComponent), ["a.zip"], "mouse reporting \(mouseReporting)")
-            XCTAssertEqual(thread.input, "", "mouse reporting \(mouseReporting)")
+            try await assertCmdClick(label("./a.zip"), mouseReporting: mouseReporting, opens: [], refusals: 1)
         }
     }
 
-    func testPlainClickStillGoesToTheProgram() async throws {
-        let thread = try await makeThread(mouseReporting: true)
-        try thread.click([])
-        let sent = await waitUntil(3) { thread.input.contains("\u{1b}[<0;") && thread.input.hasSuffix("m") }
-        XCTAssertTrue(sent, "press and release reach the program: \(thread.input.debugDescription)")
+    func testABareNameIsTheProgramsClick() async throws {
+        let thread = try await makeThread("a.zip")
+        try thread.click(.command)
+        await assertProgramGotTheClick(thread)
         XCTAssertEqual(opened, [])
+    }
+
+    func testAProgramThatClaimsShiftClicksKeepsTheClick() async throws {
+        let thread = try await makeThread("\\033[>1s./a.zip")
+        try thread.click(.command)
+        await assertProgramGotTheClick(thread)
+        XCTAssertEqual(opened, [])
+    }
+
+    func testPlainClickAndDragStillGoToTheProgram() async throws {
+        for (modifiers, drag): (NSEvent.ModifierFlags, CGFloat) in [([], 0), (.command, 60)] {
+            let thread = try await makeThread()
+            try thread.click(modifiers, drag: drag)
+            await assertProgramGotTheClick(thread)
+            XCTAssertEqual(opened, [])
+        }
     }
 }
