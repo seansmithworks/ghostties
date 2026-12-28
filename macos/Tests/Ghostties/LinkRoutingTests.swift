@@ -2,9 +2,9 @@ import AppKit
 import XCTest
 @testable import Ghostty
 
-/// A link clicked in a Ghostties thread opens in the paired browser: a plain
-/// click in front, Cmd-click in a background tab. Web links, and files and
-/// folders that exist; everything else stays the terminal's click.
+/// A link Cmd-clicked in a Ghostties thread opens in the paired browser; a
+/// plain click is the terminal's. Web links, and files and folders that
+/// exist; everything else stays the terminal's click too.
 final class LinkRoutingTests: XCTestCase {
     private let thread = UUID()
     private var dir: String!
@@ -23,22 +23,24 @@ final class LinkRoutingTests: XCTestCase {
         try? FileManager.default.removeItem(atPath: dir)
     }
 
-    private func route(_ link: String, _ modifiers: NSEvent.ModifierFlags = [],
-                       sessionId: UUID? = nil, available: Bool = true) -> LinkRouting.Open? {
+    private func route(_ link: String, _ modifiers: NSEvent.ModifierFlags = .command,
+                       sessionId: UUID? = nil, available: Bool = true) -> AgentBrowserTarget? {
         LinkRouting.route(link: link, modifiers: modifiers, sessionId: sessionId ?? thread,
-                          browserAvailable: available, pwd: dir)
+                          browserAvailable: available, pwd: dir)?.target
     }
 
     private func file(_ relative: String) -> AgentBrowserTarget { .path(dir + "/" + relative) }
 
-    // MARK: Placement
+    // MARK: Modifiers
 
-    func testPlainClickOpensInFront() {
-        XCTAssertEqual(route("https://example.com/a?b=1"), .init(target: .url("https://example.com/a?b=1"), placement: .foreground))
+    func testPlainClickIsTheTerminals() {
+        for link in ["https://example.com", "shot.png", "notes.txt", "docs/foo/"] {
+            XCTAssertNil(route(link, []), link)
+        }
     }
 
-    func testCmdClickOpensBehind() {
-        XCTAssertEqual(route("https://example.com", .command), .init(target: .url("https://example.com"), placement: .background))
+    func testCmdClickOpens() {
+        XCTAssertEqual(route("https://example.com/a?b=1"), .url("https://example.com/a?b=1"))
     }
 
     func testOtherModifiersStayTheTerminals() {
@@ -49,15 +51,15 @@ final class LinkRoutingTests: XCTestCase {
     }
 
     func testCapsLockAndDeviceBitsDoNotCount() {
-        XCTAssertEqual(route("https://example.com", .capsLock)?.placement, .foreground)
-        XCTAssertEqual(route("https://example.com", [.command, .capsLock])?.placement, .background)
+        XCTAssertNotNil(route("https://example.com", [.command, .capsLock]))
+        XCTAssertNil(route("https://example.com", .capsLock))
     }
 
     // MARK: Web links
 
     func testWebLinks() {
-        XCTAssertEqual(route("http://localhost:3000")?.target, .url("http://localhost:3000"))
-        XCTAssertEqual(route("HTTPS://example.com")?.target, .url("HTTPS://example.com"))
+        XCTAssertEqual(route("http://localhost:3000"), .url("http://localhost:3000"))
+        XCTAssertEqual(route("HTTPS://example.com"), .url("HTTPS://example.com"))
     }
 
     func testMalformedAndUnsafeWebStayTheTerminals() {
@@ -75,31 +77,31 @@ final class LinkRoutingTests: XCTestCase {
     // MARK: Files
 
     func testRelativePathsResolveAgainstPwd() {
-        XCTAssertEqual(route("docs/foo/index.html")?.target, file("docs/foo/index.html"))
-        XCTAssertEqual(route("./docs/foo/index.html")?.target, file("docs/foo/index.html"))
-        XCTAssertEqual(route("docs/foo/../foo/index.html")?.target, file("docs/foo/index.html"))
+        XCTAssertEqual(route("docs/foo/index.html"), file("docs/foo/index.html"))
+        XCTAssertEqual(route("./docs/foo/index.html"), file("docs/foo/index.html"))
+        XCTAssertEqual(route("docs/foo/../foo/index.html"), file("docs/foo/index.html"))
     }
 
     func testLineAndColumnSuffixesComeOff() {
-        XCTAssertEqual(route("build_sn.py:561")?.target, file("build_sn.py"))
-        XCTAssertEqual(route("build_sn.py:561:12")?.target, file("build_sn.py"))
-        XCTAssertEqual(route("docs/foo/index.html:3")?.target, file("docs/foo/index.html"))
+        XCTAssertEqual(route("build_sn.py:561"), file("build_sn.py"))
+        XCTAssertEqual(route("build_sn.py:561:12"), file("build_sn.py"))
+        XCTAssertEqual(route("docs/foo/index.html:3"), file("docs/foo/index.html"))
     }
 
     func testImagesHtmlAndTextAllOpen() {
-        XCTAssertEqual(route("shot.png")?.target, file("shot.png"))
-        XCTAssertEqual(route("notes.txt", .command), .init(target: file("notes.txt"), placement: .background))
-        XCTAssertEqual(route("with space.md")?.target, file("with space.md"))
+        XCTAssertEqual(route("shot.png"), file("shot.png"))
+        XCTAssertEqual(route("notes.txt"), file("notes.txt"))
+        XCTAssertEqual(route("with space.md"), file("with space.md"))
     }
 
     func testAbsoluteAndFileURLs() {
-        XCTAssertEqual(route(dir + "/shot.png")?.target, file("shot.png"))
-        XCTAssertEqual(route(URL(fileURLWithPath: dir + "/with space.md").absoluteString)?.target, file("with space.md"))
+        XCTAssertEqual(route(dir + "/shot.png"), file("shot.png"))
+        XCTAssertEqual(route(URL(fileURLWithPath: dir + "/with space.md").absoluteString), file("with space.md"))
         XCTAssertNil(route("file://otherhost" + dir + "/shot.png"))
     }
 
     func testFoldersOpenOnlyAsPaths() {
-        XCTAssertEqual(route("docs/foo/")?.target, file("docs/foo"))
+        XCTAssertEqual(route("docs/foo/"), file("docs/foo"))
         XCTAssertNil(route("docs"), "a bare word naming a folder stays the terminal's")
     }
 
@@ -110,8 +112,8 @@ final class LinkRoutingTests: XCTestCase {
     }
 
     func testRelativePathWithoutPwdStaysTheTerminals() {
-        XCTAssertNil(LinkRouting.route(link: "shot.png", modifiers: [], sessionId: thread, browserAvailable: true, pwd: nil))
-        XCTAssertNil(LinkRouting.route(link: "shot.png", modifiers: [], sessionId: thread, browserAvailable: true, pwd: "relative/dir"))
+        XCTAssertNil(LinkRouting.route(link: "shot.png", modifiers: .command, sessionId: thread, browserAvailable: true, pwd: nil))
+        XCTAssertNil(LinkRouting.route(link: "shot.png", modifiers: .command, sessionId: thread, browserAvailable: true, pwd: "relative/dir"))
     }
 
     // MARK: What the browser can show
@@ -123,7 +125,7 @@ final class LinkRoutingTests: XCTestCase {
     func testSourceFilesImagesAndHtmlAreClaimed() {
         for name in ["main.swift", "Makefile", "photo.png", "page.html"] {
             write(name)
-            XCTAssertEqual(route(name)?.target, file(name), name)
+            XCTAssertEqual(route(name), file(name), name)
         }
     }
 
@@ -161,7 +163,7 @@ final class LinkRoutingTests: XCTestCase {
     func testHiddenFoldersInAProjectStillOpen() throws {
         for name in [".claude/worktrees/x/README.md", ".github/workflows/ci.yml"] {
             try makeFile(name)
-            XCTAssertEqual(route(name)?.target, file(name), name)
+            XCTAssertEqual(route(name), file(name), name)
         }
     }
 
@@ -205,8 +207,8 @@ final class LinkRoutingTests: XCTestCase {
     func testTextInOtherEncodingsIsClaimed() {
         write("wide.log", Data([0xFF, 0xFE, 0x68, 0x00, 0x69, 0x00]))
         write("latin.log", Data([0x63, 0x61, 0x66, 0xE9]))
-        XCTAssertEqual(route("wide.log")?.target, file("wide.log"))
-        XCTAssertEqual(route("latin.log")?.target, file("latin.log"))
+        XCTAssertEqual(route("wide.log"), file("wide.log"))
+        XCTAssertEqual(route("latin.log"), file("latin.log"))
     }
 
     func testPipesAndLinksOutOfTheFolderStayTheTerminals() throws {
@@ -219,7 +221,7 @@ final class LinkRoutingTests: XCTestCase {
     // MARK: Fallbacks
 
     func testNoSessionStampStaysTheTerminals() {
-        XCTAssertNil(LinkRouting.route(link: "https://example.com", modifiers: [], sessionId: nil, browserAvailable: true, pwd: dir))
+        XCTAssertNil(LinkRouting.route(link: "https://example.com", modifiers: .command, sessionId: nil, browserAvailable: true, pwd: dir))
     }
 
     func testBrowserUnavailableStaysTheTerminals() {
@@ -244,7 +246,7 @@ final class LinkRoutingTests: XCTestCase {
     /// A text script is shown by the browser, never handed on to be opened.
     func testCmdClickOnATextScriptIsTheBrowsers() {
         write("run.py")
-        XCTAssertEqual(route("run.py", .command)?.target, file("run.py"))
+        XCTAssertEqual(route("run.py"), file("run.py"))
         XCTAssertFalse(isEngines("run.py"))
     }
 

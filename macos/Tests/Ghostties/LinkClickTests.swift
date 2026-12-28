@@ -1,9 +1,10 @@
 import AppKit
 import GhosttyKit
+import GhosttiesCore
 import XCTest
 @testable import Ghostty
 
-/// Cmd-click and plain click on a file the browser can't show, in a real
+/// Cmd-click and plain click on a link, in a real
 /// terminal whose program records what it is sent. Nothing is really opened:
 /// every open, the app's or the engine's, is counted here instead, and so is
 /// every "blocked" alert. No window owns these threads, so the browser turns
@@ -118,6 +119,7 @@ final class LinkClickTests: XCTestCase {
             try Data([0x50, 0x4b, 0x03, 0x04, 0x00]).write(to: root.appendingPathComponent(name))
         }
         _ = try write("hello\n", "note.txt")
+        try FileManager.default.createDirectory(at: root.appendingPathComponent("sub"), withIntermediateDirectories: true)
         let modes = mouseReporting ? "\\033[?1000h\\033[?1006h" : ""
         // Clearing first puts the link on the first row, not under login's
         // "Last login" line. OSC 7 gives the terminal the folder a relative
@@ -211,33 +213,41 @@ final class LinkClickTests: XCTestCase {
         XCTAssertEqual(pointer(thread), cursor, message, line: line)
     }
 
-    func testTheHandShowsOverWhatAPlainOrCommandClickOpens() async throws {
+    func testTheHandShowsOverWhatACommandClickOpens() async throws {
         for mouseReporting in [true, false] {
-            for modifiers: NSEvent.ModifierFlags in [[], .command] {
-                // The I-beam is the shape Claude Code leaves over its text.
-                let thread = try await makeHoverThread(
-                    "\\033]22;text\\007./note.txt", mouseReporting: mouseReporting, modifiers: modifiers)
-                await assertPointer(.pointingHand, thread, "reporting \(mouseReporting), \(modifiers)")
-                XCTAssertNotEqual(
-                    mouseReporting ? thread.view.pointerStyle : .default, .link, "our hand is not the engine's")
-            }
+            // The I-beam is the shape Claude Code leaves over its text.
+            let thread = try await makeHoverThread(
+                "\\033]22;text\\007./note.txt", mouseReporting: mouseReporting, modifiers: .command)
+            await assertPointer(.pointingHand, thread, "reporting \(mouseReporting)")
+            XCTAssertNotEqual(
+                mouseReporting ? thread.view.pointerStyle : .default, .link, "our hand is not the engine's")
+        }
+    }
+
+    func testPlainHoverShowsNoHandAndLooksAtNoFile() async throws {
+        for mouseReporting in [true, false] {
+            let thread = try await makeHoverThread("./note.txt", mouseReporting: mouseReporting)
+            await assertPointer(mouseReporting ? .arrow : .iBeam, thread, "reporting \(mouseReporting)")
+            XCTAssertNil(thread.view.linkQuery([]), "nothing to look up without Command")
         }
     }
 
     func testTheHandFollowsCommandUnderAStillMouse() async throws {
         for mouseReporting in [true, false] {
-            let thread = try await makeHoverThread("./a.zip", mouseReporting: mouseReporting)
-            let idle: NSCursor = mouseReporting ? .arrow : .iBeam
-            await assertPointer(idle, thread, "a plain click is the terminal's")
-            try thread.flags(.command)
-            await assertPointer(.pointingHand, thread, "Command down, reporting \(mouseReporting)")
-            try thread.flags([])
-            await assertPointer(idle, thread, "Command up, reporting \(mouseReporting)")
+            for printed in ["./a.zip", "./note.txt"] {
+                let thread = try await makeHoverThread(printed, mouseReporting: mouseReporting)
+                let idle: NSCursor = mouseReporting ? .arrow : .iBeam
+                await assertPointer(idle, thread, "a plain click is the terminal's")
+                try thread.flags(.command)
+                await assertPointer(.pointingHand, thread, "Command down, reporting \(mouseReporting)")
+                try thread.flags([])
+                await assertPointer(idle, thread, "Command up, reporting \(mouseReporting)")
+            }
         }
     }
 
     func testTheHandFollowsOutputUnderAStillMouse() async throws {
-        let thread = try await makeHoverThread()
+        let thread = try await makeHoverThread(modifiers: .command)
         await assertPointer(.pointingHand, thread)
         try thread.output("\u{1b}[2J\u{1b}[Hnothing here")
         await assertPointer(.arrow, thread, "the link scrolled away")
@@ -246,23 +256,25 @@ final class LinkClickTests: XCTestCase {
         // The program's own shape waits under the hand and comes back.
         try thread.output("\u{1b}]22;crosshair\u{1b}\\")
         await assertPointer(.pointingHand, thread)
-        try thread.move(x: 400)
+        try thread.move(.command, x: 400)
         await assertPointer(.crosshair, thread, "off the link the program's shape shows")
     }
 
     func testTheHandGoesWhenAClickNoLongerOpens() async throws {
-        let thread = try await makeHoverThread()
+        let thread = try await makeHoverThread(modifiers: .command)
         let window = try XCTUnwrap(thread.window as? KeyWindow)
         await assertPointer(.pointingHand, thread)
 
         window.key = false
         await assertPointer(.arrow, thread, "another window is in front")
         window.key = true
+        try thread.flags(.command)
         await assertPointer(.pointingHand, thread)
 
         window.makeFirstResponder(nil)
         await assertPointer(.arrow, thread, "the first click only brings the focus back")
         window.makeFirstResponder(thread.view)
+        try thread.flags(.command)
         await assertPointer(.pointingHand, thread)
 
         for _ in 0..<12 {
@@ -280,8 +292,8 @@ final class LinkClickTests: XCTestCase {
         await assertPointer(.arrow, thread, "the mouse left")
     }
 
-    /// The browser won't serve all of /Users, so a plain click there is the
-    /// program's, and Command's goes on to the engine.
+    /// The browser won't serve all of /Users, so Command's click there goes on
+    /// to the engine.
     func testNoHandOverAFolderTheBrowserRefuses() async throws {
         // Spelled so that the engine finds a link in it too.
         let thread = try await makeHoverThread("/Users/../Users")
@@ -294,7 +306,7 @@ final class LinkClickTests: XCTestCase {
     }
 
     func testTheHandFollowsFilesUnderAStillMouse() async throws {
-        let thread = try await makeHoverThread("./later.txt")
+        let thread = try await makeHoverThread("./later.txt", modifiers: .command)
         let file = thread.root.appendingPathComponent("later.txt")
         await assertPointer(.arrow, thread, "no such file yet")
         try "hello\n".write(to: file, atomically: true, encoding: .utf8)
@@ -317,12 +329,15 @@ final class LinkClickTests: XCTestCase {
         window.mouse = NSPoint(x: 40, y: thread.view.frame.height - 34)
         window.contentView = host
         window.makeFirstResponder(thread.view)
+        let found = await waitUntil(3) { thread.view.mouseLocationInSurface != nil }
+        XCTAssertTrue(found, "the mouse was found where it lay")
+        try thread.flags(.command)
         await assertPointer(.pointingHand, thread)
         XCTAssertEqual(thread.input, "")
     }
 
     func testNothingLooksOffScreenOrInTheBackground() async throws {
-        let thread = try await makeHoverThread()
+        let thread = try await makeHoverThread(modifiers: .command)
         await assertPointer(.pointingHand, thread)
         let window = try XCTUnwrap(thread.window as? KeyWindow)
         let view = try XCTUnwrap(thread.view as? WatchedView)
@@ -338,6 +353,7 @@ final class LinkClickTests: XCTestCase {
         let background = await reads()
         XCTAssertEqual(background, 0, "in the background")
         window.key = true
+        try thread.flags(.command)
         await assertPointer(.pointingHand, thread)
         window.contentView = NSView()
         let offScreen = await reads()
@@ -345,18 +361,18 @@ final class LinkClickTests: XCTestCase {
     }
 
     func testADragDropsTheHand() async throws {
-        let thread = try await makeHoverThread()
+        let thread = try await makeHoverThread(modifiers: .command)
         await assertPointer(.pointingHand, thread)
-        try thread.mouse(.leftMouseDown, x: 40, thread.view.mouseDown)
+        try thread.mouse(.leftMouseDown, x: 40, thread.view.mouseDown, .command)
         // No button is really down, so the hand may come back between moves.
         var dropped = false
         for x in 60..<70 {
-            try thread.mouse(.leftMouseDragged, x: CGFloat(x), thread.view.mouseDragged)
+            try thread.mouse(.leftMouseDragged, x: CGFloat(x), thread.view.mouseDragged, .command)
             try? await _Concurrency.Task.sleep(nanoseconds: 10_000_000)
             dropped = dropped || pointer(thread) == .arrow
         }
         XCTAssertTrue(dropped)
-        try thread.mouse(.leftMouseUp, x: 60, thread.view.mouseUp)
+        try thread.mouse(.leftMouseUp, x: 60, thread.view.mouseUp, .command)
     }
 
     func testOutsideAThreadThePointerIsTheEngines() async throws {
@@ -464,6 +480,75 @@ final class LinkClickTests: XCTestCase {
         XCTAssertEqual(opened.map(\.lastPathComponent), opens, printed, line: line)
         XCTAssertEqual(blocked, refusals, printed, line: line)
         XCTAssertEqual(thread.input, "", printed, line: line)
+    }
+
+    func testAPlainClickOnALinkIsTheTerminals() async throws {
+        for printed in ["https://example.com/x", "./note.txt", "./sub/"] {
+            let thread = try await makeThread(printed)
+            try thread.move()
+            try thread.mouse(.leftMouseDown, x: 40, thread.view.mouseDown)
+            // The press arrives before any release, as over ordinary text.
+            let pressed = await waitUntil(3) { thread.input.hasSuffix("M") }
+            XCTAssertTrue(pressed, "\(printed): \(thread.input.debugDescription)")
+            try thread.mouse(.leftMouseUp, x: 40, thread.view.mouseUp)
+            await assertProgramGotTheClick(thread)
+
+            // A plain shell: the press clears the selection.
+            let shell = try await makeThread(printed, mouseReporting: false)
+            let surface = try XCTUnwrap(shell.view.surface)
+            let action = "select_all"
+            XCTAssertTrue(ghostty_surface_binding_action(surface, action, UInt(action.utf8.count)))
+            XCTAssertTrue(ghostty_surface_has_selection(surface), "setup: text is selected")
+            try shell.move()
+            try shell.mouse(.leftMouseDown, x: 40, shell.view.mouseDown)
+            XCTAssertFalse(ghostty_surface_has_selection(surface), "\(printed): the press reached the terminal")
+            try shell.mouse(.leftMouseUp, x: 40, shell.view.mouseUp)
+        }
+        await settle()
+        XCTAssertEqual(opened, [])
+    }
+
+    func testCmdClickOpensInTheThreadsBrowserInFront() async throws {
+        CEFBridgeManager.initializeIfNeeded()
+        XCTAssertTrue(CEFBridgeManager.isInitialized, "CEF did not initialize (this must fail, not skip)")
+        // A page view in a window would otherwise start Chromium.
+        swizzle(try XCTUnwrap(NSClassFromString("CEFBrowserView")), "viewDidMoveToWindow",
+                { _ in } as @convention(block) (AnyObject) -> Void)
+
+        for printed in ["https://example.com/x", "./note.txt", "./sub/"] {
+            for mouseReporting in [true, false] {
+                let what = "\(printed), reporting \(mouseReporting)"
+                let thread = try await makeThread(printed, mouseReporting: mouseReporting)
+                let id = try XCTUnwrap(thread.view.ghosttiesSessionId)
+                let project = Project(name: "p", rootPath: thread.root.path)
+                let record = AgentSession(id: id, name: "Shell 1", templateId: AgentTemplate.shell.id, projectId: project.id)
+                let coordinator = SessionCoordinator()
+                coordinator.agentKindLookupStoreForTesting = WorkspaceStore(testingProjects: [project], testingSessions: [record])
+                coordinator.seedEmptySessionTreeForTesting(id: id)
+                coordinator.seedRunningSessionForTesting(id: id)
+                coordinator.setActiveSessionIdForTesting(id)
+                BrowserAgentControl.register(coordinator)
+                guard case .opened(let browser) = coordinator.openAgentBrowserTarget(sessionId: id, target: .url("about:blank"))
+                else { return XCTFail("setup: no browser, \(what)") }
+                let page = try XCTUnwrap(browser.manager.activeBrowserView)
+                let window = NSWindow(
+                    contentRect: NSRect(x: 0, y: 0, width: 800, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
+                window.isReleasedWhenClosed = false
+                window.contentView = page
+                window.makeFirstResponder(nil)
+
+                try thread.click(.command)
+                await settle()
+
+                XCTAssertEqual(browser.manager.tabCount, 1, "in the tab on show, \(what)")
+                XCTAssertTrue(window.firstResponder === page, "the page takes the keys, \(what)")
+                XCTAssertEqual(thread.input, "", "the program sees nothing, \(what)")
+                XCTAssertEqual(opened, [], what)
+                window.contentView = NSView()
+                window.close()
+                withExtendedLifetime(coordinator) {}
+            }
+        }
     }
 
     func testCmdClickOpensOnceAndTheProgramSeesNothing() async throws {
