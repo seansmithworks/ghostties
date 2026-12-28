@@ -1,7 +1,7 @@
 import AppKit
 import Combine
 
-/// Shows the hand over what a left click would open, which the engine can't
+/// Shows the hand over what a Command-click would open, which the engine can't
 /// while a program has the mouse. The answer is `linkClick(for:)`'s own; files
 /// are looked at off the main thread, so a dead network volume can't hang it.
 @MainActor
