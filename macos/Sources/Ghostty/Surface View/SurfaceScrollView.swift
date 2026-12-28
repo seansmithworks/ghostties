@@ -144,9 +144,10 @@ class SurfaceScrollView: NSView {
             }
             .store(in: &cancellables)
         surfaceView.$pointerStyle
+            .combineLatest(surfaceView.$overOpenableLink)
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] newStyle in
-                self?.scrollView.documentCursor = newStyle.cursor
+            .sink { [weak self] newStyle, overOpenableLink in
+                self?.scrollView.documentCursor = (overOpenableLink ? .link : newStyle).cursor
             }
             .store(in: &cancellables)
     }

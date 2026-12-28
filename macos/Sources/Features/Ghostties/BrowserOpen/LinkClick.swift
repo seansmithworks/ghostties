@@ -28,6 +28,37 @@ struct PendingLinkClick {
     }
 }
 
+/// The text under the mouse and everything else that decides what a click
+/// there does.
+struct LinkQuery: Equatable {
+    /// What the engine's link detection found, then the word there.
+    let candidates: [String]
+    let found: String?
+    let captured: Bool
+    let hasSelection: Bool
+    let modifiers: NSEvent.ModifierFlags
+    let sessionId: UUID
+    let pwd: String?
+
+    /// Where the click goes, or nil when it is the terminal's. Looks at files.
+    var destination: PendingLinkClick.Destination? {
+        for link in candidates {
+            // Without mouse reporting the engine gets a click handed back anyway.
+            let enginesLink = captured && link == found
+            if let open = LinkRouting.route(
+                link: link, modifiers: modifiers, sessionId: sessionId,
+                browserAvailable: true, pwd: pwd) {
+                return .browser(open, orEngine: enginesLink && open.placement == .background)
+            }
+            if enginesLink,
+               LinkRouting.isEnginesClick(link: link, modifiers: modifiers, pwd: pwd) {
+                return .engine
+            }
+        }
+        return nil
+    }
+}
+
 extension Ghostty.SurfaceView {
     /// The link click a left press at the mouse starts, or nil when the press
     /// is the terminal's: not a thread, no browser for it, a modifier other
@@ -37,8 +68,19 @@ extension Ghostty.SurfaceView {
     /// never goes to the engine.
     func linkClick(for event: NSEvent) -> PendingLinkClick? {
         guard event.clickCount == 1,
-              let sessionId = ghosttiesSessionId,
-              LinkRouting.placement(for: event.modifierFlags) != nil,
+              let query = linkQuery(event.modifierFlags),
+              let destination = query.destination
+        else { return nil }
+        return PendingLinkClick(
+            destination: destination, sessionId: query.sessionId, location: event.locationInWindow,
+            mods: Ghostty.ghosttyMods(event.modifierFlags))
+    }
+
+    /// What a click at the mouse is about, without looking at files. Nil when
+    /// no link there could open.
+    func linkQuery(_ modifiers: NSEvent.ModifierFlags) -> LinkQuery? {
+        guard let sessionId = ghosttiesSessionId,
+              LinkRouting.placement(for: modifiers) != nil,
               let surface,
               canOpenLinks(sessionId)
         else { return nil }
@@ -60,27 +102,12 @@ extension Ghostty.SurfaceView {
         // Usually the same text twice; check the file once.
         if candidates.count == 2, candidates[0] == candidates[1] { candidates.removeLast() }
 
-        func pending(_ destination: PendingLinkClick.Destination) -> PendingLinkClick {
-            PendingLinkClick(
-                destination: destination, sessionId: sessionId, location: event.locationInWindow,
-                mods: Ghostty.ghosttyMods(event.modifierFlags))
-        }
-
-        // Without mouse reporting the engine gets a click handed back anyway.
-        let captured = ghostty_surface_mouse_captured(surface)
-        for link in candidates {
-            let enginesLink = captured && link == found
-            if let open = LinkRouting.route(
-                link: link, modifiers: event.modifierFlags, sessionId: sessionId,
-                browserAvailable: true, pwd: pwd) {
-                return pending(.browser(open, orEngine: enginesLink && open.placement == .background))
-            }
-            if enginesLink,
-               LinkRouting.isEnginesClick(link: link, modifiers: event.modifierFlags, pwd: pwd) {
-                return pending(.engine)
-            }
-        }
-        return nil
+        return LinkQuery(
+            candidates: candidates, found: found,
+            captured: ghostty_surface_mouse_captured(surface),
+            hasSelection: ghostty_surface_has_selection(surface),
+            modifiers: modifiers.intersection([.shift, .control, .option, .command]),
+            sessionId: sessionId, pwd: pwd)
     }
 
     /// Opens a released link click. False when the browser could not.
@@ -100,9 +127,36 @@ extension Ghostty.SurfaceView {
     /// program's: it has claimed Shift-clicks, or text is selected, which
     /// Shift would stretch.
     private func clickEngineLink(_ click: PendingLinkClick) -> Bool {
+        withEnginesLink(at: click.location, mods: click.mods) { surface, shifted in
+            // The press clears an earlier drag, which would stop the release
+            // from opening.
+            ghostty_surface_mouse_button(surface, GHOSTTY_MOUSE_PRESS, GHOSTTY_MOUSE_LEFT, shifted)
+            ghostty_surface_mouse_button(surface, GHOSTTY_MOUSE_RELEASE, GHOSTTY_MOUSE_LEFT, shifted)
+        }
+    }
+
+    /// Whether a click at the mouse, now, would open `destination`.
+    func wouldOpen(_ destination: PendingLinkClick.Destination?, _ modifiers: NSEvent.ModifierFlags) -> Bool {
+        switch destination {
+        case nil: return false
+        case .browser: return true
+        case .engine:
+            guard let mouseLocationInSurface else { return false }
+            return withEnginesLink(
+                at: convert(mouseLocationInSurface, to: nil), mods: Ghostty.ghosttyMods(modifiers)) { _, _ in }
+        }
+    }
+
+    /// Runs `body` with the mouse taken back by Shift, if the engine then sees
+    /// a link at `location`. `pointerStyle` is the engine's word for that;
+    /// `overOpenableLink` is ours and proves nothing here.
+    private func withEnginesLink(
+        at location: NSPoint, mods: ghostty_input_mods_e,
+        _ body: (ghostty_surface_t, ghostty_input_mods_e) -> Void
+    ) -> Bool {
         guard let surface, !ghostty_surface_has_selection(surface) else { return false }
-        let point = convert(click.location, from: nil)
-        let shifted = ghostty_input_mods_e(rawValue: click.mods.rawValue | GHOSTTY_MODS_SHIFT.rawValue)
+        let point = convert(location, from: nil)
+        let shifted = ghostty_input_mods_e(rawValue: mods.rawValue | GHOSTTY_MODS_SHIFT.rawValue)
         // Leaving first makes the engine look again at a cell it has checked.
         func move(_ mods: ghostty_input_mods_e) {
             ghostty_surface_mouse_pos(surface, -1, -1, mods)
@@ -110,12 +164,9 @@ extension Ghostty.SurfaceView {
         }
 
         move(shifted)
-        defer { move(click.mods) }
+        defer { move(mods) }
         guard pointerStyle == .link else { return false }
-        // The press clears an earlier drag, which would stop the release from
-        // opening.
-        ghostty_surface_mouse_button(surface, GHOSTTY_MOUSE_PRESS, GHOSTTY_MOUSE_LEFT, shifted)
-        ghostty_surface_mouse_button(surface, GHOSTTY_MOUSE_RELEASE, GHOSTTY_MOUSE_LEFT, shifted)
+        body(surface, shifted)
         return true
     }
 }
