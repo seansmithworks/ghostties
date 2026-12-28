@@ -10,7 +10,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Release
 
 ### Added
 
-- **A hand cursor over what you can click.** Point at a web link, folder or file in a thread terminal and the pointer turns into a hand when a click would open it, including inside Claude Code. Hold Cmd to see where a Cmd-click works.
+- **A hand cursor over what you can Cmd-click.** Hold Cmd and point at a web link, folder or file in a thread terminal. The pointer turns into a hand when a Cmd-click would open it, including inside Claude Code.
+
+### Changed
+
+- **A plain click now goes to the terminal.** Cmd-click opens links and files in the thread's browser and takes you there. Clicking without Cmd never opens anything.
 
 ---
 
