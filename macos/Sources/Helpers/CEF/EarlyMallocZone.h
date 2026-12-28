@@ -6,8 +6,9 @@
 /// moment too, so it would crash at launch what loading CEF only might later.
 /// `GHOSTTIES_NO_EARLY_MALLOC_ZONE=1` in the environment turns it off.
 ///
-/// Does nothing before macOS 15: a mistake here can crash every `fork`, so every
-/// terminal, and no CI machine runs an older macOS to check it on.
+/// Does nothing if the system zone is older than version 16, so on macOS 13 and
+/// 14: a mistake here can crash every `fork`, so every terminal, and no CI
+/// machine runs those to check it on.
 ///
 /// Loading the CEF framework makes Chromium's allocator the default malloc
 /// zone. To get in front, it takes the system zone out of the list and puts it

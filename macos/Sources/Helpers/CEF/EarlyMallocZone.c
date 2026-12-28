@@ -8,7 +8,6 @@
 // The zone every call is passed to. Its own pointer has to be passed too: the
 // system reads its private data from there.
 static malloc_zone_t *sys;
-static malloc_zone_t zone;
 
 static void *zoneMalloc(malloc_zone_t *z, size_t size) { return sys->malloc(sys, size); }
 static void *zoneCalloc(malloc_zone_t *z, size_t n, size_t size) { return sys->calloc(sys, n, size); }
@@ -40,7 +39,14 @@ static void *zoneTypeMallocWithOptions(malloc_zone_t *z, size_t align, size_t si
 
 static void zoneFree(malloc_zone_t *z, void *p) { sys->free(sys, p); }
 static void zoneFreeDefiniteSize(malloc_zone_t *z, void *p, size_t size) { sys->free_definite_size(sys, p, size); }
-static void zoneTryFreeDefault(malloc_zone_t *z, void *p) { sys->try_free_default(sys, p); }
+static void zoneTryFreeDefault(malloc_zone_t *z, void *p) {
+    // Not every zone has one, and the nano zone, first on macOS 15, drops its own
+    // in the child of a fork. macOS then frees through the owner, so this does.
+    void (*tryFree)(malloc_zone_t *, void *) = sys->try_free_default;
+    if (tryFree) return tryFree(sys, p);
+    malloc_zone_t *owner = malloc_zone_from_ptr(p);
+    malloc_zone_free(owner ? owner : sys, p);
+}
 static void zoneBatchFree(malloc_zone_t *z, void **p, unsigned n) { sys->batch_free(sys, p, n); }
 
 // The system zone is still in the list and answers for its own memory, so this
@@ -59,12 +65,6 @@ static boolean_t introCheck(malloc_zone_t *z) { return 1; }
 static void introPrint(malloc_zone_t *z, boolean_t verbose) {}
 static void introLog(malloc_zone_t *z, void *address) {}
 static void introLock(malloc_zone_t *z) {}
-// Called in the child of a fork. If the system zone is the nano zone, it has just
-// dropped its own `try_free_default`, so passing a `free` on would crash. Without
-// one here either, macOS asks every zone who owns the memory.
-static void introReinitLock(malloc_zone_t *z) {
-    if (zone.try_free_default && !sys->try_free_default) zone.try_free_default = NULL;
-}
 static void introStatistics(malloc_zone_t *z, malloc_statistics_t *stats) {
     *stats = (malloc_statistics_t){0};
 }
@@ -86,24 +86,23 @@ void GhosttiesInstallEarlyMallocZone(void) {
         os_log(OS_LOG_DEFAULT, "[EarlyMallocZone] Not installed: turned off in the environment.");
         return;
     }
-    if (__builtin_available(macOS 15, *)) {
-    } else {
-        os_log(OS_LOG_DEFAULT, "[EarlyMallocZone] Not installed: only tested on macOS 15 and newer.");
-        return;
-    }
     unsigned threads = threadCount();
     if (threads != 1) {
         os_log(OS_LOG_DEFAULT, "[EarlyMallocZone] Not installed: %u threads at launch, not 1.", threads);
         return;
     }
 
-    // Makes both system zones exist, so neither is added in front later.
-    malloc_zone_t *purgeable = malloc_default_purgeable_zone();
     // Not malloc_default_zone(), which does not return the first zone.
     vm_address_t *zones = NULL;
     unsigned count = 0;
     if (malloc_get_all_zones(mach_task_self(), NULL, &zones, &count) != KERN_SUCCESS || count == 0) return;
     sys = (malloc_zone_t *)zones[0];
+    if (sys->version < 16) {
+        os_log(OS_LOG_DEFAULT, "[EarlyMallocZone] Not installed: the system zone is version %u, not 16.", sys->version);
+        return;
+    }
+    // macOS makes this one on first use. Now, so the order set below stays.
+    malloc_zone_t *purgeable = malloc_default_purgeable_zone();
 
     static malloc_introspection_t introspection = {
         .enumerator = introEnumerator,
@@ -118,9 +117,10 @@ void GhosttiesInstallEarlyMallocZone(void) {
         .enable_discharge_checking = introNo,
         .disable_discharge_checking = introLock,
         .discharge = introDischarge,
-        .reinit_lock = introReinitLock,
+        .reinit_lock = introLock,
     };
-    zone = (malloc_zone_t){
+    static malloc_zone_t zone = {
+        .version = 16,  // The newest layout known here, even if the system's is newer.
         .zone_name = "DelegatingDefaultZoneForPartitionAlloc",  // Chromium looks for this name.
         .introspect = &introspection,
         .size = zoneSize,
@@ -133,24 +133,19 @@ void GhosttiesInstallEarlyMallocZone(void) {
         .memalign = zoneMemalign,
         .pressure_relief = zonePressureRelief,
         .claimed_address = zoneClaimedAddress,
+        .batch_malloc = zoneBatchMalloc,
+        .batch_free = zoneBatchFree,
+        .free_definite_size = zoneFreeDefiniteSize,
+        .try_free_default = zoneTryFreeDefault,
+        .malloc_type_malloc = zoneTypeMalloc,
+        .malloc_type_calloc = zoneTypeCalloc,
+        .malloc_type_realloc = zoneTypeRealloc,
+        .malloc_type_memalign = zoneTypeMemalign,
     };
 
-    // Offer what the system zone offers, no more: 16 is the newest layout
-    // known here, and an older macOS has a shorter one.
-    unsigned version = sys->version < 16 ? sys->version : 16;
-    zone.version = version;
-    if (sys->batch_malloc) zone.batch_malloc = zoneBatchMalloc;
-    if (sys->batch_free) zone.batch_free = zoneBatchFree;
-    if (sys->free_definite_size) zone.free_definite_size = zoneFreeDefiniteSize;
-    if (version >= 13 && sys->try_free_default) zone.try_free_default = zoneTryFreeDefault;
-    if (version >= 15 && sys->malloc_with_options) zone.malloc_with_options = zoneMallocWithOptions;
-    if (version >= 16) {
-        zone.malloc_type_malloc = zoneTypeMalloc;
-        zone.malloc_type_calloc = zoneTypeCalloc;
-        zone.malloc_type_realloc = zoneTypeRealloc;
-        zone.malloc_type_memalign = zoneTypeMemalign;
-        if (sys->malloc_type_malloc_with_options) zone.malloc_type_malloc_with_options = zoneTypeMallocWithOptions;
-    }
+    // Without these, macOS uses the ones above.
+    if (sys->malloc_with_options) zone.malloc_with_options = zoneMallocWithOptions;
+    if (sys->malloc_type_malloc_with_options) zone.malloc_type_malloc_with_options = zoneTypeMallocWithOptions;
 
     // Unregistering moves the last zone into the gap, so this one ends up
     // first, with the system's behind it and the purgeable one last.
