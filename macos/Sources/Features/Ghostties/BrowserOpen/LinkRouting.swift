@@ -4,7 +4,8 @@ import AppKit
 /// treats links: a plain click opens it in the thread's paired browser in
 /// front, Cmd-click opens it in a background tab. Web links, folders that
 /// exist, and files the browser can show (images, html, PDF, text) all go
-/// there. Anything else keeps the terminal's own click.
+/// there. Cmd-click on a file the browser can't show is the engine's to open,
+/// as in a plain shell. Anything else keeps the terminal's own click.
 enum LinkRouting {
     enum Placement: Equatable {
         /// The browser shows it and takes the keys.
@@ -38,6 +39,20 @@ enum LinkRouting {
         else { return nil }
         if case .path(let path) = target, !LocalContentServer.canShow(path, pwd: pwd) { return nil }
         return Open(target: target, placement: placement)
+    }
+
+    /// A Cmd-click on a file or folder that exists and the browser won't
+    /// show: the engine opens or refuses it, as it would in a plain shell.
+    static func isEnginesClick(
+        link: String,
+        modifiers: NSEvent.ModifierFlags,
+        pwd: String?,
+        fileManager: FileManager = .default
+    ) -> Bool {
+        guard placement(for: modifiers) == .background,
+              case .path(let path) = target(for: link, pwd: pwd, fileManager: fileManager)
+        else { return false }
+        return !LocalContentServer.canShow(path, pwd: pwd)
     }
 
     /// No modifier opens in front, Command alone behind. Shift, Option and

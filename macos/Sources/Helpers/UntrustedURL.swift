@@ -169,6 +169,7 @@ private extension UntrustedURL {
             // canonical target exists and is accessible.
             resourceValues = try canonicalURL.resourceValues(forKeys: [
                 .contentTypeKey,
+                .isAliasFileKey,
                 .isDirectoryKey,
                 .isExecutableKey,
                 .isRegularFileKey,
@@ -194,6 +195,12 @@ private extension UntrustedURL {
         _ url: URL,
         resourceValues: URLResourceValues
     ) -> Bool {
+        // Ghostties: opening a Finder alias follows it to a target these
+        // checks never see. Symlinks are already resolved.
+        if resourceValues.isAliasFile == true {
+            return true
+        }
+
         // Launch Services uses extensions when choosing a handler. Block known
         // executable containers even when their POSIX executable bit is clear.
         if unsafePathExtensions.contains(url.pathExtension.lowercased()) {
@@ -243,20 +250,27 @@ private extension UntrustedURL {
     // its decision flow remain easy to scan.
     static let unsafePathExtensions: Set<String> = [
         "action",
+        "afploc",
         "app",
         "applescript",
         "class",
         "command",
         "desktop",
+        "fileloc",
+        "ftploc",
         "inetloc",
         "jar",
+        "jnlp",
+        "mailloc",
         "mobileconfig",
         "mpkg",
+        "newsloc",
         "pkg",
         "scpt",
         "terminal",
         "tool",
         "url",
+        "vncloc",
         "webloc",
         "workflow",
     ]
