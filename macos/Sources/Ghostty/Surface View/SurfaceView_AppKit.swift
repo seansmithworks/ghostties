@@ -228,6 +228,8 @@ extension Ghostty {
         // Ghostties: a left click on a link in a thread, held back from the
         // terminal until release opens it (see `PendingLinkClick`).
         private var pendingLinkClick: PendingLinkClick?
+        /// Whether a window can host this thread's browser. Tests replace it.
+        var canOpenLinks: @MainActor (UUID) -> Bool = BrowserAgentControl.canOpen
 
         // A small delay that is introduced before a title change to avoid flickers
         private var titleChangeTimer: Timer?
@@ -1044,7 +1046,7 @@ extension Ghostty {
             // terminal gets the click it would have had.
             if let click = pendingLinkClick {
                 pendingLinkClick = nil
-                if BrowserAgentControl.openClickedLink(click.open, sessionId: click.sessionId) { return }
+                if openLinkClick(click) { return }
                 ghostty_surface_mouse_button(surface, GHOSTTY_MOUSE_PRESS, GHOSTTY_MOUSE_LEFT, click.mods)
             }
 

@@ -65,6 +65,74 @@ struct LocalContentServerTests {
         #expect(LocalContentServer.mimeType(forExtension: "zzz") == "application/octet-stream")
     }
 
+    @Test func readableFilesAreServedAsPlainText() throws {
+        let f = try Fixture(); defer { f.cleanup() }
+        // Long enough that the 64 KB sniff cuts a two-byte character in half.
+        let long = "a" + String(repeating: "\u{E9}", count: 40_000)
+        for (name, body) in [("main.swift", "let a = 1"), ("Makefile", "all:\n\ttrue"), ("long.log", long)] {
+            try Data(body.utf8).write(to: f.site.appendingPathComponent(name))
+            let response = get(f.server, "/abc123/" + name)
+            #expect(response.contentType == "text/plain; charset=utf-8", "\(name)")
+            #expect(response.headers["X-Content-Type-Options"] == "nosniff")
+        }
+    }
+
+    @Test func textSaysWhichEncodingItIs() throws {
+        let f = try Fixture(); defer { f.cleanup() }
+        let cases: [(String, Data, String)] = [
+            ("le.log", Data([0xFF, 0xFE, 0x68, 0x00]), "text/plain; charset=utf-16le"),
+            ("be.txt", Data([0xFE, 0xFF, 0x00, 0x68]), "text/plain; charset=utf-16be"),
+            ("latin.log", Data([0x63, 0x61, 0x66, 0xE9]), "text/plain"),
+            ("latin.txt", Data([0x63, 0x61, 0x66, 0xE9]), "text/plain"),
+            ("latin.md", Data([0x93, 0x68, 0x69, 0x94]), "text/plain"),
+            ("plain.md", Data("# hi".utf8), "text/plain; charset=utf-8"),
+        ]
+        for (name, body, type) in cases {
+            try body.write(to: f.site.appendingPathComponent(name))
+            #expect(get(f.server, "/abc123/" + name).contentType == type, "\(name)")
+        }
+    }
+
+    /// 64 KB falls one byte into a euro sign, and three into an emoji.
+    @Test func aCharacterCutByTheSniffIsStillUTF8() throws {
+        let f = try Fixture(); defer { f.cleanup() }
+        let three = String(repeating: "\u{20AC}", count: 30_000)
+        let four = "a" + String(repeating: "\u{1F600}", count: 20_000)
+        for (name, body) in [("three.log", three), ("four.log", four)] {
+            try Data(body.utf8).write(to: f.site.appendingPathComponent(name))
+            #expect(get(f.server, "/abc123/" + name).contentType == "text/plain; charset=utf-8", "\(name)")
+        }
+    }
+
+    /// The served folder is the file's own, so hidden folders above it do
+    /// not count against it.
+    @Test func aFileUnderAHiddenFolderInAProjectIsServed() throws {
+        let f = try Fixture(); defer { f.cleanup() }
+        for name in [".claude/worktrees/x/README.md", ".github/workflows/ci.yml"] {
+            let file = f.site.appendingPathComponent(name)
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data("hi".utf8).write(to: file)
+            let plan = try LocalContentServer.plan(for: file.path).get()
+            let server = LocalContentServer(root: plan.root, prefix: "abc123")
+            let response = get(server, "/abc123/" + plan.entry)
+            #expect(response.status == 200, "\(name)")
+            #expect(response.contentType == "text/plain; charset=utf-8", "\(name)")
+        }
+    }
+
+    @Test func binariesImagesHtmlAndHiddenFilesKeepTheirAnswers() throws {
+        let f = try Fixture(); defer { f.cleanup() }
+        let binary = Data([0xCF, 0xFA, 0xED, 0xFE, 0x0C, 0x00, 0x00, 0x01])
+        for name in ["tool", "photo.png", ".gitignore", ".env"] {
+            try binary.write(to: f.site.appendingPathComponent(name))
+        }
+        #expect(get(f.server, "/abc123/tool").contentType == "application/octet-stream")
+        #expect(get(f.server, "/abc123/photo.png").contentType == "image/png")
+        #expect(get(f.server, "/abc123/quiz.html").contentType == "text/html; charset=utf-8")
+        #expect(get(f.server, "/abc123/.gitignore").status == 404)
+        #expect(get(f.server, "/abc123/.env").status == 404)
+    }
+
     @Test func aFolderServesItsIndexOrAListing() throws {
         let f = try Fixture(); defer { f.cleanup() }
         #expect(text(get(f.server, "/abc123/")) == "<h1>index</h1>")

@@ -59,12 +59,12 @@ NS_ASSUME_NONNULL_BEGIN
 // several CEFBrowserView tabs at once (BrowserTabManager.browserViews),
 // while the sentinel is process-global, so one tab's lifecycle should
 // never be able to clear (or fail to clear) it on another tab's behalf.
-// The sentinel is therefore cleared EXCLUSIVELY by a process-level timer in
+// The sentinel is therefore cleared by a process-level timer in
 // `+initializeIfNeeded`, started immediately after `CefInitialize` returns
 // and firing at the 3s mark — independent of whether any browser view ever
-// gets created, how many exist, or when any of them are torn down. An
-// uncleared sentinel means exactly one thing: the process died within 3s
-// of `CefInitialize` returning.
+// gets created, how many exist, or when any of them are torn down. Only
+// `CefInitialize` failing clears it too, as the app lives on. An uncleared
+// sentinel means the process ended in `CefInitialize` or within 3s of it.
 
 /// Path to the CEF profile/cache directory (CefSettings.root_cache_path /
 /// cache_path).
@@ -77,8 +77,8 @@ NS_ASSUME_NONNULL_BEGIN
 /// Writes the sentinel, recording that a browser-open attempt is starting.
 + (void)recordBrowserOpenAttempt;
 
-/// Clears the sentinel. Called ONLY from `+initializeIfNeeded`'s
-/// process-level 3s-after-`CefInitialize` timer — see the doc block above.
+/// Clears the sentinel. Called ONLY for the process as a whole, never for one
+/// browser view — see the doc block above.
 /// Public (not private) so `+resetProfileDirectoryPreservingDataError:`
 /// callers and tests can still exercise it directly; production code
 /// outside `CEFBridge.mm` should not call this.
@@ -98,6 +98,19 @@ NS_ASSUME_NONNULL_BEGIN
 /// (no prior profile existed) as well as failure. Tests need to observe
 /// both outcomes distinctly via the raw `error` out-parameter.
 + (nullable NSString *)resetProfileDirectoryPreservingDataError:(NSError * _Nullable * _Nullable)error NS_SWIFT_NOTHROW;
+
+/// What `+initializeIfNeeded` did with the profile when the prior launch died:
+/// where it moved it, nil if there was none, or the error that stopped it.
++ (nullable NSString *)profileMovedAsideAfterPriorLaunch:(NSError * _Nullable * _Nullable)error NS_SWIFT_NOTHROW;
+
+#if DEBUG
+/// The part of `+initializeIfNeeded` around `CefInitialize`, which `start`
+/// stands in for.
++ (BOOL)startWithProfileForTesting:(BOOL (NS_NOESCAPE ^)(void))start;
+
+/// Forgets that this process has checked the profile, as in a new launch.
++ (void)forgetProfileCheckForTesting;
+#endif
 
 #pragma mark - Downgrade guard (Chromium major-version stamp)
 
