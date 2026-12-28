@@ -34,7 +34,7 @@ Click a link or a file path in a thread and it opens in that thread's browser. T
 - **Developer Tools no longer quits the app.** The wrench in the browser bar opens them in a window of their own; press it again, or close that window, to put them away.
 - **Opening the browser for the first time no longer crashes the app on macOS 15 and later.** It could, while terminals were busy.
 - **Closing a browser right after opening it no longer crashes the app.**
-- **The browser starts cleanly after a crash.** Resetting it could leave the app stuck. A failed start or a very quick quit also no longer counts as a crash, which reset the browser and signed you out of sites.
+- **The browser starts cleanly after a crash.** Resetting it could leave the app stuck. A failed start also no longer counts as a crash, which reset the browser and signed you out of sites.
 - **Cmd+V pastes a screenshot into Claude Code.** With only an image copied, pressing Cmd+V did nothing. It now hands the image to Claude, including in resumed threads and split panes, and so do Edit > Paste and a right-click paste.
 - **Cut, copy, paste and undo work in the browser.** Cmd+X, Cmd+C, Cmd+V, Cmd+A and Cmd+Z did nothing in a page or the address bar. They now work there, and in the app's other text fields.
 - **Busy task folders no longer stall sidebar updates.** Steady file changes could keep statuses from refreshing.
