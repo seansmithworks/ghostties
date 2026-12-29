@@ -65,12 +65,12 @@ final class LinkClickTests: XCTestCase {
             try mouse(.mouseMoved, x: x, view.mouseMoved, modifiers)
         }
 
-        /// Command pressed or released.
-        func flags(_ modifiers: NSEvent.ModifierFlags) throws {
+        /// Command (or, with `keyCode` 0x38, Shift) pressed or released.
+        func flags(_ modifiers: NSEvent.ModifierFlags, keyCode: UInt16 = 0x37) throws {
             view.flagsChanged(with: try XCTUnwrap(NSEvent.keyEvent(
                 with: .flagsChanged, location: .zero, modifierFlags: modifiers,
                 timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-                context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37)))
+                context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: keyCode)))
         }
 
         /// Has the running program print `text`.
@@ -508,6 +508,21 @@ final class LinkClickTests: XCTestCase {
         XCTAssertEqual(opened, [])
     }
 
+    /// Makes a coordinator own `thread`, as a window does.
+    private func host(_ thread: Thread) throws -> (SessionCoordinator, WorkspaceStore) {
+        let id = try XCTUnwrap(thread.view.ghosttiesSessionId)
+        let project = Project(name: "p", rootPath: thread.root.path)
+        let record = AgentSession(id: id, name: "Shell 1", templateId: AgentTemplate.shell.id, projectId: project.id)
+        let store = WorkspaceStore(testingProjects: [project], testingSessions: [record])
+        let coordinator = SessionCoordinator()
+        coordinator.agentKindLookupStoreForTesting = store
+        coordinator.seedEmptySessionTreeForTesting(id: id)
+        coordinator.seedRunningSessionForTesting(id: id)
+        coordinator.setActiveSessionIdForTesting(id)
+        BrowserAgentControl.register(coordinator)
+        return (coordinator, store)
+    }
+
     func testCmdClickOpensInTheThreadsBrowserInFront() async throws {
         CEFBridgeManager.initializeIfNeeded()
         XCTAssertTrue(CEFBridgeManager.isInitialized, "CEF did not initialize (this must fail, not skip)")
@@ -520,14 +535,7 @@ final class LinkClickTests: XCTestCase {
                 let what = "\(printed), reporting \(mouseReporting)"
                 let thread = try await makeThread(printed, mouseReporting: mouseReporting)
                 let id = try XCTUnwrap(thread.view.ghosttiesSessionId)
-                let project = Project(name: "p", rootPath: thread.root.path)
-                let record = AgentSession(id: id, name: "Shell 1", templateId: AgentTemplate.shell.id, projectId: project.id)
-                let coordinator = SessionCoordinator()
-                coordinator.agentKindLookupStoreForTesting = WorkspaceStore(testingProjects: [project], testingSessions: [record])
-                coordinator.seedEmptySessionTreeForTesting(id: id)
-                coordinator.seedRunningSessionForTesting(id: id)
-                coordinator.setActiveSessionIdForTesting(id)
-                BrowserAgentControl.register(coordinator)
+                let (coordinator, _) = try host(thread)
                 guard case .opened(let browser) = coordinator.openAgentBrowserTarget(sessionId: id, target: .url("about:blank"))
                 else { return XCTFail("setup: no browser, \(what)") }
                 let page = try XCTUnwrap(browser.manager.activeBrowserView)
@@ -617,6 +625,133 @@ final class LinkClickTests: XCTestCase {
         let thread = try await makeThread("\\033[>1s./a.zip")
         try thread.click(.command)
         await assertProgramGotTheClick(thread)
+        XCTAssertEqual(opened, [])
+    }
+
+    // MARK: - Shift+Command-click
+
+    private let web = "https://example.com/x"
+
+    private func label(_ target: String) -> String { "\\033]8;;\(target)\\033\\\\report\\033]8;;\\033\\\\" }
+
+    private func selectAll(_ thread: Thread) throws {
+        let surface = try XCTUnwrap(thread.view.surface)
+        let action = "select_all"
+        XCTAssertTrue(ghostty_surface_binding_action(surface, action, UInt(action.utf8.count)))
+        XCTAssertTrue(ghostty_surface_has_selection(surface), "setup: text is selected")
+    }
+
+    func testShiftCmdClickOnAWebLinkOpensTheDefaultBrowserOnce() async throws {
+        for printed in [web, label(web)] {
+            for mouseReporting in [true, false] {
+                let what = "\(printed), reporting \(mouseReporting)"
+                opened = []
+                let thread = try await makeThread(printed, mouseReporting: mouseReporting)
+                let (coordinator, store) = try host(thread)
+                try thread.click([.command, .shift])
+                await settle()
+                XCTAssertEqual(opened.map(\.absoluteString), [web], what)
+                XCTAssertEqual(store.sessions.count, 1, "nothing in the thread's browser, \(what)")
+                XCTAssertEqual(thread.input, "", "the program sees nothing, \(what)")
+                XCTAssertEqual(blocked, 0, what)
+                withExtendedLifetime(coordinator) {}
+            }
+        }
+    }
+
+    func testShiftCmdClickOnAWebLinkLeavesTheSelection() async throws {
+        let thread = try await makeThread(web, mouseReporting: false)
+        try selectAll(thread)
+        try thread.click([.command, .shift])
+        await settle()
+        XCTAssertEqual(opened.map(\.absoluteString), [web])
+        XCTAssertTrue(ghostty_surface_has_selection(try XCTUnwrap(thread.view.surface)))
+    }
+
+    /// A file or folder: nothing in a plain shell; under mouse reporting the
+    /// terminal's own open, as before.
+    func testShiftCmdClickOnAFileOrFolderIsAsItWas() async throws {
+        for (printed, name) in [("./note.txt", "note.txt"), ("/Users/../Users", "Users")] {
+            for mouseReporting in [true, false] {
+                let what = "\(printed), reporting \(mouseReporting)"
+                opened = []
+                let thread = try await makeThread(printed, mouseReporting: mouseReporting)
+                try thread.click([.command, .shift])
+                await settle()
+                XCTAssertEqual(opened.map(\.lastPathComponent), mouseReporting ? [name] : [], what)
+                XCTAssertEqual(blocked, 0, what)
+                XCTAssertEqual(thread.input, "", what)
+            }
+        }
+    }
+
+    func testShiftCmdClickSendsTheProgramNothingInAnyMouseFormat() async throws {
+        for format in ["", "\\033[?1005h", "\\033[?1015h", "\\033[?1006h"] {
+            opened = []
+            let thread = try await makeThread("\\033[?1006l\(format)\\033[?1003h\(web)")
+            try thread.click([.command, .shift])
+            await settle()
+            XCTAssertEqual(opened.map(\.absoluteString), [web], format)
+            // The one move to the link is heard, with no button.
+            XCTAssertEqual(
+                thread.input.components(separatedBy: "\u{1b}[").count - 1, 1,
+                "\(format): \(thread.input.debugDescription)")
+        }
+    }
+
+    func testAProgramThatClaimsShiftClicksKeepsShiftCmdClick() async throws {
+        let thread = try await makeThread("\\033[>1s\(web)")
+        try thread.click([.command, .shift])
+        await assertProgramGotTheClick(thread)
+        XCTAssertEqual(opened, [])
+    }
+
+    func testTheHandFollowsShiftUnderAStillMouse() async throws {
+        for mouseReporting in [true, false] {
+            for printed in [web, "./note.txt"] {
+                let what = "\(printed), reporting \(mouseReporting)"
+                // A click that opens: any on the web, a file's under reporting.
+                let shiftOpens = printed == web || mouseReporting
+                let thread = try await makeHoverThread(printed, mouseReporting: mouseReporting, modifiers: .command)
+                let idle: NSCursor = mouseReporting ? .arrow : .iBeam
+                await assertPointer(.pointingHand, thread, "Command, \(what)")
+                try thread.flags([.command, .shift], keyCode: 0x38)
+                await assertPointer(shiftOpens ? .pointingHand : idle, thread, "Shift down, \(what)")
+                try thread.flags(.command, keyCode: 0x38)
+                await assertPointer(.pointingHand, thread, "Shift up, \(what)")
+                try thread.flags([])
+                await assertPointer(idle, thread, "both up, \(what)")
+                try thread.flags(.shift, keyCode: 0x38)
+                await assertPointer(idle, thread, "Shift alone, \(what)")
+            }
+        }
+        let claims = try await makeHoverThread("\\033[>1s\(web)", modifiers: [.command, .shift])
+        await assertPointer(.arrow, claims, "the program keeps this click")
+    }
+
+    /// Selecting with Shift, with and without Command, opens nothing.
+    func testShiftDragsAndShiftClicksStillSelect() async throws {
+        for mouseReporting in [true, false] {
+            for modifiers: NSEvent.ModifierFlags in [[.command, .shift], .shift] {
+                let what = "\(modifiers.rawValue), reporting \(mouseReporting)"
+                let thread = try await makeThread(web, mouseReporting: mouseReporting)
+                let surface = try XCTUnwrap(thread.view.surface)
+                try thread.click(modifiers, drag: 60)
+                await settle()
+                XCTAssertTrue(ghostty_surface_has_selection(surface), "drag \(what)")
+                XCTAssertEqual(opened, [], what)
+                XCTAssertEqual(thread.input, "", what)
+            }
+        }
+        let thread = try await makeThread(web, mouseReporting: false)
+        try thread.click([], drag: 60)
+        await settle()
+        for (type, send) in [(NSEvent.EventType.mouseMoved, thread.view.mouseMoved),
+                             (.leftMouseDown, thread.view.mouseDown), (.leftMouseUp, thread.view.mouseUp)] {
+            try thread.mouse(type, x: 200, send, .shift)
+        }
+        await settle()
+        XCTAssertTrue(ghostty_surface_has_selection(try XCTUnwrap(thread.view.surface)), "Shift-click")
         XCTAssertEqual(opened, [])
     }
 
