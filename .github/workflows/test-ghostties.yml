@@ -108,6 +108,10 @@ jobs:
         if: always()
         run: bash scripts/check-test-defaults.sh
 
+      - name: swift test (cloud/contract)
+        working-directory: cloud/contract
+        run: swift test --parallel
+
   # ---------------------------------------------------------------------------
   # macOS App — Ghostties Xcode project tests
   # ---------------------------------------------------------------------------
