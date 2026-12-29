@@ -60,8 +60,8 @@ enum BrowserAgentControl {
 
     /// A link clicked in a thread terminal (`LinkRouting`). False when it did
     /// not open, so the caller can fall back.
-    static func openClickedLink(_ open: LinkRouting.Open, sessionId: UUID) -> Bool {
-        coordinator(owning: sessionId)?.openClickedLink(open, sessionId: sessionId) ?? false
+    static func openClickedLink(_ target: AgentBrowserTarget, sessionId: UUID) -> Bool {
+        coordinator(owning: sessionId)?.openClickedLink(target, sessionId: sessionId) ?? false
     }
 
     /// `gt thread`: routes to the window whose terminal asked, which opens

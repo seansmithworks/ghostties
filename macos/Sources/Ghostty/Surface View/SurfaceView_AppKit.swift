@@ -99,6 +99,10 @@ extension Ghostty {
         // Whether the pointer should be visible or not
         @Published private(set) var pointerStyle: CursorStyle = .horizontalText
 
+        /// Ghostties: a click here would open a link, so the pointer is a hand
+        /// whatever `pointerStyle`, the engine's and program's choice, says.
+        @Published var overOpenableLink = false
+
         // Whether the mouse is currently over this surface
         @Published private(set) var mouseOverSurface: Bool = false
 
@@ -225,9 +229,11 @@ extension Ghostty {
         // or matching mouse-up to the terminal.
         private var suppressLeftMouseUntilRelease: Bool = false
 
-        // Ghostties: a left click on a link in a thread, held back from the
+        // Ghostties: a click that opens a link in a thread, held back from the
         // terminal until release opens it (see `PendingLinkClick`).
         private var pendingLinkClick: PendingLinkClick?
+        /// Keeps `overOpenableLink` true to the mouse. Nil outside a thread.
+        private lazy var linkHover = ghosttiesSessionId == nil ? nil : LinkHover(self)
         /// Whether a window can host this thread's browser. Tests replace it.
         var canOpenLinks: @MainActor (UUID) -> Bool = BrowserAgentControl.canOpen
 
@@ -495,6 +501,7 @@ extension Ghostty {
             // sent to stop things like mouse selection.
             if !focused {
                 suppressLeftMouseUntilRelease = false
+                linkHover?.hide()
             }
 
             // Notify libghostty
@@ -1018,12 +1025,14 @@ extension Ghostty {
             // mouseUp suppresses the matching release.
             if suppressLeftMouseUntilRelease { return }
             guard let surface = self.surface else { return }
-            // Ghostties: a click on a link in a thread goes to its browser.
+            // Ghostties: a Command-click on a link in a thread goes to its
+            // browser, Shift+Command to the default one.
             // The press is held back so the app in the terminal never sees it.
             if let click = linkClick(for: event) {
                 pendingLinkClick = click
                 return
             }
+            linkHover?.hide()
             let mods = Ghostty.ghosttyMods(event.modifierFlags)
             ghostty_surface_mouse_button(surface, GHOSTTY_MOUSE_PRESS, GHOSTTY_MOUSE_LEFT, mods)
         }
@@ -1126,11 +1135,32 @@ extension Ghostty {
                 mods: .init(nsFlags: event.modifierFlags)
             )
             surfaceModel.sendMousePos(mouseEvent)
+            linkHover?.mouseMoved(event, linkHeld: false)
+        }
+
+        /// Ghostties: AppKit sends no `mouseEntered` for a mouse that was
+        /// already here when the view arrived. False when it is not here.
+        func findMouse(_ modifiers: NSEvent.ModifierFlags) -> Bool {
+            let pos = window.map { convert($0.mouseLocationOutsideOfEventStream, from: nil) }
+            guard let pos, visibleRect.contains(pos),
+                  placeEnginesMouse(at: pos, mods: Ghostty.ghosttyMods(modifiers))
+            else {
+                mouseLocationInSurface = nil
+                return false
+            }
+            mouseLocationInSurface = pos
+            return true
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            linkHover?.viewMoved()
         }
 
         override func mouseExited(with event: NSEvent) {
             mouseOverSurface = false
             mouseLocationInSurface = nil
+            linkHover?.stop()
             guard let surfaceModel else { return }
 
             // If the mouse is being dragged then we don't have to emit
@@ -1162,6 +1192,7 @@ extension Ghostty {
                 mods: .init(nsFlags: event.modifierFlags)
             )
             surfaceModel.sendMousePos(mouseEvent)
+            linkHover?.mouseMoved(event, linkHeld: pendingLinkClick != nil)
 
             // Handle focus-follows-mouse
             if let window,
@@ -1196,6 +1227,7 @@ extension Ghostty {
 
         override func scrollWheel(with event: NSEvent) {
             guard let surfaceModel else { return }
+            linkHover?.scrolled()
 
             var x = event.scrollingDeltaX
             var y = event.scrollingDeltaY
@@ -1583,6 +1615,8 @@ extension Ghostty {
         }
 
         override func flagsChanged(with event: NSEvent) {
+            defer { linkHover?.modifiersChanged(event.modifierFlags) }
+
             let mod: UInt32
             switch event.keyCode {
             case 0x39: mod = GHOSTTY_MODS_CAPS.rawValue

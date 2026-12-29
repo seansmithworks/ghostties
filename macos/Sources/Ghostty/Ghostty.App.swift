@@ -906,7 +906,7 @@ extension Ghostty {
             return true
         }
 
-        private static func openUntrustedURL(_ value: String) -> Bool {
+        static func openUntrustedURL(_ value: String) -> Bool {
             let target = UntrustedURL(value)
             switch target.decision {
             case .allow(let url):
