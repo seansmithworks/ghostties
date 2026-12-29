@@ -15,6 +15,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Release
 ### Changed
 
 - **A plain click now goes to the terminal.** Cmd-click opens links and files in the thread's browser and takes you there. Clicking without Cmd never opens anything.
+- **Shift+Cmd-click opens a web link in your default browser everywhere,** not only inside full-screen programs.
 
 ---
 
