@@ -1,7 +1,7 @@
 import AppKit
 import GhosttyKit
 
-/// A Command-click held on a link in a thread terminal. Its press has not been
+/// A Command-click or Shift+Command-click held on a link in a thread terminal. Its press has not been
 /// sent to the terminal, so neither the shell nor a full-screen app with
 /// mouse reporting on (Claude Code) sees it. Release opens the link; a drag
 /// hands the press back so a selection starts where it began.
@@ -12,6 +12,8 @@ struct PendingLinkClick {
         case browser(AgentBrowserTarget, orEngine: Bool)
         /// The engine's own link click, though the program has the mouse.
         case engine
+        /// The default browser, through the app's untrusted-URL policy.
+        case defaultBrowser(String)
     }
 
     let destination: Destination
@@ -42,6 +44,9 @@ struct LinkQuery: Equatable {
 
     /// Where the click goes, or nil when it is the terminal's. Looks at files.
     var destination: PendingLinkClick.Destination? {
+        if let found, LinkRouting.isDefaultBrowserClick(link: found, modifiers: modifiers, captured: captured) {
+            return .defaultBrowser(found)
+        }
         for link in candidates {
             // Without mouse reporting the engine gets a click handed back anyway.
             let enginesLink = captured && link == found
@@ -79,8 +84,8 @@ struct LinkQuery: Equatable {
 
 extension Ghostty.SurfaceView {
     /// The link click a left press at the mouse starts, or nil when the press
-    /// is the terminal's: not Command alone, not a thread, no browser for it,
-    /// or nothing openable under the pointer. The link is what
+    /// is the terminal's: not Command (alone or with Shift), not a thread, no
+    /// browser for it, or nothing openable under the pointer. The link is what
     /// the terminal's own link detection finds there (URLs, paths, OSC 8),
     /// else the word there, which opens only if it names a file. A word
     /// never goes to the engine.
@@ -98,7 +103,7 @@ extension Ghostty.SurfaceView {
     /// no link there could open.
     func linkQuery(_ modifiers: NSEvent.ModifierFlags) -> LinkQuery? {
         guard let sessionId = ghosttiesSessionId,
-              LinkRouting.isLinkClick(modifiers),
+              LinkRouting.isLinkClick(modifiers.subtracting(.shift)),
               let surface,
               canOpenLinks(sessionId)
         else { return nil }
@@ -136,6 +141,8 @@ extension Ghostty.SurfaceView {
             return orEngine && clickEngineLink(click)
         case .engine:
             return clickEngineLink(click)
+        case .defaultBrowser(let link):
+            return Ghostty.App.openUntrustedURL(link)
         }
     }
 
@@ -157,7 +164,7 @@ extension Ghostty.SurfaceView {
     func wouldOpen(_ destination: PendingLinkClick.Destination?, _ modifiers: NSEvent.ModifierFlags) -> Bool {
         switch destination {
         case nil: return false
-        case .browser: return true
+        case .browser, .defaultBrowser: return true
         case .engine:
             guard let mouseLocationInSurface else { return false }
             return withEnginesLink(

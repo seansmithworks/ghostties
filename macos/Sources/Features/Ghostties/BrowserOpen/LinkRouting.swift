@@ -3,7 +3,8 @@ import AppKit
 /// What a left click on a link in a Ghostties thread does. A plain click is
 /// the terminal's. Cmd-click opens it in the thread's paired browser and goes
 /// there: web links, folders that exist, and files the browser can show
-/// (images, html, PDF, text). Cmd-click on a file the browser can't show is
+/// (images, html, PDF, text). Shift+Cmd-click opens a web link in the default
+/// browser. Cmd-click on a file the browser can't show is
 /// the engine's to open, as in a plain shell. Anything else keeps the
 /// terminal's own click.
 enum LinkRouting {
@@ -47,6 +48,20 @@ enum LinkRouting {
     /// selection, rectangle select, context menu), are the terminal's.
     static func isLinkClick(_ modifiers: NSEvent.ModifierFlags) -> Bool {
         modifiers.intersection([.shift, .control, .option, .command]) == .command
+    }
+
+    /// Shift+Command on a web link, which is for the default browser. With
+    /// mouse reporting on the engine does this itself, since Shift takes the
+    /// mouse back; in a plain shell it matches no link with Shift held, so the
+    /// app opens it. A program that claims Shift-clicks has reporting on, and
+    /// keeps them.
+    static func isDefaultBrowserClick(
+        link: String, modifiers: NSEvent.ModifierFlags, captured: Bool
+    ) -> Bool {
+        let lowered = link.lowercased()
+        return !captured
+            && modifiers.intersection([.shift, .control, .option, .command]) == [.shift, .command]
+            && (lowered.hasPrefix("http://") || lowered.hasPrefix("https://"))
     }
 
     /// An http(s) link `UntrustedURL` allows, a `file://` URL, or a path,
